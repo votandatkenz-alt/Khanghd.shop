@@ -200,7 +200,7 @@ async function requireFirebaseAuth(
 ): Promise<void> {
   const authHeader = req.headers.authorization || '';
   if (!authHeader.startsWith('Bearer ')) {
-    res.status(401).json({ error: 'Vui lòng đăng nhập Google để tiếp tục.' });
+    res.status(401).json({ error: 'Vui lòng đăng nhập để tiếp tục.' });
     return;
   }
   const token = authHeader.slice(7).trim();

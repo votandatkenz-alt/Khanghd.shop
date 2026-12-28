@@ -514,7 +514,7 @@ export interface CreateOrderInput {
 export async function createOrder(input: CreateOrderInput): Promise<string> {
   const user = auth.currentUser;
   if (!user || !user.email) {
-    throw new Error('Vui lòng đăng nhập Google trước khi đặt đơn.');
+    throw new Error('Vui lòng đăng nhập trước khi đặt đơn.');
   }
   const cleanOrderCode = sanitizeCode(input.orderCode);
   const cleanFarmTag = input.farmTag.trim().slice(0, 120);
@@ -745,7 +745,7 @@ export async function reportFriendRequestMissing(params: {
 }): Promise<void> {
   const user = auth.currentUser;
   if (!user) {
-    throw new Error('Vui lòng đăng nhập Google bằng tài khoản đã đặt đơn để báo lỗi trực tiếp.');
+    throw new Error('Vui lòng đăng nhập bằng tài khoản đã đặt đơn để báo lỗi trực tiếp.');
   }
   const cleanCode = sanitizeCode(params.orderCode);
   const cleanNote = (params.note ?? 'Chưa thấy gửi kết bạn').trim().slice(0, 300);
@@ -774,7 +774,7 @@ export async function reportItemMissing(params: {
 }): Promise<void> {
   const user = auth.currentUser;
   if (!user) {
-    throw new Error('Vui lòng đăng nhập Google bằng tài khoản đã đặt đơn để báo lỗi trực tiếp.');
+    throw new Error('Vui lòng đăng nhập bằng tài khoản đã đặt đơn để báo lỗi trực tiếp.');
   }
   const cleanCode = sanitizeCode(params.orderCode);
   const cleanNote = (params.note ?? 'Chưa thấy treo đồ').trim().slice(0, 300);
@@ -1026,7 +1026,7 @@ export async function resetSiteImage(key: SiteImageKey): Promise<void> {
 export async function ensureWallet(): Promise<WalletProfile> {
   const user = auth.currentUser;
   if (!user || !user.email) {
-    throw new Error('Vui lòng đăng nhập Google để sử dụng ví tài khoản.');
+    throw new Error('Vui lòng đăng nhập để sử dụng ví tài khoản.');
   }
   const cleanUid = sanitizeId(user.uid);
   const ref = doc(db, 'wallets', cleanUid);
@@ -1092,7 +1092,7 @@ export async function createTopupRequest(input: {
 }): Promise<TopupRequest> {
   const user = auth.currentUser;
   if (!user || !user.email) {
-    throw new Error('Vui lòng đăng nhập Google trước khi tạo lệnh nạp tiền.');
+    throw new Error('Vui lòng đăng nhập trước khi tạo lệnh nạp tiền.');
   }
   await ensureWallet();
   const cleanAmount = Math.max(2_000, Math.min(50_000_000, Math.round(input.amount)));
@@ -1180,7 +1180,7 @@ export async function createOrderWithWallet(
 ): Promise<{ orderId: string; newBalance: number }> {
   const user = auth.currentUser;
   if (!user || !user.email) {
-    throw new Error('Vui lòng đăng nhập Google trước khi thanh toán bằng số dư ví.');
+    throw new Error('Vui lòng đăng nhập trước khi thanh toán bằng số dư ví.');
   }
   const cleanUid = sanitizeId(user.uid);
   const walletRef = doc(db, 'wallets', cleanUid);
@@ -1480,7 +1480,7 @@ function sortByUpdatedAtDesc<T extends { updatedAt?: unknown }>(items: T[]): T[]
 export async function ensureChatThread(): Promise<ChatThread> {
   const user = auth.currentUser;
   if (!user || !user.email) {
-    throw new Error('Vui lòng đăng nhập Google để nhắn tin trực tiếp với shop.');
+    throw new Error('Vui lòng đăng nhập để nhắn tin trực tiếp với shop.');
   }
   const cleanUid = sanitizeId(user.uid);
   const ref = doc(db, 'chatThreads', cleanUid);
@@ -1597,7 +1597,7 @@ export async function sendChatMessage(input: {
 }): Promise<void> {
   const user = auth.currentUser;
   if (!user) {
-    throw new Error('Vui lòng đăng nhập Google để gửi tin nhắn.');
+    throw new Error('Vui lòng đăng nhập để gửi tin nhắn.');
   }
   const cleanThreadId = sanitizeId(input.threadId);
   const cleanText = input.text.trim().slice(0, 1000);
@@ -1690,7 +1690,7 @@ export async function submitOrderBillToChat(input: {
   imageUrl?: string;
 }): Promise<void> {
   const user = auth.currentUser;
-  if (!user) throw new Error('Vui lòng đăng nhập Google trước khi gửi bill.');
+  if (!user) throw new Error('Vui lòng đăng nhập trước khi gửi bill.');
   const cleanThreadId = sanitizeId(input.threadId);
   const cleanCode = input.orderCode ? sanitizeCode(input.orderCode) : '';
   const text = input.note.trim()
@@ -1730,7 +1730,7 @@ export async function submitDeliveryChoiceToChat(input: {
   orderCode: string;
 }): Promise<void> {
   const user = auth.currentUser;
-  if (!user) throw new Error('Vui lòng đăng nhập Google.');
+  if (!user) throw new Error('Vui lòng đăng nhập.');
   const cleanThreadId = sanitizeId(input.threadId);
   const cleanValue = input.value.trim().slice(0, 200);
   if (!cleanValue) {

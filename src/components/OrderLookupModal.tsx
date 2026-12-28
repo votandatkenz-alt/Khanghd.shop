@@ -146,7 +146,7 @@ export const OrderLookupModal: React.FC<OrderLookupModalProps> = ({
   const handleReportMissing = async () => {
     if (!result) return;
     if (!user) {
-      setReportFeedback('Vui lòng đăng nhập Google bằng tài khoản đã đặt đơn để gửi báo lỗi trực tiếp, hoặc nhắn Zalo bên dưới.');
+      setReportFeedback('Vui lòng đăng nhập bằng email đã đặt đơn để gửi báo lỗi trực tiếp, hoặc nhắn Zalo bên dưới.');
       if (onRequireSignIn) onRequireSignIn();
       return;
     }
@@ -177,7 +177,7 @@ export const OrderLookupModal: React.FC<OrderLookupModalProps> = ({
   const handleReportMissingItem = async () => {
     if (!result) return;
     if (!user) {
-      setReportFeedback('Vui lòng đăng nhập Google bằng tài khoản đã đặt đơn để gửi báo lỗi trực tiếp, hoặc nhắn Zalo bên dưới.');
+      setReportFeedback('Vui lòng đăng nhập bằng email đã đặt đơn để gửi báo lỗi trực tiếp, hoặc nhắn Zalo bên dưới.');
       if (onRequireSignIn) onRequireSignIn();
       return;
     }

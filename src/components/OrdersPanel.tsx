@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { AuthPanel } from './AuthModal';
 import {
   cancelMyOrder,
   fetchMyOrders,
@@ -50,7 +51,7 @@ export function OrdersPanel({
   onRenewOrder,
   onOpenLookup,
 }: OrdersPanelProps) {
-  const { user, authReady, isAdmin, signInWithGoogle, logout, signingIn } = useAuth();
+  const { user, authReady, isAdmin, logout } = useAuth();
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [activeTab, setActiveTab] = useState<'all' | 'renewals'>(initialTab);
   const [loading, setLoading] = useState(false);
@@ -258,22 +259,9 @@ export function OrdersPanel({
         )}
 
         <div className="flex-1 overflow-y-auto p-6">
-          {!user ? (
-            <div className="text-center py-10">
-              <p className="text-base font-semibold text-[#18241C] mb-2">
-                Đăng nhập Google để xem đơn hàng &amp; lịch gia hạn
-              </p>
-              <p className="text-sm text-[#526056] mb-6 max-w-sm mx-auto">
-                Theo dõi ngày bắt đầu, ngày hết hạn các gói nâng kho - mở đất và gia hạn chỉ với 1 chạm.
-              </p>
-              <button
-                type="button"
-                disabled={signingIn}
-                onClick={() => void signInWithGoogle()}
-                className="px-5 py-2.5 text-sm font-semibold text-white bg-[#1E6B43] rounded-lg hover:bg-[#175535] transition-colors cursor-pointer"
-              >
-                {signingIn ? 'Đang đăng nhập...' : 'Đăng nhập bằng Google'}
-              </button>
+          {!user || !user.emailVerified ? (
+            <div className="py-4">
+              <AuthPanel compact />
             </div>
           ) : loading ? (
             <div className="space-y-4">

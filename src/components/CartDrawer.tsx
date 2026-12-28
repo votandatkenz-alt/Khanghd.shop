@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AuthPanel } from './AuthModal';
 import {
   AlertTriangle,
   CalendarDays,
@@ -104,7 +105,7 @@ export function CartDrawer({
   onOpenLookup,
   onOpenChatAfterOrder,
 }: CartDrawerProps) {
-  const { user, signInWithGoogle, signingIn, authError } = useAuth();
+  const { user } = useAuth();
 
   const [step, setStep] = useState<'cart' | 'checkout' | 'receipt'>('cart');
   const [farmTag, setFarmTag] = useState('');
@@ -267,9 +268,9 @@ export function CartDrawer({
     e.preventDefault();
     setFormError(null);
 
-    if (!user) {
-      const signed = await signInWithGoogle();
-      if (!signed) return;
+    if (!user || !user.emailVerified) {
+      setFormError('Vui lòng đăng nhập và xác minh email trước khi tạo mã đơn.');
+      return;
     }
 
     const { combined: combinedTags, invalidMsg } = resolveCombinedTags();
@@ -779,21 +780,9 @@ export function CartDrawer({
             )
           ) : (
             <form id="checkout-form" onSubmit={handleSubmit} className="space-y-4">
-              {!user && (
-                <div className="p-4 bg-[#EFF2EC] rounded-xl text-sm">
-                  <p className="font-semibold text-[#18241C] mb-1">Đăng nhập để tạo mã đơn</p>
-                  <p className="text-xs text-[#526056] mb-3">
-                    Đăng nhập bằng Google giúp lưu lịch gói, tra cứu trạng thái đơn và báo lỗi kết
-                    bạn bất kỳ lúc nào.
-                  </p>
-                  <button
-                    type="button"
-                    disabled={signingIn}
-                    onClick={() => void signInWithGoogle()}
-                    className="w-full py-2.5 px-4 text-xs font-semibold bg-white border border-[#E2E6DF] rounded-lg text-[#18241C] hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-                  >
-                    {signingIn ? 'Đang kết nối Google...' : 'Đăng nhập bằng Google'}
-                  </button>
+              {(!user || !user.emailVerified) && (
+                <div className="p-4 bg-[#F7F8F5] border border-[#E2E6DF] rounded-xl">
+                  <AuthPanel compact />
                 </div>
               )}
 
@@ -1005,9 +994,9 @@ export function CartDrawer({
                 </div>
               </div>
 
-              {(formError || authError) && (
+              {formError && (
                 <p className="text-xs font-medium text-[#B42318] bg-[#FEF3F2] border border-[#FECDCA] rounded-lg px-3 py-2">
-                  {formError || authError}
+                  {formError}
                 </p>
               )}
             </form>

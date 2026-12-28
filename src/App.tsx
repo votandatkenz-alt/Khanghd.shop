@@ -3,6 +3,7 @@ import { ClipboardList, Search } from 'lucide-react';
 import { AccountDetailModal } from './components/AccountDetailModal';
 import { AccountSection } from './components/AccountSection';
 import { AdminPanel } from './components/AdminPanel';
+import { AuthModal } from './components/AuthModal';
 import { CartDrawer } from './components/CartDrawer';
 import { CoinSection } from './components/CoinSection';
 import { DirectContactModal, type DirectContactItem } from './components/DirectContactModal';
@@ -59,7 +60,7 @@ import type {
 } from './types/store';
 
 function Storefront() {
-  const { user, authReady, isAdmin, signInWithGoogle } = useAuth();
+  const { user, authReady, isAdmin } = useAuth();
   const { t } = useThemeLanguage();
 
   const [accounts, setAccounts] = useState<HayDayAccount[]>(TEMPLATE_ACCOUNTS);
@@ -76,6 +77,7 @@ function Storefront() {
   const [ordersInitialTab, setOrdersInitialTab] = useState<'all' | 'renewals'>('all');
   const [prefillFarmTag, setPrefillFarmTag] = useState<string | undefined>(undefined);
   const [walletOpen, setWalletOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   const [wallet, setWallet] = useState<WalletProfile | null>(null);
   const [myOrders, setMyOrders] = useState<OrderRecord[]>([]);
@@ -311,19 +313,16 @@ function Storefront() {
     }
   };
 
-  const handleAdminAccess = async () => {
+  const handleAdminAccess = () => {
     if (isAdmin) {
       setAdminOpen(true);
       return;
     }
-    const signedUser = await signInWithGoogle();
-    if (!signedUser) return;
-    if (signedUser.emailVerified && signedUser.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()) {
-      setAdminOpen(true);
-      showToast('Đã đăng nhập quyền quản trị');
-    } else {
-      showToast('Tài khoản Google này không có quyền quản trị shop');
+    if (user && user.emailVerified && user.email?.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
+      showToast('Tài khoản hiện tại không có quyền quản trị shop');
+      return;
     }
+    setAuthOpen(true);
   };
 
   const availableAccountCount = useMemo(
@@ -837,7 +836,7 @@ function Storefront() {
         user={user}
         settings={shopSettings}
         onClose={() => setLookupOpen(false)}
-        onRequireSignIn={() => void signInWithGoogle()}
+        onRequireSignIn={() => setAuthOpen(true)}
         onGoRenew={() => {
           setOrdersInitialTab('renewals');
           setOrdersOpen(true);
@@ -889,6 +888,8 @@ function Storefront() {
         open={upgradeGuideOpen}
         onDismiss={() => setUpgradeGuideOpen(false)}
       />
+
+      <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} />
 
       {toast && (
         <div

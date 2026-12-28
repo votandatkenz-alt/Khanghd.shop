@@ -6,13 +6,12 @@ import {
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
-  signInWithPopup,
   signOut,
   updateProfile,
   type User,
 } from 'firebase/auth';
 import { ADMIN_EMAIL } from '../lib/format';
-import { auth, googleProvider } from '../lib/firebase';
+import { auth } from '../lib/firebase';
 import { ensureWallet } from '../lib/firestoreStore';
 
 interface AuthContextValue {
@@ -22,7 +21,6 @@ interface AuthContextValue {
   signingIn: boolean;
   authError: string | null;
   authNotice: string | null;
-  signInWithGoogle: () => Promise<User | null>;
   signInWithEmail: (email: string, password: string) => Promise<User | null>;
   registerWithEmail: (params: {
     displayName: string;
@@ -58,7 +56,7 @@ function mapFirebaseAuthError(error: unknown, fallback: string): string {
     case 'auth/too-many-requests':
       return 'Bạn thao tác quá nhiều lần. Vui lòng thử lại sau ít phút.';
     case 'auth/operation-not-allowed':
-      return 'Đăng nhập Email/Mật khẩu chưa được bật trên Firebase Console. Vui lòng dùng Google hoặc bật Email/Password trong Authentication → Sign-in method.';
+      return 'Đăng nhập Email/Mật khẩu chưa được bật trên Firebase Console. Vui lòng bật Email/Password trong Authentication → Sign-in method.';
     case 'auth/popup-closed-by-user':
       return '';
     default:
@@ -96,26 +94,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const isAdmin = Boolean(
     user && user.emailVerified && user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()
   );
-
-  async function signInWithGoogle(): Promise<User | null> {
-    setSigningIn(true);
-    setAuthError(null);
-    setAuthNotice(null);
-    try {
-      const cred = await signInWithPopup(auth, googleProvider);
-      await syncWalletIfVerified(cred.user);
-      return cred.user;
-    } catch (error) {
-      const mapped = mapFirebaseAuthError(
-        error,
-        'Đăng nhập chưa hoàn tất. Vui lòng thử lại hoặc cho phép cửa sổ bật lên.'
-      );
-      if (mapped) setAuthError(mapped);
-      return null;
-    } finally {
-      setSigningIn(false);
-    }
-  }
 
   async function signInWithEmail(email: string, password: string): Promise<User | null> {
     setSigningIn(true);
@@ -249,7 +227,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         signingIn,
         authError,
         authNotice,
-        signInWithGoogle,
         signInWithEmail,
         registerWithEmail,
         sendVerificationEmail,
