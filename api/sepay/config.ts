@@ -5,7 +5,7 @@ import {
   sendJson,
   type ApiRequest,
   type ApiResponse,
-} from './_shared';
+} from './_shared.js';
 
 export default function handler(req: ApiRequest, res: ApiResponse): void {
   if (req.method !== 'GET') {

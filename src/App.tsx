@@ -333,6 +333,10 @@ function Storefront() {
   const cartCount = useMemo(() => cart.reduce((sum, i) => sum + i.quantity, 0), [cart]);
 
   const handleAddAccount = (account: HayDayAccount) => {
+    if (!shopSettings.isOpen) {
+      showToast('Shop đang tạm nghỉ (OFF) — tạm ngừng mua hàng và nạp tiền. Bạn vẫn xem được các đơn đã mua.');
+      return;
+    }
     const stock = account.stockCount ?? 1;
     if (account.status !== 'available' || stock <= 0) return;
     const finalPrice = getDiscountedPrice(account.price, account.discountPercent);
@@ -351,6 +355,10 @@ function Storefront() {
   };
 
   const handleAddService = (pkg: ServicePackage, quantity: number) => {
+    if (!shopSettings.isOpen) {
+      showToast('Shop đang tạm nghỉ (OFF) — tạm ngừng mua hàng và nạp tiền. Bạn vẫn xem được các đơn đã mua.');
+      return;
+    }
     if (pkg.inStock === false) {
       showToast('Gói này hiện đang hết hàng');
       return;
@@ -407,6 +415,10 @@ function Storefront() {
   };
 
   const handleRenewOrder = (order: OrderRecord) => {
+    if (!shopSettings.isOpen) {
+      showToast('Shop đang tạm nghỉ (OFF) — tạm ngừng gia hạn và nạp tiền mới.');
+      return;
+    }
     const schedule = extractOrderSchedule(order);
     if (!schedule) return;
     const today = getVietnamToday();
@@ -670,6 +682,47 @@ function Storefront() {
             </div>
           )}
         </div>
+
+        {/* Shop OFF notice: only allow viewing and tracking previous orders */}
+        {!shopSettings.isOpen && (
+          <div className="max-w-6xl mx-auto px-3 sm:px-6 pt-4">
+            <div className="rounded-2xl border border-[#FCA5A5] bg-[#FEF2F2] px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+              <div className="text-xs sm:text-sm text-[#991B1B]">
+                <p className="font-extrabold">
+                  {t('Shop đang tạm nghỉ (OFF)', 'Shop is currently closed (OFF)')}
+                </p>
+                <p className="text-xs text-[#912018] mt-0.5 leading-relaxed">
+                  {t(
+                    'Hiện tại tạm ngừng mua hàng và nạp tiền mới. Bạn vẫn có thể xem lại hoặc tra cứu các đơn đã mua trước đó.',
+                    'New purchases and top-ups are paused. You can still view and track your previous orders.'
+                  )}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLookupInitialCode('');
+                    setLookupOpen(true);
+                  }}
+                  className="px-3.5 py-2 text-xs font-bold rounded-xl bg-white text-[#991B1B] border border-[#FCA5A5] hover:bg-[#FEE2E2] transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  {t('Tra cứu đơn', 'Track Order')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOrdersInitialTab('all');
+                    setOrdersOpen(true);
+                  }}
+                  className="px-3.5 py-2 text-xs font-bold rounded-xl bg-[#B42318] text-white hover:bg-[#912018] transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  {t('Xem đơn đã mua', 'View My Orders')}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Expiring soon reminder banner (<= 2 days) */}
         {expiringOrders.length > 0 && (

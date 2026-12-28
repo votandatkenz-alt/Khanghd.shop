@@ -111,6 +111,10 @@ export function WalletModal({
   const handleCreateTopup = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
+    if (!shopSettings.isOpen) {
+      setError('Shop đang tạm nghỉ (OFF) — tạm ngừng nạp tiền mới. Bạn vẫn xem được số dư và đơn đã mua.');
+      return;
+    }
     const cleanAmount = Math.round(amount);
     if (Number.isNaN(cleanAmount) || cleanAmount < 2_000) {
       setError('Số tiền nạp tối thiểu là 2.000đ.');
@@ -353,7 +357,16 @@ export function WalletModal({
               {loading && !wallet ? (
                 <div className="h-40 rounded-xl bg-[#EFF2EC] animate-pulse" />
               ) : tab === 'deposit' ? (
-                activeTopup ? (
+                !shopSettings.isOpen ? (
+                  <div className="rounded-2xl border border-[#FCA5A5] bg-[#FEF2F2] p-5 text-center space-y-2">
+                    <p className="text-sm font-extrabold text-[#991B1B]">
+                      Shop đang tạm nghỉ (OFF)
+                    </p>
+                    <p className="text-xs text-[#912018] leading-relaxed">
+                      Hiện tại tạm ngừng tạo lệnh nạp tiền mới. Bạn vẫn có thể xem số dư, lịch sử biến động ví và các đơn hàng đã mua.
+                    </p>
+                  </div>
+                ) : activeTopup ? (
                   <div className="border border-[#E2E6DF] rounded-2xl p-5 bg-[#F7F8F5] space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>

@@ -3,7 +3,7 @@
 @theme {
   --font-display: "Bricolage Grotesque", system-ui, sans-serif;
   --font-sans: "Manrope", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-mono: "Be Vietnam Pro", "Manrope", system-ui, sans-serif;
   --font-price: "Be Vietnam Pro", "Manrope", system-ui, sans-serif;
 }
 
@@ -38,14 +38,20 @@
   }
 }
 
+.font-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums lining-nums;
+  letter-spacing: 0.01em;
+}
+
 .font-price {
   font-family: var(--font-price);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums lining-nums;
+  letter-spacing: -0.01em;
 }
 
 .tabular-nums {
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 @keyframes marquee-scroll {

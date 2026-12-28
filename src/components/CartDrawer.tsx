@@ -268,6 +268,11 @@ export function CartDrawer({
     e.preventDefault();
     setFormError(null);
 
+    if (!shopSettings.isOpen) {
+      setFormError('Shop đang tạm nghỉ (OFF) — tạm ngừng đặt đơn mới. Bạn vẫn xem được các đơn đã mua.');
+      return;
+    }
+
     if (!user || !user.emailVerified) {
       setFormError('Vui lòng đăng nhập và xác minh email trước khi tạo mã đơn.');
       return;
@@ -1013,13 +1018,20 @@ export function CartDrawer({
               </span>
             </div>
 
+            {!shopSettings.isOpen && (
+              <p className="text-xs font-semibold text-[#991B1B] bg-[#FEF2F2] border border-[#FCA5A5] rounded-lg px-3 py-2 text-center">
+                Shop đang tạm nghỉ (OFF) — tạm ngừng mua hàng và nạp tiền mới.
+              </p>
+            )}
+
             {step === 'cart' ? (
               <button
                 type="button"
+                disabled={!shopSettings.isOpen}
                 onClick={() => setStep('checkout')}
-                className="w-full py-3 text-sm font-semibold text-white bg-[#1E6B43] rounded-lg hover:bg-[#175535] transition-colors cursor-pointer"
+                className="w-full py-3 text-sm font-semibold text-white bg-[#1E6B43] rounded-lg hover:bg-[#175535] disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer"
               >
-                Tiến hành tạo mã đơn
+                {shopSettings.isOpen ? 'Tiến hành tạo mã đơn' : 'Shop đang tạm nghỉ (OFF)'}
               </button>
             ) : (
               <div className="flex items-center gap-2">
@@ -1033,10 +1045,12 @@ export function CartDrawer({
                 <button
                   type="submit"
                   form="checkout-form"
-                  disabled={submitting || conflictList.length > 0 || checkingTags}
-                  className="flex-1 py-3 text-sm font-semibold text-white bg-[#1E6B43] rounded-lg hover:bg-[#175535] disabled:opacity-60 transition-colors cursor-pointer"
+                  disabled={!shopSettings.isOpen || submitting || conflictList.length > 0 || checkingTags}
+                  className="flex-1 py-3 text-sm font-semibold text-white bg-[#1E6B43] rounded-lg hover:bg-[#175535] disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
-                  {submitting
+                  {!shopSettings.isOpen
+                    ? 'Shop đang tạm nghỉ (OFF)'
+                    : submitting
                     ? 'Đang tạo mã đơn...'
                     : conflictList.length > 0
                     ? 'Mã #tag đang mua gói khác'

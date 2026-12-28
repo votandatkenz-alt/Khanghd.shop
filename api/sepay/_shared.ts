@@ -1,11 +1,10 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
 
 export const ADMIN_EMAIL = 'votandatkenz@gmail.com';
+const DEFAULT_FIREBASE_PROJECT_ID = 'pragmatic-operative-v4cnq';
 
 export const SEPAY_BANK_CODE = (process.env.SEPAY_BANK_CODE || 'ICB').trim().slice(0, 20);
 export const SEPAY_ACCOUNT_NUMBER = (process.env.SEPAY_ACCOUNT_NUMBER || '109889172856')
@@ -46,10 +45,7 @@ const txById = new Map<number, SePayTransactionRecord>();
 let lastApiSyncAt = 0;
 
 function getFirebaseProjectId(): string {
-  if (process.env.FIREBASE_PROJECT_ID) return process.env.FIREBASE_PROJECT_ID;
-  const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-  const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8')) as { projectId: string };
-  return parsed.projectId;
+  return (process.env.FIREBASE_PROJECT_ID || DEFAULT_FIREBASE_PROJECT_ID).trim();
 }
 
 function getAdminAuth() {
