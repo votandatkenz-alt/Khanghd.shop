@@ -45,10 +45,15 @@ export function AdminSePayTab({
   const autoProcessedRef = useRef<Set<string>>(new Set());
   const autoRunningRef = useRef(false);
 
-  const webhookUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}/api/sepay/webhook`
-      : '/api/sepay/webhook';
+  const isPreviewHost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname.includes('ais-dev-') ||
+      window.location.hostname.includes('ais-pre-'));
+  const webhookUrl = isPreviewHost
+    ? 'https://shopkhanghd.vercel.app/api/sepay/webhook'
+    : typeof window !== 'undefined'
+    ? `${window.location.origin}/api/sepay/webhook`
+    : 'https://shopkhanghd.vercel.app/api/sepay/webhook';
 
   const loadTransactions = useCallback(
     async (sync = false, silent = false) => {
