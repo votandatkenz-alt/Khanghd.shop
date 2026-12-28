@@ -68,16 +68,18 @@ export function CoinSection({
   ) => {
     if (items.length === 0) return null;
     return (
-      <div className={`rounded-2xl border bg-white overflow-hidden flex flex-col ${borderClass}`}>
-        <div className={`px-5 py-4 border-b flex items-center justify-between gap-3 ${badgeClass}`}>
-          <div>
-            <h3 className="font-display text-lg font-bold text-[#18241C]">{title}</h3>
-            <p className="text-xs text-[#526056] mt-0.5">{subtitle}</p>
+      <div className={`rounded-xl sm:rounded-2xl border bg-white overflow-hidden flex flex-col min-w-0 ${borderClass}`}>
+        <div className={`px-3 py-2.5 sm:px-5 sm:py-4 border-b flex items-center justify-between gap-2 ${badgeClass}`}>
+          <div className="min-w-0">
+            <h3 className="font-display text-sm sm:text-lg font-bold text-[#18241C] leading-tight">
+              {title}
+            </h3>
+            <p className="hidden sm:block text-xs text-[#526056] mt-0.5">{subtitle}</p>
           </div>
-          <Coins className="w-6 h-6 text-[#D97706] shrink-0" />
+          <Coins className="w-4 h-4 sm:w-6 sm:h-6 text-[#D97706] shrink-0" />
         </div>
 
-        <div className="p-5 flex-1 flex flex-col gap-4">
+        <div className="p-2.5 sm:p-5 flex-1 flex flex-col gap-2.5 sm:gap-4">
           {items.map((pkg) => {
             const qty = getQty(pkg.id);
             const isTenM = pkg.code.includes('10M') || pkg.title.includes('10.000.000');
@@ -88,56 +90,56 @@ export function CoinSection({
             return (
               <div
                 key={pkg.id}
-                className="p-4 rounded-xl bg-[#FFFDF5] border border-[#FDE68A]/80 flex flex-col gap-3"
+                className="p-2.5 sm:p-4 rounded-lg sm:rounded-xl bg-[#FFFDF5] border border-[#FDE68A]/80 flex flex-col gap-2 sm:gap-3"
               >
-                <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-start sm:justify-between gap-1 sm:gap-2">
                   <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#526056] mb-0.5">
-                      <span className="font-mono font-bold text-[#92400E]">{pkg.code}</span>
+                    <div className="flex flex-wrap items-center gap-1 text-[10px] sm:text-xs text-[#526056] mb-0.5">
+                      <span className="font-mono font-bold text-[#92400E] truncate">{pkg.code}</span>
                       {isTenM && (
-                        <span className="px-1.5 py-0.5 rounded bg-[#FEF3C7] text-[#B45309] font-bold text-[10px]">
+                        <span className="px-1 py-0.5 rounded bg-[#FEF3C7] text-[#B45309] font-bold text-[8px] sm:text-[10px]">
                           TIẾT KIỆM
                         </span>
                       )}
                       {discountPct > 0 && (
-                        <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white font-price font-bold text-[10px]">
+                        <span className="px-1 py-0.5 rounded bg-rose-600 text-white font-price font-bold text-[8px] sm:text-[10px]">
                           -{discountPct}%
                         </span>
                       )}
                       {!pkgInStock && (
-                        <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-bold text-[10px]">
+                        <span className="px-1 py-0.5 rounded bg-slate-200 text-slate-700 font-bold text-[8px] sm:text-[10px]">
                           Hết hàng
                         </span>
                       )}
                     </div>
-                    <p className="text-sm sm:text-base font-semibold text-[#18241C]">
+                    <p className="text-[11px] sm:text-base font-semibold text-[#18241C] leading-snug">
                       {pkg.unitLabel}
                     </p>
                   </div>
-                  <div className="text-right">
-                    <p className="font-price text-xl font-extrabold text-[#C2410C] tabular-nums">
+                  <div className="sm:text-right">
+                    <p className="font-price text-sm sm:text-xl font-extrabold text-[#C2410C] tabular-nums">
                       {formatVND(finalPrice)}
                     </p>
                     {discountPct > 0 && (
-                      <p className="font-price text-xs text-[#78857C] line-through tabular-nums">
+                      <p className="font-price text-[10px] sm:text-xs text-[#78857C] line-through tabular-nums">
                         {formatVND(pkg.price)}
                       </p>
                     )}
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <div className="inline-flex items-center border border-[#E2E6DF] rounded-lg bg-white">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5 sm:gap-2">
+                  <div className="inline-flex items-center justify-between sm:justify-start border border-[#E2E6DF] rounded-lg bg-white">
                     <button
                       type="button"
                       disabled={!canBuy}
                       aria-label="Giảm số lượng"
                       onClick={() => setQty(pkg.id, qty - 1)}
-                      className="w-9 h-9 flex items-center justify-center text-[#526056] hover:text-[#18241C] disabled:opacity-40 cursor-pointer"
+                      className="w-8 h-7 sm:w-9 sm:h-9 flex items-center justify-center text-[#526056] hover:text-[#18241C] disabled:opacity-40 cursor-pointer"
                     >
-                      <Minus className="w-3.5 h-3.5" />
+                      <Minus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                     </button>
-                    <span className="w-7 text-center font-mono text-sm font-semibold tabular-nums text-[#18241C]">
+                    <span className="w-6 sm:w-7 text-center font-mono text-xs sm:text-sm font-semibold tabular-nums text-[#18241C]">
                       {qty}
                     </span>
                     <button
@@ -145,28 +147,28 @@ export function CoinSection({
                       disabled={!canBuy}
                       aria-label="Tăng số lượng"
                       onClick={() => setQty(pkg.id, qty + 1)}
-                      className="w-9 h-9 flex items-center justify-center text-[#526056] hover:text-[#18241C] disabled:opacity-40 cursor-pointer"
+                      className="w-8 h-7 sm:w-9 sm:h-9 flex items-center justify-center text-[#526056] hover:text-[#18241C] disabled:opacity-40 cursor-pointer"
                     >
-                      <Plus className="w-3.5 h-3.5" />
+                      <Plus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                     </button>
                   </div>
                   <button
                     type="button"
                     disabled={!canBuy}
                     onClick={() => onAddService(pkg, qty)}
-                    className={`flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-semibold text-white rounded-xl transition-all whitespace-nowrap ${
+                    className={`flex-1 inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-sm font-semibold text-white rounded-lg sm:rounded-xl transition-all whitespace-nowrap ${
                       canBuy
                         ? `bg-gradient-to-r ${btnGradient} hover:opacity-95 shadow-xs cursor-pointer`
                         : 'bg-[#9CA3AF] cursor-not-allowed'
                     }`}
                   >
-                    <ShoppingBag className="w-4 h-4 shrink-0" />
-                    <span className="font-price">
+                    <ShoppingBag className="w-3 h-3 sm:w-4 sm:h-4 shrink-0" />
+                    <span className="font-price truncate">
                       {!coinEnabled
-                        ? 'Tạm nghỉ (OFF)'
+                        ? 'OFF'
                         : !pkgInStock
                         ? 'Hết hàng'
-                        : `Mua (${formatVND(finalPrice * qty)})`}
+                        : `Mua ${formatVND(finalPrice * qty)}`}
                     </span>
                   </button>
                 </div>
@@ -277,7 +279,7 @@ export function CoinSection({
       </div>
 
       {/* Pricing Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-6">
         {renderGroup(
           'Level 40 - 58',
           'Bảng giá xu cho nông trại từ Level 40 đến 58',

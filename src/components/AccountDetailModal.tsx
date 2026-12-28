@@ -1,4 +1,5 @@
-import { ShieldCheck, ShieldOff, ShoppingBag, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ChevronLeft, ChevronRight, ShieldCheck, ShieldOff, ShoppingBag, X } from 'lucide-react';
 import type { HayDayAccount, SiteImageMap } from '../types/store';
 import {
   DEFAULT_FARM_INFO_LINES,
@@ -6,7 +7,7 @@ import {
   formatNumber,
   formatShortCoins,
   formatVND,
-  getAccountImage,
+  getAccountImages,
   getAccountStatusLabel,
   getDiscountedPrice,
   getTierLabel,
@@ -27,8 +28,17 @@ export function AccountDetailModal({
   onClose,
   onAddToCart,
 }: AccountDetailModalProps) {
+  const [activeIdx, setActiveIdx] = useState(0);
+
+  useEffect(() => {
+    setActiveIdx(0);
+  }, [account?.id]);
+
   if (!account) return null;
 
+  const images = getAccountImages(account.imageKey, account.imageUrl, account.imageUrls, siteImages);
+  const safeIdx = activeIdx < images.length ? activeIdx : 0;
+  const hasMultipleImages = images.length > 1;
   const stock = account.stockCount ?? 1;
   const isOutOfStock = account.status === 'sold' || stock <= 0;
   const isAvailable = account.status === 'available' && stock > 0;
@@ -60,14 +70,62 @@ export function AccountDetailModal({
         className="w-full max-w-4xl bg-white rounded-2xl border border-[#E2E6DF] overflow-hidden max-h-[90vh] overflow-y-auto"
       >
         <div className="grid grid-cols-1 md:grid-cols-12">
-          {/* Left media column */}
-          <div className="md:col-span-5 bg-[#EFF2EC]">
-            <SafeImage
-              src={getAccountImage(account.imageKey, account.imageUrl, siteImages)}
-              alt={account.title}
-              fallbackLabel={`${account.code} · Level ${account.level}`}
-              className="w-full h-full object-cover aspect-[4/3] md:aspect-auto md:min-h-full"
-            />
+          {/* Left media gallery column */}
+          <div className="md:col-span-5 bg-[#EFF2EC] flex flex-col">
+            <div className="relative flex-1 min-h-[240px] md:min-h-[360px] bg-[#18241C]/5 flex items-center justify-center overflow-hidden">
+              <SafeImage
+                src={images[safeIdx]}
+                alt={`${account.title} - ảnh ${safeIdx + 1}`}
+                fallbackLabel={`${account.code} · Level ${account.level}`}
+                className="w-full h-full object-cover aspect-[4/3] md:aspect-auto md:min-h-full"
+              />
+              {hasMultipleImages && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Ảnh trước"
+                    onClick={() => setActiveIdx((prev) => (prev - 1 + images.length) % images.length)}
+                    className="absolute left-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-[#18241C]/65 text-white flex items-center justify-center hover:bg-[#18241C]/85 transition-colors cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Ảnh tiếp theo"
+                    onClick={() => setActiveIdx((prev) => (prev + 1) % images.length)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-[#18241C]/65 text-white flex items-center justify-center hover:bg-[#18241C]/85 transition-colors cursor-pointer"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                  <span className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-full bg-[#18241C]/75 text-white font-price text-[11px] font-semibold">
+                    {safeIdx + 1}/{images.length}
+                  </span>
+                </>
+              )}
+            </div>
+            {hasMultipleImages && (
+              <div className="grid grid-cols-3 gap-2 p-2.5 bg-white border-t border-[#E2E6DF]">
+                {images.map((src, idx) => (
+                  <button
+                    key={`${idx}-${src.slice(0, 20)}`}
+                    type="button"
+                    aria-label={`Xem ảnh ${idx + 1}`}
+                    onClick={() => setActiveIdx(idx)}
+                    className={`aspect-[4/3] rounded-lg overflow-hidden border-2 transition-all cursor-pointer ${
+                      idx === safeIdx
+                        ? 'border-[#1E6B43] ring-1 ring-[#1E6B43]/30 opacity-100'
+                        : 'border-transparent opacity-70 hover:opacity-100'
+                    }`}
+                  >
+                    <SafeImage
+                      src={src}
+                      alt={`Ảnh thu nhỏ ${idx + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Right contiguous purchase module */}

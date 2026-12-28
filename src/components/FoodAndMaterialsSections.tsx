@@ -98,14 +98,14 @@ export function FoodAndMaterialsSections({
         </div>
 
         {loading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-6">
             {[1, 2].map((i) => (
               <div
                 key={i}
-                className="bg-white border border-[#E2E6DF] rounded-xl p-6 animate-pulse space-y-3"
+                className="bg-white border border-[#E2E6DF] rounded-xl p-3 sm:p-6 animate-pulse space-y-3"
               >
-                <div className="h-4 w-32 bg-[#EFF2EC] rounded" />
-                <div className="h-6 w-2/3 bg-[#EFF2EC] rounded" />
+                <div className="h-3 w-20 bg-[#EFF2EC] rounded" />
+                <div className="h-5 w-2/3 bg-[#EFF2EC] rounded" />
               </div>
             ))}
           </div>
@@ -114,7 +114,7 @@ export function FoodAndMaterialsSections({
             Chưa có gói Food nào đang mở bán.
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-6">
             {foodPackages.map((pkg) => {
               const qty = getQty(pkg.id);
               const inStock = pkg.inStock !== false;
@@ -129,68 +129,74 @@ export function FoodAndMaterialsSections({
               return (
                 <article
                   key={pkg.id}
-                  className="bg-white border border-[#FED7AA] rounded-2xl overflow-hidden flex flex-col sm:flex-row hover:border-[#F97316] hover:shadow-[0_12px_28px_-18px_rgba(234,88,12,0.4)] transition-all"
+                  className="bg-white border border-[#FED7AA] rounded-xl sm:rounded-2xl overflow-hidden flex flex-col sm:flex-row hover:border-[#F97316] hover:shadow-[0_12px_28px_-18px_rgba(234,88,12,0.4)] transition-all min-w-0"
                 >
-                  <div className="relative sm:w-56 aspect-[4/3] sm:aspect-[4/3] bg-[#FFFBEB] shrink-0 overflow-hidden flex items-center justify-center">
+                  <div className="relative sm:w-48 md:w-56 aspect-[4/3] bg-[#FFFBEB] shrink-0 overflow-hidden flex items-center justify-center">
                     <SafeImage
                       src={imgSrc}
                       alt={pkg.title}
                       fallbackLabel={pkg.title}
-                      className={`w-full h-full ${isSmallCombo ? 'object-contain p-3' : 'object-cover'}`}
+                      className={`w-full h-full ${isSmallCombo ? 'object-contain p-2 sm:p-3' : 'object-cover'}`}
                     />
                     {discountPct > 0 && (
-                      <span className="absolute top-2.5 left-2.5 rounded-md bg-rose-600 px-2 py-0.5 font-price text-[11px] font-bold text-white shadow-xs">
+                      <span className="absolute top-1.5 left-1.5 sm:top-2.5 sm:left-2.5 rounded-md bg-rose-600 px-1.5 py-0.5 font-price text-[9px] sm:text-[11px] font-bold text-white shadow-xs">
                         -{discountPct}%
                       </span>
                     )}
                     {!inStock && (
-                      <span className="absolute top-2.5 right-2.5 rounded-md bg-slate-800/85 px-2 py-0.5 text-[11px] font-bold text-white">
+                      <span className="absolute top-1.5 right-1.5 sm:top-2.5 sm:right-2.5 rounded-md bg-slate-800/85 px-1.5 py-0.5 text-[9px] sm:text-[11px] font-bold text-white">
                         Hết hàng
                       </span>
                     )}
                   </div>
-                  <div className="p-5 flex-1 flex flex-col">
-                    <div className="flex items-center gap-2 text-xs text-[#526056] mb-1.5">
-                      <span className="font-mono font-semibold text-[#18241C]">{pkg.code}</span>
-                      <span aria-hidden="true">·</span>
+                  <div className="p-2.5 sm:p-5 flex-1 flex flex-col min-w-0">
+                    <div className="flex flex-wrap items-center gap-1 sm:gap-2 text-[10px] sm:text-xs text-[#526056] mb-1 sm:mb-1.5">
+                      <span className="font-mono font-semibold text-[#18241C] truncate">{pkg.code}</span>
+                      <span aria-hidden="true" className="hidden sm:inline">·</span>
                       <span className="text-[#9A660C] font-semibold">
                         {isSmallCombo ? pkg.unitLabel : 'LV 100+'}
                       </span>
                     </div>
-                    <h3 className="text-base font-semibold text-[#18241C] mb-1.5">{pkg.title}</h3>
-                    <p className="text-sm text-[#526056] leading-relaxed mb-3">{pkg.description}</p>
+                    <h3 className="text-xs sm:text-base font-semibold text-[#18241C] leading-snug mb-1 sm:mb-1.5 line-clamp-2">
+                      {pkg.title}
+                    </h3>
+                    <p className="hidden sm:block text-sm text-[#526056] leading-relaxed mb-3">
+                      {pkg.description}
+                    </p>
                     {stripAdminImageNote(pkg.materialsSummary) && (
-                      <p className="text-xs text-[#526056] mb-4">
+                      <p className="hidden sm:block text-xs text-[#526056] mb-4">
                         {stripAdminImageNote(pkg.materialsSummary)}
                       </p>
                     )}
 
-                    <div className="mt-auto space-y-3">
-                      <div className="flex items-baseline justify-between gap-2">
-                        <div className="flex flex-wrap items-baseline gap-2">
-                          <span className="font-price text-xl font-extrabold text-[#C2410C] tabular-nums">
+                    <div className="mt-auto space-y-2 sm:space-y-3 pt-1">
+                      <div className="flex flex-wrap items-baseline justify-between gap-1 sm:gap-2">
+                        <div className="flex flex-wrap items-baseline gap-1 sm:gap-2">
+                          <span className="font-price text-sm sm:text-xl font-extrabold text-[#C2410C] tabular-nums">
                             {formatVND(finalPrice)}
                           </span>
                           {discountPct > 0 && (
-                            <span className="font-price text-xs text-[#78857C] line-through tabular-nums">
+                            <span className="font-price text-[10px] sm:text-xs text-[#78857C] line-through tabular-nums">
                               {formatVND(pkg.price)}
                             </span>
                           )}
                         </div>
-                        <span className="text-xs text-[#526056]">/ {pkg.unitLabel}</span>
+                        <span className="text-[10px] sm:text-xs text-[#526056] truncate">
+                          / {pkg.unitLabel}
+                        </span>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <div className="inline-flex items-center border border-[#E2E6DF] rounded-lg bg-[#F7F8F5]">
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5 sm:gap-2">
+                        <div className="inline-flex items-center justify-between sm:justify-start border border-[#E2E6DF] rounded-lg bg-[#F7F8F5]">
                           <button
                             type="button"
                             disabled={!inStock}
                             aria-label="Giảm số lượng"
                             onClick={() => setQty(pkg.id, qty - 1)}
-                            className="w-9 h-9 flex items-center justify-center text-[#526056] hover:text-[#18241C] disabled:opacity-40 cursor-pointer"
+                            className="w-8 h-7 sm:w-9 sm:h-9 flex items-center justify-center text-[#526056] hover:text-[#18241C] disabled:opacity-40 cursor-pointer"
                           >
-                            <Minus className="w-3.5 h-3.5" />
+                            <Minus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                           </button>
-                          <span className="w-7 text-center font-mono text-sm font-semibold tabular-nums text-[#18241C]">
+                          <span className="w-6 sm:w-7 text-center font-mono text-xs sm:text-sm font-semibold tabular-nums text-[#18241C]">
                             {qty}
                           </span>
                           <button
@@ -198,22 +204,22 @@ export function FoodAndMaterialsSections({
                             disabled={!inStock}
                             aria-label="Tăng số lượng"
                             onClick={() => setQty(pkg.id, qty + 1)}
-                            className="w-9 h-9 flex items-center justify-center text-[#526056] hover:text-[#18241C] disabled:opacity-40 cursor-pointer"
+                            className="w-8 h-7 sm:w-9 sm:h-9 flex items-center justify-center text-[#526056] hover:text-[#18241C] disabled:opacity-40 cursor-pointer"
                           >
-                            <Plus className="w-3.5 h-3.5" />
+                            <Plus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                           </button>
                         </div>
                         <button
                           type="button"
                           disabled={!inStock}
                           onClick={() => onAddService(pkg, qty)}
-                          className={`flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-semibold text-white rounded-xl transition-all whitespace-nowrap ${
+                          className={`flex-1 inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-white rounded-lg sm:rounded-xl transition-all whitespace-nowrap ${
                             inStock
                               ? 'bg-gradient-to-r from-[#EA580C] to-[#F59E0B] hover:opacity-95 shadow-xs cursor-pointer'
                               : 'bg-slate-400 cursor-not-allowed'
                           }`}
                         >
-                          <ShoppingBag className="w-4 h-4 shrink-0" />
+                          <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                           <span>{inStock ? 'Mua' : 'Hết hàng'}</span>
                         </button>
                       </div>
@@ -248,7 +254,7 @@ export function FoodAndMaterialsSections({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-6">
           {materialGroups.map((group) => {
             const matTheme =
               group.key === 'barn'
@@ -271,9 +277,9 @@ export function FoodAndMaterialsSections({
             return (
               <article
                 key={group.key}
-                className={`bg-white border rounded-2xl overflow-hidden flex flex-col hover:shadow-[0_12px_28px_-18px_rgba(24,36,28,0.35)] transition-all ${matTheme.frame}`}
+                className={`bg-white border rounded-xl sm:rounded-2xl overflow-hidden flex flex-col hover:shadow-[0_12px_28px_-18px_rgba(24,36,28,0.35)] transition-all min-w-0 ${matTheme.frame}`}
               >
-                <div className={`aspect-[16/9] bg-gradient-to-br border-b border-[#E2E6DF]/70 flex items-center justify-center p-4 ${matTheme.imgBg}`}>
+                <div className={`aspect-[16/10] sm:aspect-[16/9] bg-gradient-to-br border-b border-[#E2E6DF]/70 flex items-center justify-center p-2 sm:p-4 ${matTheme.imgBg}`}>
                   <SafeImage
                     src={group.image}
                     alt={group.title}
@@ -281,14 +287,18 @@ export function FoodAndMaterialsSections({
                     className="w-full h-full object-contain"
                   />
                 </div>
-                <div className="p-5 flex-1 flex flex-col space-y-3">
+                <div className="p-2.5 sm:p-5 flex-1 flex flex-col space-y-2 sm:space-y-3 min-w-0">
                   <div>
-                    <h3 className="text-base font-semibold text-[#18241C]">{group.title}</h3>
-                    <p className="text-xs text-[#526056] mt-1">{group.items}</p>
-                    <p className="text-xs font-semibold text-[#9A660C] mt-1">
-                      Lưu ý: mua ô 9 món trước và 80 món sau
+                    <h3 className="text-xs sm:text-base font-semibold text-[#18241C] leading-snug">
+                      {group.title}
+                    </h3>
+                    <p className="text-[10px] sm:text-xs text-[#526056] mt-0.5 sm:mt-1 leading-snug">
+                      {group.items}
                     </p>
-                    <p className="text-[11px] font-medium text-[#145333] mt-1 leading-snug">
+                    <p className="text-[10px] sm:text-xs font-semibold text-[#9A660C] mt-0.5 sm:mt-1 leading-snug">
+                      Mua ô 9 món trước, 80 sau
+                    </p>
+                    <p className="hidden sm:block text-[11px] font-medium text-[#145333] mt-1 leading-snug">
                       {group.key === 'land'
                         ? 'Mở đất (shop sẽ gửi kết bạn Lv22 - 60) bạn hãy chấp nhận kết bạn và qua mua.'
                         : '(Shop sẽ gửi kết bạn Lv7 - 10) bạn hãy chấp nhận và qua mua.'}
@@ -300,7 +310,7 @@ export function FoodAndMaterialsSections({
                       src={group.demoImage}
                       alt={`Minh họa sạp hàng ${group.title}`}
                       fallbackLabel="Minh họa sạp 89 món"
-                      className="w-full h-24 object-cover"
+                      className="w-full h-14 sm:h-24 object-cover"
                     />
                   </div>
 
@@ -313,16 +323,16 @@ export function FoodAndMaterialsSections({
                         type="button"
                         disabled={!matInStock}
                         onClick={() => onAddService(group.pkg!, 1)}
-                        className={`mt-auto w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-white rounded-xl transition-all ${
+                        className={`mt-auto w-full inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-4 py-1.5 sm:py-2.5 text-[10px] sm:text-xs font-semibold text-white rounded-lg sm:rounded-xl transition-all ${
                           matInStock
                             ? `bg-gradient-to-r hover:opacity-95 shadow-xs cursor-pointer ${matTheme.btn}`
                             : 'bg-slate-400 cursor-not-allowed'
                         }`}
                       >
-                        <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-                        <span className="font-price">
+                        <ShoppingBag className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                        <span className="font-price truncate">
                           {matInStock
-                            ? `Chọn gói ${group.pkg.unitLabel} (${formatVND(matPrice)}${matPct > 0 ? ` -${matPct}%` : ''})`
+                            ? `${formatVND(matPrice)}${matPct > 0 ? ` -${matPct}%` : ''}`
                             : 'Hết hàng'}
                         </span>
                       </button>

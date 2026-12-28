@@ -78,6 +78,14 @@
           "type": "string",
           "maxLength": 350000
         },
+        "imageUrls": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "type": "string",
+            "maxLength": 240000
+          }
+        },
         "highlights": {
           "type": "string",
           "maxLength": 400

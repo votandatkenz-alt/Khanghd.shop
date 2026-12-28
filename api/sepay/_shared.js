@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
-import type { IncomingMessage, ServerResponse } from 'node:http';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
-import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
+import { getAuth } from 'firebase-admin/auth';
 
 export const ADMIN_EMAIL = 'votandatkenz@gmail.com';
 const DEFAULT_FIREBASE_PROJECT_ID = 'pragmatic-operative-v4cnq';
@@ -14,37 +13,12 @@ export const SEPAY_ACCOUNT_HOLDER = (process.env.SEPAY_ACCOUNT_HOLDER || 'NGUYEN
   .trim()
   .slice(0, 80);
 
-export interface SePayTransactionRecord {
-  id: number;
-  gateway: string;
-  transactionDate: string;
-  accountNumber: string;
-  transferAmount: number;
-  content: string;
-  description: string;
-  code: string;
-  normalizedCodes: string[];
-  referenceCode: string;
-  receivedAt: string;
-  source: 'webhook' | 'api';
-}
-
-export interface ApiResponse extends ServerResponse {
-  status?: (code: number) => ApiResponse;
-  json?: (body: unknown) => void;
-}
-
-export interface ApiRequest extends IncomingMessage {
-  body?: unknown;
-  query?: Record<string, string | string[] | undefined>;
-}
-
 const MAX_STORED_TXS = 200;
-const txStore: SePayTransactionRecord[] = [];
-const txById = new Map<number, SePayTransactionRecord>();
+const txStore = [];
+const txById = new Map();
 let lastApiSyncAt = 0;
 
-function getFirebaseProjectId(): string {
+function getFirebaseProjectId() {
   return (process.env.FIREBASE_PROJECT_ID || DEFAULT_FIREBASE_PROJECT_ID).trim();
 }
 
@@ -54,19 +28,19 @@ function getAdminAuth() {
   return getAuth(app);
 }
 
-export function sendJson(res: ApiResponse, statusCode: number, payload: unknown): void {
+export function sendJson(res, statusCode, payload) {
   res.statusCode = statusCode;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
   res.end(JSON.stringify(payload));
 }
 
-export function normalizePayCode(raw: string): string {
-  return raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+export function normalizePayCode(raw) {
+  return String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
-export function extractCandidateCodes(fields: Array<string | null | undefined>): string[] {
-  const found = new Set<string>();
+export function extractCandidateCodes(fields) {
+  const found = new Set();
   const pattern = /(?:NTM|NAP)[-\s]?[0-9]{4}[-\s]?[0-9]{4}/gi;
   for (const field of fields) {
     if (!field || typeof field !== 'string') continue;
@@ -83,7 +57,7 @@ export function extractCandidateCodes(fields: Array<string | null | undefined>):
   return Array.from(found);
 }
 
-export function upsertTransaction(record: SePayTransactionRecord): boolean {
+export function upsertTransaction(record) {
   if (txById.has(record.id)) return false;
   txById.set(record.id, record);
   txStore.unshift(record);
@@ -94,21 +68,18 @@ export function upsertTransaction(record: SePayTransactionRecord): boolean {
   return true;
 }
 
-export function getStoredTransactions(): SePayTransactionRecord[] {
+export function getStoredTransactions() {
   return txStore.slice(0, 100);
 }
 
-export function safeCompareSecret(provided: string, expected: string): boolean {
+export function safeCompareSecret(provided, expected) {
   const a = Buffer.from(provided, 'utf8');
   const b = Buffer.from(expected, 'utf8');
   if (a.length !== b.length) return false;
   return crypto.timingSafeEqual(a, b);
 }
 
-export function parseSePayWebhookBody(
-  raw: Record<string, unknown>,
-  source: 'webhook' | 'api'
-): SePayTransactionRecord | null {
+export function parseSePayWebhookBody(raw, source) {
   const rawId = Number(raw.id);
   if (!Number.isFinite(rawId) || rawId <= 0) return null;
 
@@ -158,9 +129,7 @@ export function parseSePayWebhookBody(
   };
 }
 
-export async function syncFromSePayUserApi(
-  force: boolean
-): Promise<{ synced: number; skipped: boolean }> {
+export async function syncFromSePayUserApi(force) {
   const apiToken = (process.env.SEPAY_API_TOKEN || '').trim();
   if (!apiToken) return { synced: 0, skipped: true };
 
@@ -182,13 +151,13 @@ export async function syncFromSePayUserApi(
       signal: controller.signal,
     });
     if (!resp.ok) return { synced: 0, skipped: false };
-    const data = (await resp.json()) as { transactions?: unknown };
-    if (!Array.isArray(data.transactions)) return { synced: 0, skipped: false };
+    const data = await resp.json();
+    if (!data || !Array.isArray(data.transactions)) return { synced: 0, skipped: false };
 
     let synced = 0;
     for (const item of data.transactions) {
       if (!item || typeof item !== 'object') continue;
-      const parsed = parseSePayWebhookBody(item as Record<string, unknown>, 'api');
+      const parsed = parseSePayWebhookBody(item, 'api');
       if (parsed && upsertTransaction(parsed)) {
         synced += 1;
       }
@@ -201,9 +170,7 @@ export async function syncFromSePayUserApi(
   }
 }
 
-export async function verifyBearerToken(
-  req: ApiRequest
-): Promise<{ token?: DecodedIdToken; error?: string; status?: number }> {
+export async function verifyBearerToken(req) {
   const authHeader = String(req.headers.authorization || '');
   if (!authHeader.startsWith('Bearer ')) {
     return { error: 'Vui lòng đăng nhập để tiếp tục.', status: 401 };
@@ -220,7 +187,7 @@ export async function verifyBearerToken(
   }
 }
 
-export function isAdminToken(token: DecodedIdToken | undefined): boolean {
+export function isAdminToken(token) {
   return Boolean(
     token &&
       token.email_verified &&
@@ -229,22 +196,22 @@ export function isAdminToken(token: DecodedIdToken | undefined): boolean {
   );
 }
 
-export async function readJsonBody(req: ApiRequest): Promise<Record<string, unknown> | null> {
+export async function readJsonBody(req) {
   if (req.body && typeof req.body === 'object') {
-    return req.body as Record<string, unknown>;
+    return req.body;
   }
   if (typeof req.body === 'string') {
     try {
       const parsed = JSON.parse(req.body);
-      return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+      return parsed && typeof parsed === 'object' ? parsed : null;
     } catch {
       return null;
     }
   }
   return new Promise((resolve) => {
-    const chunks: Buffer[] = [];
+    const chunks = [];
     let total = 0;
-    req.on('data', (chunk: Buffer) => {
+    req.on('data', (chunk) => {
       total += chunk.length;
       if (total > 128 * 1024) {
         resolve(null);
@@ -259,7 +226,7 @@ export async function readJsonBody(req: ApiRequest): Promise<Record<string, unkn
       }
       try {
         const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        resolve(parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null);
+        resolve(parsed && typeof parsed === 'object' ? parsed : null);
       } catch {
         resolve(null);
       }

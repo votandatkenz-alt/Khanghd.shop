@@ -4,11 +4,9 @@ import {
   sendJson,
   syncFromSePayUserApi,
   verifyBearerToken,
-  type ApiRequest,
-  type ApiResponse,
 } from '../_shared.js';
 
-export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
+export default async function handler(req, res) {
   if (req.method !== 'GET') {
     sendJson(res, 405, { error: 'Method not allowed' });
     return;
@@ -20,7 +18,16 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
     return;
   }
 
-  const rawParam = Array.isArray(req.query?.code) ? req.query?.code[0] : req.query?.code;
+  let rawParam = Array.isArray(req.query?.code) ? req.query?.code[0] : req.query?.code;
+  if (!rawParam && req.url) {
+    try {
+      const pathname = new URL(req.url, 'http://localhost').pathname;
+      const parts = pathname.split('/').filter(Boolean);
+      rawParam = decodeURIComponent(parts[parts.length - 1] || '');
+    } catch {
+      rawParam = '';
+    }
+  }
   const rawCode = String(rawParam || '').trim().toUpperCase();
   if (!/^[A-Z0-9-]{4,28}$/.test(rawCode)) {
     sendJson(res, 400, { error: 'Mã đơn không hợp lệ.' });

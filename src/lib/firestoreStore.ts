@@ -197,6 +197,7 @@ export interface UpsertAccountInput {
   status: AccountStatus;
   imageKey: AccountImageKey;
   imageUrl?: string;
+  imageUrls?: string[];
   highlights: string;
   supercellStatus: string;
   discountPercent?: number;
@@ -211,7 +212,26 @@ export interface UpsertAccountInput {
 }
 
 export async function saveAccount(input: UpsertAccountInput): Promise<void> {
-  const cleanImageUrl = (input.imageUrl ?? '').trim().slice(0, 350000);
+  const cleanImageUrls: string[] = [];
+  if (Array.isArray(input.imageUrls)) {
+    for (const raw of input.imageUrls) {
+      const trimmed = (raw ?? '').trim();
+      if (
+        trimmed &&
+        trimmed.length <= 240_000 &&
+        (trimmed.startsWith('https://') ||
+          trimmed.startsWith('http://') ||
+          /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) &&
+        !cleanImageUrls.includes(trimmed)
+      ) {
+        cleanImageUrls.push(trimmed);
+      }
+      if (cleanImageUrls.length >= 3) break;
+    }
+  }
+  const fallbackSingle = (input.imageUrl ?? '').trim().slice(0, 350000);
+  const primaryImageUrl = cleanImageUrls[0] ?? fallbackSingle;
+
   const payload = {
     code: sanitizeCode(input.code),
     title: input.title.trim().slice(0, 120),
@@ -227,7 +247,8 @@ export async function saveAccount(input: UpsertAccountInput): Promise<void> {
     price: Math.max(1000, Math.min(500000000, Math.round(input.price))),
     status: input.status,
     imageKey: input.imageKey,
-    imageUrl: cleanImageUrl,
+    imageUrl: primaryImageUrl,
+    imageUrls: cleanImageUrls,
     highlights: input.highlights.trim().slice(0, 400),
     supercellStatus: input.supercellStatus.trim().slice(0, 100) || 'Trắng thông tin',
     discountPercent: Math.max(0, Math.min(90, Math.round(input.discountPercent ?? 0))),

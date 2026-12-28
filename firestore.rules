@@ -39,6 +39,15 @@ service cloud.firestore {
       );
     }
 
+    function isSafeAccountImageUrl(url) {
+      return url is string &&
+        url.size() <= 240000 &&
+        (url == '' ||
+          url.matches('^https://.*') ||
+          url.matches('^http://.*') ||
+          url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'));
+    }
+
     // --- Validation Blueprints ---
     function isValidAdminRole(data) {
       return data.keys().hasAll(['uid', 'email', 'createdAt']) &&
@@ -57,7 +66,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'code', 'title', 'tier', 'level', 'barn', 'silo', 'coins', 'diamonds',
           'landExpanded', 'townLevel', 'machinesUnlocked', 'price', 'status',
-          'imageKey', 'imageUrl', 'highlights', 'supercellStatus',
+          'imageKey', 'imageUrl', 'imageUrls', 'highlights', 'supercellStatus',
           'discountPercent', 'stockCount', 'warehouseContents', 'diamondsRandom',
           'landNote', 'farmInfo', 'hasWarranty', 'hasLockWarranty60', 'hasLockWarranty58', 'createdAt', 'updatedAt'
         ]) &&
@@ -76,6 +85,13 @@ service cloud.firestore {
         data.status in ['available', 'reserved', 'sold'] &&
         data.imageKey in ['starter', 'pro', 'vip'] &&
         (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 350000)) &&
+        (!('imageUrls' in data) || (
+          data.imageUrls is list &&
+          data.imageUrls.size() <= 3 &&
+          (data.imageUrls.size() < 1 || isSafeAccountImageUrl(data.imageUrls[0])) &&
+          (data.imageUrls.size() < 2 || isSafeAccountImageUrl(data.imageUrls[1])) &&
+          (data.imageUrls.size() < 3 || isSafeAccountImageUrl(data.imageUrls[2]))
+        )) &&
         data.highlights is string && data.highlights.size() <= 400 &&
         data.supercellStatus is string && data.supercellStatus.size() >= 1 && data.supercellStatus.size() <= 100 &&
         (!('discountPercent' in data) || (data.discountPercent is int && data.discountPercent >= 0 && data.discountPercent <= 90)) &&
@@ -423,7 +439,7 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'code', 'title', 'tier', 'level', 'barn', 'silo', 'coins', 'diamonds',
           'landExpanded', 'townLevel', 'machinesUnlocked', 'price', 'status',
-          'imageKey', 'imageUrl', 'highlights', 'supercellStatus',
+          'imageKey', 'imageUrl', 'imageUrls', 'highlights', 'supercellStatus',
           'discountPercent', 'stockCount', 'warehouseContents', 'diamondsRandom',
           'landNote', 'farmInfo', 'hasWarranty', 'hasLockWarranty60', 'hasLockWarranty58', 'updatedAt'
         ]);

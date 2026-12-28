@@ -225,6 +225,36 @@ export function getAccountImage(
   return getSiteImage('starter', overrides);
 }
 
+export function getAccountImages(
+  imageKey: AccountImageKey,
+  imageUrl?: string,
+  imageUrls?: string[],
+  overrides?: SiteImageMap
+): string[] {
+  const list: string[] = [];
+  const pushValid = (raw?: string) => {
+    const trimmed = raw?.trim();
+    if (!trimmed) return;
+    const isValid =
+      trimmed.startsWith('https://') ||
+      trimmed.startsWith('http://') ||
+      trimmed.startsWith('data:image/');
+    if (isValid && !list.includes(trimmed) && list.length < 3) {
+      list.push(trimmed);
+    }
+  };
+  if (Array.isArray(imageUrls)) {
+    for (const url of imageUrls) pushValid(url);
+  }
+  if (list.length === 0) {
+    pushValid(imageUrl);
+  }
+  if (list.length === 0) {
+    list.push(getAccountImage(imageKey, undefined, overrides));
+  }
+  return list;
+}
+
 export function getImageKeyForTier(tier: AccountTier): AccountImageKey {
   if (tier === 'vip' || tier === 'kho_co_do') return 'vip';
   if (tier === 'pro') return 'pro';

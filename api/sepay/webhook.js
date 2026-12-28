@@ -1,40 +1,35 @@
 import crypto from 'node:crypto';
-import type { IncomingMessage, ServerResponse } from 'node:http';
 
-interface ApiRequest extends IncomingMessage {
-  body?: unknown;
-}
-
-function sendJson(res: ServerResponse, statusCode: number, payload: unknown): void {
+function sendJson(res, statusCode, payload) {
   res.statusCode = statusCode;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
   res.end(JSON.stringify(payload));
 }
 
-function safeCompareSecret(provided: string, expected: string): boolean {
+function safeCompareSecret(provided, expected) {
   const a = Buffer.from(provided, 'utf8');
   const b = Buffer.from(expected, 'utf8');
   if (a.length !== b.length) return false;
   return crypto.timingSafeEqual(a, b);
 }
 
-async function readJsonBody(req: ApiRequest): Promise<Record<string, unknown> | null> {
+async function readJsonBody(req) {
   if (req.body && typeof req.body === 'object') {
-    return req.body as Record<string, unknown>;
+    return req.body;
   }
   if (typeof req.body === 'string') {
     try {
       const parsed = JSON.parse(req.body);
-      return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+      return parsed && typeof parsed === 'object' ? parsed : null;
     } catch {
       return null;
     }
   }
   return new Promise((resolve) => {
-    const chunks: Buffer[] = [];
+    const chunks = [];
     let total = 0;
-    req.on('data', (chunk: Buffer) => {
+    req.on('data', (chunk) => {
       total += chunk.length;
       if (total > 128 * 1024) {
         resolve(null);
@@ -49,7 +44,7 @@ async function readJsonBody(req: ApiRequest): Promise<Record<string, unknown> | 
       }
       try {
         const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        resolve(parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null);
+        resolve(parsed && typeof parsed === 'object' ? parsed : null);
       } catch {
         resolve(null);
       }
@@ -58,7 +53,7 @@ async function readJsonBody(req: ApiRequest): Promise<Record<string, unknown> | 
   });
 }
 
-export default async function handler(req: ApiRequest, res: ServerResponse): Promise<void> {
+export default async function handler(req, res) {
   if (req.method === 'OPTIONS') {
     res.statusCode = 204;
     res.end();

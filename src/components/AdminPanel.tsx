@@ -49,6 +49,7 @@ import {
   formatTimestamp,
   formatVND,
   getAccountImage,
+  getAccountImages,
   getAccountStatusLabel,
   getDiscountedPrice,
   getFriendRequestStatusText,
@@ -118,6 +119,7 @@ const EMPTY_ACC_FORM = {
   stockCount: 1,
   status: 'available' as AccountStatus,
   imageUrl: '',
+  imageUrls: [] as string[],
   warehouseContents: 'Full Barn',
   farmInfo: DEFAULT_FARM_INFO,
   hasWarranty: true,
@@ -196,6 +198,7 @@ export function AdminPanel({
   const [showAccForm, setShowAccForm] = useState(false);
   const [editingAccId, setEditingAccId] = useState<string | null>(null);
   const [accForm, setAccForm] = useState(EMPTY_ACC_FORM);
+  const [accImageLinkDraft, setAccImageLinkDraft] = useState('');
 
   // Service add/edit state
   const [showSvcForm, setShowSvcForm] = useState(false);
@@ -741,10 +744,23 @@ export function AdminPanel({
   const openNewAccountForm = () => {
     setEditingAccId(null);
     setAccForm(EMPTY_ACC_FORM);
+    setAccImageLinkDraft('');
     setShowAccForm(true);
   };
 
   const openEditAccountForm = (acc: HayDayAccount) => {
+    const existingUrls: string[] = [];
+    if (Array.isArray(acc.imageUrls)) {
+      for (const u of acc.imageUrls) {
+        const trimmed = (u ?? '').trim();
+        if (trimmed && !existingUrls.includes(trimmed) && existingUrls.length < 3) {
+          existingUrls.push(trimmed);
+        }
+      }
+    }
+    if (existingUrls.length === 0 && acc.imageUrl?.trim()) {
+      existingUrls.push(acc.imageUrl.trim());
+    }
     setEditingAccId(acc.id);
     setAccForm({
       code: acc.code,
@@ -764,7 +780,8 @@ export function AdminPanel({
       discountPercent: acc.discountPercent ?? 0,
       stockCount: acc.stockCount ?? 1,
       status: acc.status,
-      imageUrl: acc.imageUrl ?? '',
+      imageUrl: existingUrls[0] ?? '',
+      imageUrls: existingUrls,
       warehouseContents: acc.warehouseContents ?? '',
       farmInfo: acc.farmInfo ?? DEFAULT_FARM_INFO,
       hasWarranty: acc.hasWarranty !== false,
@@ -781,18 +798,44 @@ export function AdminPanel({
       highlights: acc.highlights,
       supercellStatus: acc.supercellStatus,
     });
+    setAccImageLinkDraft('');
     setShowAccForm(true);
   };
 
-  const handleUploadAccountImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleUploadAccountImages = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
+    const remainingSlots = Math.max(0, 3 - accForm.imageUrls.length);
+    if (remainingSlots === 0) {
+      setError('Mỗi acc chỉ tải tối đa 3 ảnh. Hãy xoá bớt 1 ảnh để thay ảnh mới.');
+      e.target.value = '';
+      return;
+    }
+    const picked = files.slice(0, remainingSlots);
     setCompressingImg(true);
     setError(null);
     try {
-      const dataUrl = await compressImageToDataUrl(file);
-      setAccForm((prev) => ({ ...prev, imageUrl: dataUrl }));
-      flashNotice('Đã tải ảnh lên và tối ưu dung lượng.');
+      const uploaded: string[] = [];
+      for (const file of picked) {
+        const dataUrl = await compressImageToDataUrl(file, {
+          maxWidth: 760,
+          maxLength: 185_000,
+        });
+        uploaded.push(dataUrl);
+      }
+      setAccForm((prev) => {
+        const merged = [...prev.imageUrls, ...uploaded].slice(0, 3);
+        return {
+          ...prev,
+          imageUrls: merged,
+          imageUrl: merged[0] ?? '',
+        };
+      });
+      const extraWarning =
+        files.length > remainingSlots
+          ? ` (chỉ lấy ${remainingSlots} ảnh đầu vì tối đa 3 ảnh/acc)`
+          : '';
+      flashNotice(`Đã tải lên ${uploaded.length} ảnh và tối ưu dung lượng${extraWarning}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể xử lý ảnh này.');
     } finally {
@@ -801,19 +844,74 @@ export function AdminPanel({
     }
   };
 
+  const handleAddAccountImageLink = () => {
+    const raw = accImageLinkDraft.trim();
+    if (!raw) return;
+    if (!raw.startsWith('https://') && !raw.startsWith('http://')) {
+      setError('Link ảnh phải bắt đầu bằng https:// hoặc http://');
+      return;
+    }
+    if (accForm.imageUrls.length >= 3) {
+      setError('Mỗi acc chỉ thêm tối đa 3 ảnh.');
+      return;
+    }
+    if (accForm.imageUrls.includes(raw)) {
+      setError('Ảnh này đã có trong danh sách.');
+      return;
+    }
+    setAccForm((prev) => {
+      const merged = [...prev.imageUrls, raw].slice(0, 3);
+      return {
+        ...prev,
+        imageUrls: merged,
+        imageUrl: merged[0] ?? '',
+      };
+    });
+    setAccImageLinkDraft('');
+    flashNotice('Đã thêm link ảnh cho tài khoản.');
+  };
+
+  const handleRemoveAccountImage = (idx: number) => {
+    setAccForm((prev) => {
+      const next = prev.imageUrls.filter((_, i) => i !== idx);
+      return {
+        ...prev,
+        imageUrls: next,
+        imageUrl: next[0] ?? '',
+      };
+    });
+  };
+
+  const handlePromoteAccountImage = (idx: number) => {
+    if (idx === 0) return;
+    setAccForm((prev) => {
+      const target = prev.imageUrls[idx];
+      if (!target) return prev;
+      const next = [target, ...prev.imageUrls.filter((_, i) => i !== idx)];
+      return {
+        ...prev,
+        imageUrls: next,
+        imageUrl: next[0] ?? '',
+      };
+    });
+  };
+
   const handleSaveAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
+      const finalUrls = accForm.imageUrls.slice(0, 3);
       await saveAccount({
         ...accForm,
         id: editingAccId ?? undefined,
         imageKey: getImageKeyForTier(accForm.tier),
-        imageUrl: accForm.imageUrl.trim(),
+        imageUrl: finalUrls[0] ?? '',
+        imageUrls: finalUrls,
       });
       await onRefreshCatalog();
       setShowAccForm(false);
       setEditingAccId(null);
       setAccForm(EMPTY_ACC_FORM);
+      setAccImageLinkDraft('');
       flashNotice(editingAccId ? 'Đã cập nhật thông tin tài khoản.' : 'Đã đăng tài khoản mới lên cửa hàng.');
     } catch {
       setError('Không thể lưu tài khoản. Hãy kiểm tra mã acc (chữ in hoa, số, dấu -) và dung lượng ảnh.');
@@ -895,7 +993,11 @@ export function AdminPanel({
     }
   };
 
-  const previewSrc = getAccountImage(getImageKeyForTier(accForm.tier), accForm.imageUrl, siteImages);
+  const previewSrc = getAccountImage(
+    getImageKeyForTier(accForm.tier),
+    accForm.imageUrls[0] ?? accForm.imageUrl,
+    siteImages
+  );
 
   return (
     <div
@@ -1459,45 +1561,143 @@ export function AdminPanel({
                     </select>
                   </label>
 
-                  {/* Custom Image Picker */}
-                  <div className="col-span-2 sm:col-span-4 p-3.5 bg-white border border-[#E2E6DF] rounded-lg flex flex-col sm:flex-row gap-4 items-start sm:items-center">
-                    <div className="w-28 aspect-[4/3] rounded-md overflow-hidden border border-[#E2E6DF] bg-[#EFF2EC] shrink-0">
-                      <SafeImage src={previewSrc} alt="Xem trước ảnh acc" className="w-full h-full object-cover" />
-                    </div>
-                    <div className="flex-1 w-full space-y-2">
+                  {/* Multi-Image Picker (up to 3 images per account) */}
+                  <div className="col-span-2 sm:col-span-4 p-3.5 bg-white border border-[#E2E6DF] rounded-lg space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-[#18241C] text-xs">
+                          Ảnh tài khoản ({accForm.imageUrls.length}/3 ảnh)
+                        </p>
+                        <p className="text-[11px] text-[#526056]">
+                          Tải tối đa 3 ảnh để khách xem chi tiết nông trại, kho Barn/Silo rõ hơn. Ảnh đầu tiên là ảnh bìa.
+                        </p>
+                      </div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1E6B43] rounded-md hover:bg-[#175535] cursor-pointer">
+                        <label
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white rounded-md transition-colors ${
+                            accForm.imageUrls.length >= 3 || compressingImg
+                              ? 'bg-[#78857C] cursor-not-allowed opacity-70'
+                              : 'bg-[#1E6B43] hover:bg-[#175535] cursor-pointer'
+                          }`}
+                        >
                           <ImagePlus className="w-3.5 h-3.5" />
-                          <span>{compressingImg ? 'Đang nén ảnh...' : 'Tải ảnh từ máy'}</span>
+                          <span>
+                            {compressingImg
+                              ? 'Đang nén ảnh...'
+                              : accForm.imageUrls.length >= 3
+                              ? 'Đã đủ 3 ảnh'
+                              : 'Tải ảnh (chọn 1–3)'}
+                          </span>
                           <input
                             type="file"
                             accept="image/*"
-                            onChange={(e) => void handleUploadAccountImage(e)}
+                            multiple
+                            disabled={accForm.imageUrls.length >= 3 || compressingImg}
+                            onChange={(e) => void handleUploadAccountImages(e)}
                             className="hidden"
                           />
                         </label>
-                        {accForm.imageUrl && (
+                        {accForm.imageUrls.length > 0 && (
                           <button
                             type="button"
-                            onClick={() => setAccForm((prev) => ({ ...prev, imageUrl: '' }))}
+                            onClick={() =>
+                              setAccForm((prev) => ({ ...prev, imageUrl: '', imageUrls: [] }))
+                            }
                             className="px-2.5 py-1.5 text-xs font-medium text-[#526056] border border-[#E2E6DF] rounded-md hover:text-[#B42318] cursor-pointer"
                           >
-                            Dùng lại ảnh mặc định
+                            Xoá hết ảnh
                           </button>
                         )}
                       </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+                      {[0, 1, 2].map((slotIdx) => {
+                        const url = accForm.imageUrls[slotIdx];
+                        if (url) {
+                          return (
+                            <div
+                              key={`${slotIdx}-${url.slice(0, 24)}`}
+                              className="relative group rounded-lg overflow-hidden border border-[#DCE7DF] bg-[#EFF2EC] aspect-[4/3]"
+                            >
+                              <SafeImage
+                                src={url}
+                                alt={`Ảnh acc ${slotIdx + 1}`}
+                                className="w-full h-full object-cover"
+                              />
+                              <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#18241C]/75 text-white text-[10px] font-semibold">
+                                {slotIdx === 0 ? 'Ảnh bìa' : `Ảnh ${slotIdx + 1}`}
+                              </span>
+                              <button
+                                type="button"
+                                aria-label={`Xoá ảnh ${slotIdx + 1}`}
+                                onClick={() => handleRemoveAccountImage(slotIdx)}
+                                className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-[#B42318] text-white flex items-center justify-center shadow-xs hover:bg-[#912018] cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                              {slotIdx > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => handlePromoteAccountImage(slotIdx)}
+                                  className="absolute bottom-1.5 left-1.5 right-1.5 py-1 rounded bg-white/92 text-[#18241C] text-[10px] font-semibold shadow-xs hover:bg-white cursor-pointer"
+                                >
+                                  Đặt làm ảnh bìa
+                                </button>
+                              )}
+                            </div>
+                          );
+                        }
+                        return (
+                          <div
+                            key={`empty-${slotIdx}`}
+                            className="rounded-lg border border-dashed border-[#DCE7DF] bg-[#F7F8F5] aspect-[4/3] flex flex-col items-center justify-center p-2 text-center text-[#78857C]"
+                          >
+                            {slotIdx === 0 && accForm.imageUrls.length === 0 ? (
+                              <div className="relative w-full h-full rounded overflow-hidden">
+                                <SafeImage
+                                  src={previewSrc}
+                                  alt="Ảnh mặc định"
+                                  className="w-full h-full object-cover opacity-65"
+                                />
+                                <span className="absolute inset-x-1 bottom-1 py-0.5 rounded bg-[#18241C]/65 text-white text-[10px] font-medium">
+                                  Mặc định
+                                </span>
+                              </div>
+                            ) : (
+                              <>
+                                <ImagePlus className="w-4 h-4 mb-1 opacity-60" />
+                                <span className="text-[10px] font-medium">Ô ảnh {slotIdx + 1}</span>
+                              </>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row gap-2">
                       <input
                         type="url"
-                        value={accForm.imageUrl.startsWith('data:') ? '' : accForm.imageUrl}
-                        onChange={(e) => setAccForm((prev) => ({ ...prev, imageUrl: e.target.value }))}
-                        placeholder="Hoặc dán link ảnh (https://...)"
-                        className="w-full px-2.5 py-1.5 bg-[#F7F8F5] border border-[#E2E6DF] rounded-md text-xs focus:outline-none focus:border-[#1E6B43]"
+                        value={accImageLinkDraft}
+                        onChange={(e) => setAccImageLinkDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddAccountImageLink();
+                          }
+                        }}
+                        disabled={accForm.imageUrls.length >= 3}
+                        placeholder="Hoặc dán link ảnh (https://...) rồi bấm Thêm link"
+                        className="flex-1 px-2.5 py-1.5 bg-[#F7F8F5] border border-[#E2E6DF] rounded-md text-xs focus:outline-none focus:border-[#1E6B43] disabled:opacity-60"
                       />
-                      <p className="text-[11px] text-[#526056]">
-                        {accForm.imageUrl.startsWith('data:')
-                          ? 'Đang dùng ảnh tải từ máy (đã nén gọn tự động).'
-                          : 'Để trống sẽ tự động dùng ảnh minh hoạ đẹp theo loại tài khoản.'}
-                      </p>
+                      <button
+                        type="button"
+                        disabled={accForm.imageUrls.length >= 3 || !accImageLinkDraft.trim()}
+                        onClick={handleAddAccountImageLink}
+                        className="px-3 py-1.5 text-xs font-semibold text-[#1E6B43] bg-[#E8F3EC] border border-[#1E6B43]/25 rounded-md hover:bg-[#d8ebdf] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                      >
+                        + Thêm link
+                      </button>
                     </div>
                   </div>
 
@@ -1749,12 +1949,17 @@ export function AdminPanel({
                         <td className="py-3 px-4 font-mono text-xs font-semibold">{acc.code}</td>
                         <td className="py-3 px-4">
                           <div className="flex items-center gap-3">
-                            <div className="w-10 h-8 rounded overflow-hidden border border-[#E2E6DF] shrink-0 bg-[#EFF2EC]">
+                            <div className="relative w-11 h-8 rounded overflow-hidden border border-[#E2E6DF] shrink-0 bg-[#EFF2EC]">
                               <SafeImage
-                                src={getAccountImage(acc.imageKey, acc.imageUrl, siteImages)}
+                                src={getAccountImages(acc.imageKey, acc.imageUrl, acc.imageUrls, siteImages)[0]}
                                 alt={acc.title}
                                 className="w-full h-full object-cover"
                               />
+                              {getAccountImages(acc.imageKey, acc.imageUrl, acc.imageUrls, siteImages).length > 1 && (
+                                <span className="absolute bottom-0 right-0 px-1 bg-[#18241C]/80 text-white text-[9px] font-bold leading-tight">
+                                  {getAccountImages(acc.imageKey, acc.imageUrl, acc.imageUrls, siteImages).length}
+                                </span>
+                              )}
                             </div>
                             <div>
                               <p className="font-medium text-[#18241C]">{acc.title}</p>

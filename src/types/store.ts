@@ -47,6 +47,7 @@ export interface HayDayAccount {
   status: AccountStatus;
   imageKey: AccountImageKey;
   imageUrl?: string;
+  imageUrls?: string[];
   highlights: string;
   supercellStatus: string;
   discountPercent?: number;

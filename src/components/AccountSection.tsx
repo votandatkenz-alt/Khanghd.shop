@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { ShieldCheck, ShieldOff, ShoppingBag } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight, Images, ShieldCheck, ShieldOff, ShoppingBag } from 'lucide-react';
 import type { HayDayAccount, SiteImageMap } from '../types/store';
 import {
   DEFAULT_FARM_INFO_LINES,
@@ -7,7 +7,7 @@ import {
   formatNumber,
   formatShortCoins,
   formatVND,
-  getAccountImage,
+  getAccountImages,
   getAccountStatusLabel,
   getDiscountedPrice,
   resolveAccountWarranty,
@@ -39,6 +39,8 @@ export function AccountSection({
   onViewDetail,
   onAddToCart,
 }: AccountSectionProps) {
+  const [cardImgIdxMap, setCardImgIdxMap] = useState<Record<string, number>>({});
+
   const sortedAccounts = useMemo(
     () => [...accounts].sort((a, b) => a.level - b.level),
     [accounts]
@@ -66,31 +68,84 @@ export function AccountSection({
       : [...DEFAULT_FARM_INFO_LINES];
     const landDisplay = acc.landNote?.trim() || (acc.landExpanded >= 100 ? 'Đất cũ mở Full' : acc.landExpanded === 0 ? 'Đất chưa mở' : `Mở ${acc.landExpanded}%`);
 
+    const images = getAccountImages(acc.imageKey, acc.imageUrl, acc.imageUrls, siteImages);
+    const hasMultipleImages = images.length > 1;
+    const rawIdx = cardImgIdxMap[acc.id] ?? 0;
+    const activeImgIdx = rawIdx < images.length ? rawIdx : 0;
+
     return (
       <article
         key={acc.id}
-        className="group bg-white border border-[#DCE7DF] rounded-2xl overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-1 hover:border-[#10B981]/60 hover:shadow-[0_14px_30px_-20px_rgba(16,185,129,0.5)]"
+        className="group bg-white border border-[#DCE7DF] rounded-xl sm:rounded-2xl overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-1 hover:border-[#10B981]/60 hover:shadow-[0_14px_30px_-20px_rgba(16,185,129,0.5)] min-w-0"
       >
-        <button
-          type="button"
-          onClick={() => onViewDetail(acc)}
-          className="aspect-[4/3] w-full overflow-hidden bg-[#EFF2EC] text-left cursor-pointer"
-        >
-          <SafeImage
-            src={getAccountImage(acc.imageKey, acc.imageUrl, siteImages)}
-            alt={acc.title}
-            fallbackLabel={`${acc.code} · LV ${acc.level}`}
-            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
-          />
-        </button>
+        <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#EFF2EC]">
+          <button
+            type="button"
+            onClick={() => onViewDetail(acc)}
+            className="w-full h-full block text-left cursor-pointer"
+          >
+            <SafeImage
+              src={images[activeImgIdx]}
+              alt={`${acc.title} - ảnh ${activeImgIdx + 1}`}
+              fallbackLabel={`${acc.code} · LV ${acc.level}`}
+              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+            />
+          </button>
+          {hasMultipleImages && (
+            <>
+              <button
+                type="button"
+                aria-label="Ảnh trước"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setCardImgIdxMap((prev) => ({
+                    ...prev,
+                    [acc.id]: (activeImgIdx - 1 + images.length) % images.length,
+                  }));
+                }}
+                className="absolute left-1 sm:left-2 top-1/2 -translate-y-1/2 w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#18241C]/60 text-white flex items-center justify-center hover:bg-[#18241C]/85 transition-colors cursor-pointer"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Ảnh sau"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setCardImgIdxMap((prev) => ({
+                    ...prev,
+                    [acc.id]: (activeImgIdx + 1) % images.length,
+                  }));
+                }}
+                className="absolute right-1 sm:right-2 top-1/2 -translate-y-1/2 w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#18241C]/60 text-white flex items-center justify-center hover:bg-[#18241C]/85 transition-colors cursor-pointer"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+              <span className="pointer-events-none absolute top-1.5 right-1.5 sm:top-2 sm:right-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#18241C]/70 text-white font-price text-[9px] sm:text-[10px] font-semibold">
+                <Images className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
+                {activeImgIdx + 1}/{images.length}
+              </span>
+              <div className="absolute bottom-1.5 inset-x-0 flex items-center justify-center gap-1 pointer-events-none">
+                {images.map((_, dotIdx) => (
+                  <span
+                    key={dotIdx}
+                    className={`h-1 sm:h-1.5 rounded-full transition-all ${
+                      dotIdx === activeImgIdx ? 'w-3 sm:w-4 bg-white' : 'w-1 sm:w-1.5 bg-white/55'
+                    }`}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+        </div>
 
-        <div className="p-5 flex-1 flex flex-col">
+        <div className="p-2.5 sm:p-5 flex-1 flex flex-col min-w-0">
           {/* Quiet unboxed metadata line */}
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#526056] mb-2">
-            <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-0.5 text-[10px] sm:text-xs text-[#526056] mb-1.5 sm:mb-2">
+            <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 min-w-0">
               <span className="font-mono font-semibold text-[#18241C]">{acc.code}</span>
-              <span aria-hidden="true">·</span>
-              <span>{getWarehouseLabel(acc)}</span>
+              <span aria-hidden="true" className="hidden sm:inline">·</span>
+              <span className="hidden sm:inline">{getWarehouseLabel(acc)}</span>
               <span aria-hidden="true">·</span>
               <span
                 className={
@@ -105,13 +160,13 @@ export function AccountSection({
               </span>
             </div>
             {isAvailable && (
-              <span className="font-mono text-[11px] font-medium text-[#526056] tabular-nums">
-                Còn {stock} farm
+              <span className="font-mono text-[9px] sm:text-[11px] font-medium text-[#526056] tabular-nums">
+                Còn {stock}
               </span>
             )}
           </div>
 
-          <h3 className="text-base font-semibold text-[#18241C] leading-snug mb-3">
+          <h3 className="text-xs sm:text-base font-semibold text-[#18241C] leading-snug mb-2 sm:mb-3 line-clamp-2">
             <button
               type="button"
               onClick={() => onViewDetail(acc)}
@@ -122,43 +177,43 @@ export function AccountSection({
           </h3>
 
           {/* Compact tabular specs row */}
-          <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 p-3 rounded-xl bg-gradient-to-br from-[#F7FBF8] to-[#FFFDF5] border border-[#E6EFE8] text-xs mb-3">
-            <div>
-              <p className="text-[#526056] mb-0.5">Level</p>
+          <div className="grid grid-cols-2 gap-x-1.5 sm:gap-x-4 gap-y-1 sm:gap-y-2.5 p-2 sm:p-3 rounded-lg sm:rounded-xl bg-gradient-to-br from-[#F7FBF8] to-[#FFFDF5] border border-[#E6EFE8] text-[10px] sm:text-xs mb-2 sm:mb-3">
+            <div className="min-w-0">
+              <p className="text-[#526056] text-[9px] sm:text-xs mb-0.5">Level</p>
               <p className="font-mono font-bold text-[#15803D] tabular-nums">{acc.level}</p>
             </div>
-            <div>
-              <p className="text-[#526056] mb-0.5">Barn / Silo</p>
-              <p className="font-mono font-semibold text-[#18241C] tabular-nums">
-                {formatNumber(acc.barn)} / {formatNumber(acc.silo)}
+            <div className="min-w-0">
+              <p className="text-[#526056] text-[9px] sm:text-xs mb-0.5">Barn / Silo</p>
+              <p className="font-mono font-semibold text-[#18241C] tabular-nums truncate">
+                {formatNumber(acc.barn)}/{formatNumber(acc.silo)}
               </p>
             </div>
-            <div>
-              <p className="text-[#526056] mb-0.5">Coin</p>
+            <div className="min-w-0">
+              <p className="text-[#526056] text-[9px] sm:text-xs mb-0.5">Coin</p>
               <p className="font-mono font-bold text-[#D97706] tabular-nums">
                 {formatShortCoins(acc.coins)}
               </p>
             </div>
-            <div>
-              <p className="text-[#526056] mb-0.5">Kim cương</p>
-              <p className="font-mono font-bold text-[#0284C7] tabular-nums">
+            <div className="min-w-0">
+              <p className="text-[#526056] text-[9px] sm:text-xs mb-0.5">KC</p>
+              <p className="font-mono font-bold text-[#0284C7] tabular-nums truncate">
                 {formatDiamondsDisplay(acc.diamonds, acc.diamondsRandom)}
               </p>
             </div>
-            <div className="col-span-2 flex items-center justify-between gap-2 pt-1.5 border-t border-[#EFF2EC]">
-              <span className="text-[#526056]">Kho có:</span>
-              <span className="font-semibold text-[#18241C] text-right">
-                {acc.warehouseContents || (isEmptyWarehouse(acc) ? 'Kho trống sạch đồ' : 'Full đồ theo mô tả')}
+            <div className="col-span-2 flex items-center justify-between gap-1.5 pt-1 border-t border-[#EFF2EC]">
+              <span className="text-[#526056] shrink-0">Kho:</span>
+              <span className="font-semibold text-[#18241C] text-right truncate">
+                {acc.warehouseContents || (isEmptyWarehouse(acc) ? 'Kho trống' : 'Full đồ')}
               </span>
             </div>
-            <div className="col-span-2 flex items-center justify-between gap-2">
+            <div className="col-span-2 hidden sm:flex items-center justify-between gap-2">
               <span className="text-[#526056]">Đất:</span>
               <span className="font-medium text-[#18241C] text-right">{landDisplay}</span>
             </div>
           </div>
 
-          {/* Thông tin Farm */}
-          <div className="text-[11px] text-[#526056] space-y-0.5 mb-3">
+          {/* Thông tin Farm (shown in detail modal on mobile, inline on sm+) */}
+          <div className="hidden sm:block text-[11px] text-[#526056] space-y-0.5 mb-3">
             <p className="font-semibold text-[#18241C]">Thông tin Farm</p>
             {farmInfoLines.map((line) => (
               <p key={line} className="leading-snug">
@@ -172,7 +227,7 @@ export function AccountSection({
             const warranty = resolveAccountWarranty(acc);
             return (
               <div
-                className={`rounded-lg border px-3 py-2 text-[11px] space-y-0.5 mb-4 ${
+                className={`rounded-lg border px-2 py-1.5 sm:px-3 sm:py-2 text-[10px] sm:text-[11px] space-y-0.5 mb-2.5 sm:mb-4 ${
                   !warranty.hasWarranty
                     ? 'bg-[#FEF3F2]/70 border-[#FECDCA] text-[#912018]'
                     : !warranty.hasAnyLockWarranty
@@ -183,60 +238,60 @@ export function AccountSection({
                 {warranty.hasWarranty ? (
                   <>
                     <p
-                      className={`flex items-center gap-1.5 font-semibold ${
+                      className={`flex items-center gap-1 sm:gap-1.5 font-semibold leading-tight ${
                         warranty.hasAnyLockWarranty ? 'text-[#18241C]' : 'text-[#9A660C]'
                       }`}
                     >
                       {warranty.hasAnyLockWarranty ? (
-                        <ShieldCheck className="w-3.5 h-3.5 text-[#1E6B43] shrink-0" />
+                        <ShieldCheck className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#1E6B43] shrink-0" />
                       ) : (
-                        <ShieldOff className="w-3.5 h-3.5 text-[#9A660C] shrink-0" />
+                        <ShieldOff className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#9A660C] shrink-0" />
                       )}
-                      <span>{warranty.lockLabel}</span>
+                      <span className="truncate">{warranty.lockLabel}</span>
                     </p>
-                    <p className="leading-snug text-[#526056]">{warranty.items[1]}</p>
+                    <p className="hidden sm:block leading-snug text-[#526056]">{warranty.items[1]}</p>
                   </>
                 ) : (
                   <>
-                    <p className="flex items-center gap-1.5 font-semibold text-[#B42318]">
-                      <ShieldOff className="w-3.5 h-3.5 text-[#B42318] shrink-0" />
-                      <span>Không bảo hành</span>
+                    <p className="flex items-center gap-1 sm:gap-1.5 font-semibold text-[#B42318] leading-tight">
+                      <ShieldOff className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#B42318] shrink-0" />
+                      <span className="truncate">Không bảo hành</span>
                     </p>
-                    <p className="leading-snug">
+                    <p className="hidden sm:block leading-snug">
                       Farm này bán giá tốt và không áp dụng chính sách bảo hành.
                     </p>
                   </>
                 )}
                 {isEmptyWarehouse(acc) && (
-                  <p className="leading-snug font-semibold text-[#9A660C] pt-1 border-t border-[#E2E6DF]">
-                    Order 2-3 ngày có acc · Cọc trước 100.000đ
+                  <p className="leading-snug font-semibold text-[#9A660C] pt-1 border-t border-[#E2E6DF] text-[9px] sm:text-[11px]">
+                    Order 2-3 ngày · Cọc 100k
                   </p>
                 )}
               </div>
             );
           })()}
 
-          <div className="mt-auto flex items-center justify-between gap-3">
-            <div>
+          <div className="mt-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3">
+            <div className="min-w-0">
               {discountPct > 0 && (
-                <div className="flex items-center gap-1.5 text-[11px]">
+                <div className="flex items-center gap-1 sm:gap-1.5 text-[9px] sm:text-[11px]">
                   <span className="font-price text-[#78857C] line-through font-medium">
                     {formatVND(acc.price)}
                   </span>
-                  <span className="font-price font-bold text-[#B91C1C] bg-[#FEE2E2] px-1.5 py-0.5 rounded">
+                  <span className="font-price font-bold text-[#B91C1C] bg-[#FEE2E2] px-1 py-0.5 rounded">
                     -{discountPct}%
                   </span>
                 </div>
               )}
-              <p className="font-price text-xl font-extrabold text-[#C2410C] leading-tight">
+              <p className="font-price text-sm sm:text-xl font-extrabold text-[#C2410C] leading-tight truncate">
                 {formatVND(finalPrice)}
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={() => onViewDetail(acc)}
-                className="px-3 py-2 text-xs font-semibold text-[#18241C] bg-[#F7F8F5] border border-[#DCE7DF] rounded-xl hover:bg-[#E8F3EC] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="flex-1 sm:flex-none px-2 sm:px-3 py-1.5 sm:py-2 text-[11px] sm:text-xs font-semibold text-[#18241C] bg-[#F7F8F5] border border-[#DCE7DF] rounded-lg sm:rounded-xl hover:bg-[#E8F3EC] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Chi tiết
               </button>
@@ -244,7 +299,7 @@ export function AccountSection({
                 type="button"
                 disabled={!isAvailable}
                 onClick={() => onAddToCart(acc)}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 ${
+                className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-semibold rounded-lg sm:rounded-xl transition-all whitespace-nowrap shrink-0 ${
                   isAvailable
                     ? isEmptyWarehouse(acc)
                       ? 'bg-gradient-to-r from-[#D97706] to-[#EA580C] text-white hover:opacity-95 shadow-xs cursor-pointer'
@@ -252,8 +307,8 @@ export function AccountSection({
                     : 'bg-[#EFF2EC] text-[#78857C] cursor-not-allowed'
                 }`}
               >
-                <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-                <span>{isAvailable ? 'Mua' : statusLabel}</span>
+                <ShoppingBag className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                <span>{isAvailable ? 'Mua' : 'Hết'}</span>
               </button>
             </div>
           </div>
@@ -275,14 +330,14 @@ export function AccountSection({
 
       {/* Product Grids */}
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {[1, 2, 3].map((i) => (
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-5 lg:gap-6">
+          {[1, 2, 3, 4].map((i) => (
             <div key={i} className="bg-white border border-[#E2E6DF] rounded-xl overflow-hidden animate-pulse">
               <div className="aspect-[4/3] bg-[#EFF2EC]" />
-              <div className="p-5 space-y-3">
-                <div className="h-3 w-28 bg-[#EFF2EC] rounded" />
-                <div className="h-5 w-3/4 bg-[#EFF2EC] rounded" />
-                <div className="h-10 w-full bg-[#EFF2EC] rounded" />
+              <div className="p-3 sm:p-5 space-y-2.5">
+                <div className="h-3 w-20 bg-[#EFF2EC] rounded" />
+                <div className="h-4 w-3/4 bg-[#EFF2EC] rounded" />
+                <div className="h-8 w-full bg-[#EFF2EC] rounded" />
               </div>
             </div>
           ))}
@@ -308,7 +363,7 @@ export function AccountSection({
                     {stockedAccounts.length} acc
                   </span>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-5 lg:gap-6">
                   {stockedAccounts.map(renderCard)}
                 </div>
               </div>
@@ -317,7 +372,7 @@ export function AccountSection({
           {(sectionFilter === 'all' || sectionFilter === 'kho_trong') &&
             emptyAccounts.length > 0 && (
               <div>
-                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 mb-6 border-b-2 border-[#F59E0B]/40">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 mb-5 sm:mb-6 border-b-2 border-[#F59E0B]/40">
                   <div className="flex items-start gap-2.5">
                     <span className="w-2.5 h-9 rounded-full bg-gradient-to-b from-[#D97706] to-[#F59E0B] mt-0.5" aria-hidden="true" />
                     <div>
@@ -331,7 +386,7 @@ export function AccountSection({
                     {emptyAccounts.length} acc
                   </span>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-5 lg:gap-6">
                   {emptyAccounts.map(renderCard)}
                 </div>
               </div>

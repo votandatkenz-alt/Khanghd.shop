@@ -4,11 +4,9 @@ import {
   sendJson,
   syncFromSePayUserApi,
   verifyBearerToken,
-  type ApiRequest,
-  type ApiResponse,
 } from './_shared.js';
 
-export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
+export default async function handler(req, res) {
   if (req.method !== 'GET') {
     sendJson(res, 405, { error: 'Method not allowed' });
     return;
@@ -24,7 +22,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
     return;
   }
 
-  const syncParam = Array.isArray(req.query?.sync) ? req.query?.sync[0] : req.query?.sync;
+  let syncParam = Array.isArray(req.query?.sync) ? req.query?.sync[0] : req.query?.sync;
+  if (syncParam === undefined && req.url) {
+    try {
+      syncParam = new URL(req.url, 'http://localhost').searchParams.get('sync') || undefined;
+    } catch {
+      syncParam = undefined;
+    }
+  }
   const shouldSync = syncParam === '1';
   let syncedCount = 0;
   if (shouldSync && (process.env.SEPAY_API_TOKEN || '').trim()) {
