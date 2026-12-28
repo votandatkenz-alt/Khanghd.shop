@@ -76,10 +76,10 @@ export function HeroSection({
   };
 
   return (
-    <section id="top" className="max-w-6xl mx-auto px-4 sm:px-6 pt-8 pb-12 sm:pt-12 sm:pb-16">
-      <div className="rounded-3xl bg-gradient-to-br from-[#FFFBEB] via-[#F2FBF5] to-[#ECFEFF] border border-[#E2E6DF] p-5 sm:p-8 shadow-[0_14px_40px_-28px_rgba(24,36,28,0.45)]">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
-          <div className="lg:col-span-5 flex flex-col justify-between py-1">
+    <section id="top" className="max-w-6xl mx-auto px-3 sm:px-6 pt-6 pb-10 sm:pt-12 sm:pb-16">
+      <div className="rounded-3xl overflow-hidden bg-gradient-to-br from-[#FFFBEB] via-[#F2FBF5] to-[#ECFEFF] border border-[#E2E6DF] p-4 sm:p-8 shadow-[0_14px_40px_-28px_rgba(24,36,28,0.45)]">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-stretch">
+          <div className="lg:col-span-5 flex flex-col justify-between py-1 min-w-0">
             <div>
               {/* Prominent Shop Status & Operating Hours Strip */}
               <div

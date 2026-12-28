@@ -21,6 +21,13 @@
     background-attachment: fixed;
     color: #18241c;
     min-height: 100%;
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  body {
+    max-width: 100%;
+    overflow-x: clip;
   }
 
   h1,

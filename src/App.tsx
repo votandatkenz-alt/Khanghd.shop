@@ -493,7 +493,7 @@ function Storefront() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-transparent text-[#18241C] relative">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip flex flex-col bg-transparent text-[#18241C] relative">
       <SeasonalOverlay theme={shopSettings.seasonTheme ?? 'default'} />
       <Header
         brand={shopSettings.brand}
@@ -515,7 +515,7 @@ function Storefront() {
         onNavigateSection={scrollToSection}
       />
 
-      <main className="flex-1">
+      <main className="flex-1 w-full max-w-full min-w-0">
         <HeroSection
           shopSettings={shopSettings}
           siteImages={siteImages}
