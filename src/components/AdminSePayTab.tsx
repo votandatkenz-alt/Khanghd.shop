@@ -368,9 +368,11 @@ export function AdminSePayTab({
           )}
 
         <p className="text-[11px] text-[#526056] leading-relaxed">
-          Trong trang <span className="font-semibold text-[#18241C]">my.sepay.vn → Webhooks</span>, tạo Webhook trỏ tới URL công khai, chọn xác thực{' '}
+          Trong trang <span className="font-semibold text-[#18241C]">my.sepay.vn → Webhooks</span>, tạo Webhook trỏ tới URL công khai trên, chọn xác thực{' '}
           <span className="font-mono font-semibold text-[#18241C]">API Key</span> và lưu cùng giá trị vào biến môi trường{' '}
-          <span className="font-mono font-semibold text-[#18241C]">SEPAY_WEBHOOK_API_KEY</span> trong phần Secrets của ứng dụng. Có thể thêm{' '}
+          <span className="font-mono font-semibold text-[#18241C]">SEPAY_WEBHOOK_API_KEY</span> trên{' '}
+          <span className="font-semibold text-[#18241C]">Vercel → Settings → Environment Variables</span> rồi bấm{' '}
+          <span className="font-semibold text-[#18241C]">Redeploy</span>. Bạn đã có thể dùng thêm{' '}
           <span className="font-mono font-semibold text-[#18241C]">SEPAY_API_TOKEN</span> để chủ động đồng bộ lịch sử giao dịch.
         </p>
       </div>

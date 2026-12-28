@@ -1,9 +1,13 @@
 import crypto from 'node:crypto';
-import { getApp, getApps, initializeApp } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
 
 export const ADMIN_EMAIL = 'votandatkenz@gmail.com';
 const DEFAULT_FIREBASE_PROJECT_ID = 'pragmatic-operative-v4cnq';
+const GOOGLE_CERTS_URL =
+  'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
+
+let cachedCerts = null;
+let cachedCertsExpiresAt = 0;
+let lastCertsFetchAt = 0;
 
 export const SEPAY_BANK_CODE = (process.env.SEPAY_BANK_CODE || 'ICB').trim().slice(0, 20);
 export const SEPAY_ACCOUNT_NUMBER = (process.env.SEPAY_ACCOUNT_NUMBER || '109889172856')
@@ -22,10 +26,94 @@ function getFirebaseProjectId() {
   return (process.env.FIREBASE_PROJECT_ID || DEFAULT_FIREBASE_PROJECT_ID).trim();
 }
 
-function getAdminAuth() {
-  const app =
-    getApps().length > 0 ? getApp() : initializeApp({ projectId: getFirebaseProjectId() });
-  return getAuth(app);
+function decodeBase64Url(str) {
+  const padded = str.replace(/-/g, '+').replace(/_/g, '/');
+  const padLen = (4 - (padded.length % 4)) % 4;
+  return Buffer.from(padded + '='.repeat(padLen), 'base64');
+}
+
+async function fetchGooglePublicCerts(forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && cachedCerts && now < cachedCertsExpiresAt) {
+    return cachedCerts;
+  }
+  if (forceRefresh && cachedCerts && now - lastCertsFetchAt < 60_000) {
+    return cachedCerts;
+  }
+  lastCertsFetchAt = now;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  try {
+    const resp = await fetch(GOOGLE_CERTS_URL, { signal: controller.signal });
+    if (!resp.ok) {
+      throw new Error('Failed to fetch Firebase public certificates.');
+    }
+    const certs = await resp.json();
+    const cacheControl = resp.headers.get('cache-control') || '';
+    const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+    const maxAgeSec = maxAgeMatch ? Math.min(Math.max(Number(maxAgeMatch[1]), 300), 86400) : 3600;
+    cachedCerts = certs;
+    cachedCertsExpiresAt = now + maxAgeSec * 1000;
+    return certs;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function verifyFirebaseIdToken(idToken) {
+  const parts = String(idToken || '').split('.');
+  if (parts.length !== 3) {
+    throw new Error('Malformed JWT.');
+  }
+  const [headerB64, payloadB64, sigB64] = parts;
+  const header = JSON.parse(decodeBase64Url(headerB64).toString('utf8'));
+  const payload = JSON.parse(decodeBase64Url(payloadB64).toString('utf8'));
+
+  if (!header || header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid) {
+    throw new Error('Invalid JWT header.');
+  }
+
+  let certs = await fetchGooglePublicCerts(false);
+  let cert = certs && typeof certs === 'object' ? certs[header.kid] : undefined;
+  if (!cert) {
+    certs = await fetchGooglePublicCerts(true);
+    cert = certs && typeof certs === 'object' ? certs[header.kid] : undefined;
+  }
+  if (typeof cert !== 'string' || !cert.includes('BEGIN CERTIFICATE')) {
+    throw new Error('Unknown JWT signing key.');
+  }
+
+  const verifier = crypto.createVerify('RSA-SHA256');
+  verifier.update(`${headerB64}.${payloadB64}`);
+  verifier.end();
+  const isValidSig = verifier.verify(cert, decodeBase64Url(sigB64));
+  if (!isValidSig) {
+    throw new Error('Invalid JWT signature.');
+  }
+
+  const projectId = getFirebaseProjectId();
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (
+    !payload ||
+    payload.aud !== projectId ||
+    payload.iss !== `https://securetoken.google.com/${projectId}` ||
+    typeof payload.sub !== 'string' ||
+    payload.sub.length === 0 ||
+    payload.sub.length > 128 ||
+    typeof payload.exp !== 'number' ||
+    payload.exp <= nowSec ||
+    typeof payload.iat !== 'number' ||
+    payload.iat > nowSec + 300 ||
+    typeof payload.auth_time !== 'number' ||
+    payload.auth_time > nowSec + 300
+  ) {
+    throw new Error('Invalid JWT claims.');
+  }
+
+  return {
+    ...payload,
+    uid: payload.sub,
+  };
 }
 
 export function sendJson(res, statusCode, payload) {
@@ -180,7 +268,7 @@ export async function verifyBearerToken(req) {
     return { error: 'Phiên đăng nhập không hợp lệ.', status: 401 };
   }
   try {
-    const decoded = await getAdminAuth().verifyIdToken(idToken);
+    const decoded = await verifyFirebaseIdToken(idToken);
     return { token: decoded };
   } catch {
     return { error: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', status: 401 };

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, ShieldCheck, ShieldOff, ShoppingBag, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ShieldCheck, ShieldOff, ShoppingBag, X, ZoomIn } from 'lucide-react';
 import type { HayDayAccount, SiteImageMap } from '../types/store';
 import {
   DEFAULT_FARM_INFO_LINES,
@@ -29,9 +29,11 @@ export function AccountDetailModal({
   onAddToCart,
 }: AccountDetailModalProps) {
   const [activeIdx, setActiveIdx] = useState(0);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
 
   useEffect(() => {
     setActiveIdx(0);
+    setLightboxOpen(false);
   }, [account?.id]);
 
   if (!account) return null;
@@ -72,13 +74,29 @@ export function AccountDetailModal({
         <div className="grid grid-cols-1 md:grid-cols-12">
           {/* Left media gallery column */}
           <div className="md:col-span-5 bg-[#EFF2EC] flex flex-col">
-            <div className="relative flex-1 min-h-[240px] md:min-h-[360px] bg-[#18241C]/5 flex items-center justify-center overflow-hidden">
-              <SafeImage
-                src={images[safeIdx]}
-                alt={`${account.title} - ảnh ${safeIdx + 1}`}
-                fallbackLabel={`${account.code} · Level ${account.level}`}
-                className="w-full h-full object-cover aspect-[4/3] md:aspect-auto md:min-h-full"
-              />
+            <div className="relative flex-1 min-h-[220px] md:min-h-[320px] bg-[#F4F6F2] flex items-center justify-center overflow-hidden p-2.5 sm:p-3">
+              <button
+                type="button"
+                aria-label="Xem ảnh kích thước gốc"
+                onClick={() => setLightboxOpen(true)}
+                className="w-full flex items-center justify-center cursor-zoom-in focus:outline-none"
+              >
+                <SafeImage
+                  key={images[safeIdx]}
+                  src={images[safeIdx]}
+                  alt={`${account.title} - ảnh ${safeIdx + 1}`}
+                  fallbackLabel={`${account.code} · Level ${account.level}`}
+                  className="max-w-full max-h-[55vh] md:max-h-[65vh] w-auto h-auto object-contain rounded-lg"
+                />
+              </button>
+              <button
+                type="button"
+                aria-label="Mở ảnh toàn màn hình"
+                onClick={() => setLightboxOpen(true)}
+                className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-[#18241C]/65 text-white flex items-center justify-center hover:bg-[#18241C]/85 transition-colors cursor-pointer"
+              >
+                <ZoomIn className="w-4 h-4" />
+              </button>
               {hasMultipleImages && (
                 <>
                   <button
@@ -111,7 +129,7 @@ export function AccountDetailModal({
                     type="button"
                     aria-label={`Xem ảnh ${idx + 1}`}
                     onClick={() => setActiveIdx(idx)}
-                    className={`aspect-[4/3] rounded-lg overflow-hidden border-2 transition-all cursor-pointer ${
+                    className={`aspect-[4/3] rounded-lg overflow-hidden border-2 bg-[#F4F6F2] flex items-center justify-center transition-all cursor-pointer ${
                       idx === safeIdx
                         ? 'border-[#1E6B43] ring-1 ring-[#1E6B43]/30 opacity-100'
                         : 'border-transparent opacity-70 hover:opacity-100'
@@ -120,7 +138,7 @@ export function AccountDetailModal({
                     <SafeImage
                       src={src}
                       alt={`Ảnh thu nhỏ ${idx + 1}`}
-                      className="w-full h-full object-cover"
+                      className="max-w-full max-h-full w-auto h-auto object-contain"
                     />
                   </button>
                 ))}
@@ -319,6 +337,65 @@ export function AccountDetailModal({
           </div>
         </div>
       </div>
+
+      {lightboxOpen && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/90 flex items-center justify-center p-3 sm:p-6"
+          onClick={(e) => {
+            e.stopPropagation();
+            setLightboxOpen(false);
+          }}
+        >
+          <button
+            type="button"
+            aria-label="Đóng xem ảnh"
+            onClick={(e) => {
+              e.stopPropagation();
+              setLightboxOpen(false);
+            }}
+            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 text-white flex items-center justify-center hover:bg-white/25 transition-colors cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+
+          {hasMultipleImages && (
+            <>
+              <button
+                type="button"
+                aria-label="Ảnh trước"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setActiveIdx((prev) => (prev - 1 + images.length) % images.length);
+                }}
+                className="absolute left-3 sm:left-5 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/15 text-white flex items-center justify-center hover:bg-white/25 transition-colors cursor-pointer"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Ảnh tiếp theo"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setActiveIdx((prev) => (prev + 1) % images.length);
+                }}
+                className="absolute right-3 sm:right-5 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/15 text-white flex items-center justify-center hover:bg-white/25 transition-colors cursor-pointer"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+              <span className="absolute bottom-4 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-black/60 text-white font-price text-xs font-semibold">
+                {safeIdx + 1} / {images.length}
+              </span>
+            </>
+          )}
+
+          <SafeImage
+            key={`lightbox-${images[safeIdx]}`}
+            src={images[safeIdx]}
+            alt={`${account.title} - ảnh gốc ${safeIdx + 1}`}
+            className="max-w-[95vw] max-h-[88vh] w-auto h-auto object-contain rounded-lg"
+          />
+        </div>
+      )}
     </div>
   );
 }
