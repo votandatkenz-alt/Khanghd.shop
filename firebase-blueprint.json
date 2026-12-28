@@ -1,0 +1,931 @@
+{
+  "entities": {
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Trusted administrator document granting store management privileges.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "HayDayAccount": {
+      "title": "HayDayAccount",
+      "description": "Public listing for a Hay Day account available for purchase.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "tier": {
+          "type": "string",
+          "enum": ["starter", "pro", "vip", "kho_trong", "kho_co_do"]
+        },
+        "level": {
+          "type": "integer"
+        },
+        "barn": {
+          "type": "integer"
+        },
+        "silo": {
+          "type": "integer"
+        },
+        "coins": {
+          "type": "integer"
+        },
+        "diamonds": {
+          "type": "integer"
+        },
+        "landExpanded": {
+          "type": "integer"
+        },
+        "townLevel": {
+          "type": "integer"
+        },
+        "machinesUnlocked": {
+          "type": "integer"
+        },
+        "price": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["available", "reserved", "sold"]
+        },
+        "imageKey": {
+          "type": "string",
+          "enum": ["starter", "pro", "vip"]
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 350000
+        },
+        "highlights": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "supercellStatus": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "discountPercent": {
+          "type": "integer"
+        },
+        "stockCount": {
+          "type": "integer"
+        },
+        "warehouseContents": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "diamondsRandom": {
+          "type": "boolean"
+        },
+        "landNote": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "farmInfo": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "hasWarranty": {
+          "type": "boolean"
+        },
+        "hasLockWarranty60": {
+          "type": "boolean"
+        },
+        "hasLockWarranty58": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "code",
+        "title",
+        "tier",
+        "level",
+        "barn",
+        "silo",
+        "coins",
+        "diamonds",
+        "landExpanded",
+        "townLevel",
+        "machinesUnlocked",
+        "price",
+        "status",
+        "imageKey",
+        "highlights",
+        "supercellStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ServicePackage": {
+      "title": "ServicePackage",
+      "description": "Public service package for Barn, Silo upgrade or Land Expansion.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9-]+$"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["barn", "silo", "combo_kho", "land", "food", "coin"]
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "unitLabel": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "price": {
+          "type": "integer"
+        },
+        "etaText": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "materialsSummary": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "sortOrder": {
+          "type": "integer"
+        },
+        "inStock": {
+          "type": "boolean"
+        },
+        "discountPercent": {
+          "type": "integer"
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 350000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "code",
+        "category",
+        "title",
+        "description",
+        "unitLabel",
+        "price",
+        "etaText",
+        "materialsSummary",
+        "active",
+        "sortOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order containing private contact details and order summary.",
+      "type": "object",
+      "properties": {
+        "orderCode": {
+          "type": "string",
+          "maxLength": 28,
+          "pattern": "^[A-Z0-9-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "customerEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "customerName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "contactPhone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "orderType": {
+          "type": "string",
+          "enum": ["account", "service", "mixed"]
+        },
+        "farmTag": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "itemsSummary": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "itemCount": {
+          "type": "integer"
+        },
+        "totalPrice": {
+          "type": "integer"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["vietqr", "sepay", "momo", "contact", "wallet"]
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "processing", "completed", "cancelled"]
+        },
+        "friendRequestSent": {
+          "type": "boolean"
+        },
+        "friendRequestLevel": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "friendMissingReported": {
+          "type": "boolean"
+        },
+        "friendMissingNote": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "itemMissingReported": {
+          "type": "boolean"
+        },
+        "itemMissingNote": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "listingPhotoUrl": {
+          "type": "string",
+          "maxLength": 350000
+        },
+        "itemsListed": {
+          "type": "boolean"
+        },
+        "listingDateText": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "orderCode",
+        "userId",
+        "customerEmail",
+        "customerName",
+        "contactPhone",
+        "orderType",
+        "farmTag",
+        "itemsSummary",
+        "itemCount",
+        "totalPrice",
+        "paymentMethod",
+        "note",
+        "adminNote",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OrderLookup": {
+      "title": "OrderLookup",
+      "description": "PII-free public order status lookup record keyed by uppercase order code.",
+      "type": "object",
+      "properties": {
+        "orderCode": {
+          "type": "string",
+          "maxLength": 28,
+          "pattern": "^[A-Z0-9-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "processing", "completed", "cancelled"]
+        },
+        "itemsSummary": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "farmTag": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "startDateText": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "endDateText": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "totalDays": {
+          "type": "integer"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["vietqr", "sepay", "momo", "contact", "wallet"]
+        },
+        "totalPrice": {
+          "type": "integer"
+        },
+        "friendRequestSent": {
+          "type": "boolean"
+        },
+        "friendRequestLevel": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "friendMissingReported": {
+          "type": "boolean"
+        },
+        "friendMissingNote": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "itemMissingReported": {
+          "type": "boolean"
+        },
+        "itemMissingNote": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "listingPhotoUrl": {
+          "type": "string",
+          "maxLength": 350000
+        },
+        "itemsListed": {
+          "type": "boolean"
+        },
+        "listingDateText": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "orderCode",
+        "userId",
+        "status",
+        "itemsSummary",
+        "farmTag",
+        "startDateText",
+        "endDateText",
+        "totalDays",
+        "paymentMethod",
+        "totalPrice",
+        "friendRequestSent",
+        "friendRequestLevel",
+        "friendMissingReported",
+        "friendMissingNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Wallet": {
+      "title": "Wallet",
+      "description": "Customer wallet profile storing verified balance and spending totals.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "displayNameLocked": {
+          "type": "boolean"
+        },
+        "balance": {
+          "type": "integer"
+        },
+        "totalDeposited": {
+          "type": "integer"
+        },
+        "totalSpent": {
+          "type": "integer"
+        },
+        "lastOrderId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "lastTopupId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "balance",
+        "totalDeposited",
+        "totalSpent",
+        "lastOrderId",
+        "lastTopupId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TopupRequest": {
+      "title": "TopupRequest",
+      "description": "Customer bank transfer deposit request awaiting admin or webhook verification.",
+      "type": "object",
+      "properties": {
+        "topupCode": {
+          "type": "string",
+          "maxLength": 28,
+          "pattern": "^[A-Z0-9-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "customerEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "customerName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "amount": {
+          "type": "integer"
+        },
+        "transferContent": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "topupCode",
+        "userId",
+        "customerEmail",
+        "customerName",
+        "amount",
+        "transferContent",
+        "status",
+        "adminNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "Immutable wallet balance ledger record for deposits, purchases, refunds, and adjustments.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["deposit", "purchase", "refund", "adjust"]
+        },
+        "amount": {
+          "type": "integer"
+        },
+        "balanceAfter": {
+          "type": "integer"
+        },
+        "refCode": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "type", "amount", "balanceAfter", "refCode", "note", "createdAt"]
+    },
+    "CatalogMeta": {
+      "title": "CatalogMeta",
+      "description": "Metadata sentinel tracking initial catalog sync.",
+      "type": "object",
+      "properties": {
+        "seeded": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["seeded", "updatedAt"]
+    },
+    "ShopSettings": {
+      "title": "ShopSettings",
+      "description": "Public storefront contact and payment information editable by admins.",
+      "type": "object",
+      "properties": {
+        "brand": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "zalo": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "hours": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "bankName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "bankAccount": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "bankHolder": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "isOpen": {
+          "type": "boolean"
+        },
+        "announcementText": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "announcementEnabled": {
+          "type": "boolean"
+        },
+        "announcementColor": {
+          "type": "string",
+          "enum": ["sunset", "amber", "emerald", "ocean"]
+        },
+        "coinEnabled": {
+          "type": "boolean"
+        },
+        "seasonTheme": {
+          "type": "string",
+          "enum": ["default", "winter", "spring", "summer", "autumn"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["brand", "zalo", "hours", "bankName", "bankAccount", "bankHolder", "updatedAt"]
+    },
+    "ChatThread": {
+      "title": "ChatThread",
+      "description": "Direct customer-to-admin support and order confirmation thread.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "customerEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "customerName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "lastMessage": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "lastSender": {
+          "type": "string",
+          "enum": ["customer", "admin"]
+        },
+        "unreadForAdmin": {
+          "type": "integer"
+        },
+        "unreadForCustomer": {
+          "type": "integer"
+        },
+        "activeOrderCode": {
+          "type": "string",
+          "maxLength": 28
+        },
+        "orderKind": {
+          "type": "string",
+          "enum": ["", "kho_co_do", "kho_trong", "service"]
+        },
+        "paymentConfirmed": {
+          "type": "boolean"
+        },
+        "billSubmitted": {
+          "type": "boolean"
+        },
+        "deliveryChoice": {
+          "type": "string",
+          "enum": ["", "token", "gmail"]
+        },
+        "deliveryValue": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "stockReadyNotified": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "customerEmail",
+        "customerName",
+        "lastMessage",
+        "lastSender",
+        "unreadForAdmin",
+        "unreadForCustomer",
+        "activeOrderCode",
+        "orderKind",
+        "paymentConfirmed",
+        "billSubmitted",
+        "deliveryChoice",
+        "deliveryValue",
+        "stockReadyNotified",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Immutable message inside a customer-admin chat thread.",
+      "type": "object",
+      "properties": {
+        "threadId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderRole": {
+          "type": "string",
+          "enum": ["customer", "admin"]
+        },
+        "type": {
+          "type": "string",
+          "enum": ["text", "payment_bill", "delivery_choice", "stock_ready", "system"]
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 350000
+        },
+        "metaCode": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["threadId", "senderId", "senderRole", "type", "text", "createdAt"]
+    },
+    "SiteImage": {
+      "title": "SiteImage",
+      "description": "Admin-editable image override for storefront banners, cards, and demo slots.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "enum": [
+            "hero", "starter", "pro", "vip", "barnSilo", "land", "food", "coin",
+            "pkgBarn", "pkgSilo", "pkgLand", "barnShopDemo", "siloShopDemo", "landShopDemo",
+            "itemIceCream", "itemDiamondRing"
+          ]
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 350000
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["key", "url", "updatedAt"]
+    },
+    "ActiveFarmTag": {
+      "title": "ActiveFarmTag",
+      "description": "PII-free lookup document preventing duplicate active upgrade/land packages on the same farm tag.",
+      "type": "object",
+      "properties": {
+        "tagKey": {
+          "type": "string",
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "farmTag": {
+          "type": "string",
+          "maxLength": 28
+        },
+        "packageTitle": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "orderCode": {
+          "type": "string",
+          "maxLength": 28,
+          "pattern": "^[A-Z0-9-]+$"
+        },
+        "endDateText": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["tagKey", "packageTitle", "orderCode", "userId", "active", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Verified store administrator identities."
+    },
+    "/accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/HayDayAccount" },
+      "description": "Public catalog of Hay Day accounts for sale."
+    },
+    "/servicePackages/{packageId}": {
+      "schema": { "$ref": "#/entities/ServicePackage" },
+      "description": "Public catalog of Barn, Silo, Land, Food, and Coin service packages."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Private customer orders readable only by the owning user or admins."
+    },
+    "/orderLookups/{orderCode}": {
+      "schema": { "$ref": "#/entities/OrderLookup" },
+      "description": "PII-free single-document order status lookup keyed by order code (no list access)."
+    },
+    "/wallets/{uid}": {
+      "schema": { "$ref": "#/entities/Wallet" },
+      "description": "Private customer wallet accounts with balance and atomic spending checks."
+    },
+    "/topups/{topupId}": {
+      "schema": { "$ref": "#/entities/TopupRequest" },
+      "description": "Customer deposit requests awaiting verification and balance credit."
+    },
+    "/walletTransactions/{txId}": {
+      "schema": { "$ref": "#/entities/WalletTransaction" },
+      "description": "Immutable wallet balance ledger entries."
+    },
+    "/meta/{docId}": {
+      "schema": { "$ref": "#/entities/CatalogMeta" },
+      "description": "Catalog metadata sentinel documents."
+    },
+    "/settings/{docId}": {
+      "schema": { "$ref": "#/entities/ShopSettings" },
+      "description": "Public storefront contact and bank transfer settings."
+    },
+    "/siteImages/{imageKey}": {
+      "schema": { "$ref": "#/entities/SiteImage" },
+      "description": "Admin-editable storefront image overrides."
+    },
+    "/chatThreads/{threadId}": {
+      "schema": { "$ref": "#/entities/ChatThread" },
+      "description": "Private customer-admin support and order verification threads."
+    },
+    "/chatThreads/{threadId}/messages/{msgId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Immutable chat messages isolated to thread owner and admins."
+    },
+    "/activeFarmTags/{tagKey}": {
+      "schema": { "$ref": "#/entities/ActiveFarmTag" },
+      "description": "PII-free single-document active package lock per normalized farm tag (no list access)."
+    }
+  }
+}

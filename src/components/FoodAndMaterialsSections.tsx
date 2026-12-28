@@ -1,0 +1,345 @@
+import { useMemo, useState } from 'react';
+import { MessageCircle, Minus, Plus, ShoppingBag } from 'lucide-react';
+import type { ServicePackage, SiteImageMap } from '../types/store';
+import {
+  formatVND,
+  getDiscountedPrice,
+  getServiceImage,
+  getSiteImage,
+  stripAdminImageNote,
+} from '../lib/format';
+import { MaterialCalculator } from './MaterialCalculator';
+import { SafeImage } from './SafeImage';
+
+interface FoodAndMaterialsSectionsProps {
+  services: ServicePackage[];
+  siteImages: SiteImageMap;
+  loading: boolean;
+  onAddService: (pkg: ServicePackage, quantity: number) => void;
+  onOpenChat: () => void;
+}
+
+export function FoodAndMaterialsSections({
+  services,
+  siteImages,
+  loading,
+  onAddService,
+  onOpenChat,
+}: FoodAndMaterialsSectionsProps) {
+  const [qtyMap, setQtyMap] = useState<Record<string, number>>({});
+
+  const foodPackages = useMemo(
+    () => services.filter((s) => s.active && s.category === 'food'),
+    [services]
+  );
+
+  const barnPackage = useMemo(
+    () => services.find((s) => s.active && s.category === 'barn'),
+    [services]
+  );
+
+  const siloPackage = useMemo(
+    () => services.find((s) => s.active && s.category === 'silo'),
+    [services]
+  );
+
+  const getQty = (id: string) => qtyMap[id] ?? 1;
+  const setQty = (id: string, next: number) => {
+    setQtyMap((prev) => ({
+      ...prev,
+      [id]: Math.max(1, Math.min(20, next)),
+    }));
+  };
+
+  const landPackage = useMemo(
+    () => services.find((s) => s.active && s.category === 'land'),
+    [services]
+  );
+
+  const materialGroups = [
+    {
+      key: 'barn',
+      title: 'Nguyên liệu Barn',
+      items: barnPackage?.materialsSummary || '89 món gồm: Bu lông, Ván, Băng keo',
+      image: getSiteImage('pkgBarn', siteImages),
+      demoImage: getSiteImage('barnShopDemo', siteImages),
+      pkg: barnPackage,
+    },
+    {
+      key: 'silo',
+      title: 'Nguyên liệu Silo',
+      items: siloPackage?.materialsSummary || '89 món gồm: Đinh, Bảng gỗ, Ốc vít',
+      image: getSiteImage('pkgSilo', siteImages),
+      demoImage: getSiteImage('siloShopDemo', siteImages),
+      pkg: siloPackage,
+    },
+    {
+      key: 'land',
+      title: 'Nguyên liệu Mở Đất (Land)',
+      items: landPackage?.materialsSummary || '89 món gồm: Sổ đỏ, Búa gỗ, Cọc đất',
+      image: getSiteImage('pkgLand', siteImages),
+      demoImage: getSiteImage('landShopDemo', siteImages),
+      pkg: landPackage,
+    },
+  ];
+
+  return (
+    <>
+      {/* Dedicated Food Section */}
+      <section
+        id="food-section"
+        className="scroll-mt-28 max-w-6xl mx-auto px-4 sm:px-6 py-12 sm:py-16 border-t border-[#E2E6DF]"
+      >
+        <div className="mb-8">
+          <p className="text-xs font-medium text-[#526056] mb-2">Dịch vụ thực phẩm</p>
+          <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#18241C]">
+            Food
+          </h2>
+        </div>
+
+        {loading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {[1, 2].map((i) => (
+              <div
+                key={i}
+                className="bg-white border border-[#E2E6DF] rounded-xl p-6 animate-pulse space-y-3"
+              >
+                <div className="h-4 w-32 bg-[#EFF2EC] rounded" />
+                <div className="h-6 w-2/3 bg-[#EFF2EC] rounded" />
+              </div>
+            ))}
+          </div>
+        ) : foodPackages.length === 0 ? (
+          <div className="bg-white border border-[#E2E6DF] rounded-xl p-8 text-center text-sm text-[#526056]">
+            Chưa có gói Food nào đang mở bán.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {foodPackages.map((pkg) => {
+              const qty = getQty(pkg.id);
+              const inStock = pkg.inStock !== false;
+              const discountPct = Math.max(0, Math.min(90, Math.round(pkg.discountPercent ?? 0)));
+              const finalPrice = getDiscountedPrice(pkg.price, discountPct);
+              const isSmallCombo =
+                pkg.code === 'FOOD-ICE-100' ||
+                pkg.code === 'FOOD-RING-100' ||
+                pkg.code.includes('ICE') ||
+                pkg.code.includes('RING');
+              const imgSrc = getServiceImage(pkg.category, siteImages, pkg);
+              return (
+                <article
+                  key={pkg.id}
+                  className="bg-white border border-[#FED7AA] rounded-2xl overflow-hidden flex flex-col sm:flex-row hover:border-[#F97316] hover:shadow-[0_12px_28px_-18px_rgba(234,88,12,0.4)] transition-all"
+                >
+                  <div className="relative sm:w-56 aspect-[4/3] sm:aspect-[4/3] bg-[#FFFBEB] shrink-0 overflow-hidden flex items-center justify-center">
+                    <SafeImage
+                      src={imgSrc}
+                      alt={pkg.title}
+                      fallbackLabel={pkg.title}
+                      className={`w-full h-full ${isSmallCombo ? 'object-contain p-3' : 'object-cover'}`}
+                    />
+                    {discountPct > 0 && (
+                      <span className="absolute top-2.5 left-2.5 rounded-md bg-rose-600 px-2 py-0.5 font-price text-[11px] font-bold text-white shadow-xs">
+                        -{discountPct}%
+                      </span>
+                    )}
+                    {!inStock && (
+                      <span className="absolute top-2.5 right-2.5 rounded-md bg-slate-800/85 px-2 py-0.5 text-[11px] font-bold text-white">
+                        Hết hàng
+                      </span>
+                    )}
+                  </div>
+                  <div className="p-5 flex-1 flex flex-col">
+                    <div className="flex items-center gap-2 text-xs text-[#526056] mb-1.5">
+                      <span className="font-mono font-semibold text-[#18241C]">{pkg.code}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-[#9A660C] font-semibold">
+                        {isSmallCombo ? pkg.unitLabel : 'LV 100+'}
+                      </span>
+                    </div>
+                    <h3 className="text-base font-semibold text-[#18241C] mb-1.5">{pkg.title}</h3>
+                    <p className="text-sm text-[#526056] leading-relaxed mb-3">{pkg.description}</p>
+                    {stripAdminImageNote(pkg.materialsSummary) && (
+                      <p className="text-xs text-[#526056] mb-4">
+                        {stripAdminImageNote(pkg.materialsSummary)}
+                      </p>
+                    )}
+
+                    <div className="mt-auto space-y-3">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <div className="flex flex-wrap items-baseline gap-2">
+                          <span className="font-price text-xl font-extrabold text-[#C2410C] tabular-nums">
+                            {formatVND(finalPrice)}
+                          </span>
+                          {discountPct > 0 && (
+                            <span className="font-price text-xs text-[#78857C] line-through tabular-nums">
+                              {formatVND(pkg.price)}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-xs text-[#526056]">/ {pkg.unitLabel}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <div className="inline-flex items-center border border-[#E2E6DF] rounded-lg bg-[#F7F8F5]">
+                          <button
+                            type="button"
+                            disabled={!inStock}
+                            aria-label="Giảm số lượng"
+                            onClick={() => setQty(pkg.id, qty - 1)}
+                            className="w-9 h-9 flex items-center justify-center text-[#526056] hover:text-[#18241C] disabled:opacity-40 cursor-pointer"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="w-7 text-center font-mono text-sm font-semibold tabular-nums text-[#18241C]">
+                            {qty}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={!inStock}
+                            aria-label="Tăng số lượng"
+                            onClick={() => setQty(pkg.id, qty + 1)}
+                            className="w-9 h-9 flex items-center justify-center text-[#526056] hover:text-[#18241C] disabled:opacity-40 cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!inStock}
+                          onClick={() => onAddService(pkg, qty)}
+                          className={`flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-semibold text-white rounded-xl transition-all whitespace-nowrap ${
+                            inStock
+                              ? 'bg-gradient-to-r from-[#EA580C] to-[#F59E0B] hover:opacity-95 shadow-xs cursor-pointer'
+                              : 'bg-slate-400 cursor-not-allowed'
+                          }`}
+                        >
+                          <ShoppingBag className="w-4 h-4 shrink-0" />
+                          <span>{inStock ? 'Mua' : 'Hết hàng'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Dedicated Nguyên Liệu Section */}
+      <section
+        id="materials-section"
+        className="scroll-mt-28 max-w-6xl mx-auto px-4 sm:px-6 py-12 sm:py-16 border-t border-[#E2E6DF]"
+      >
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
+          <div>
+            <p className="text-xs font-medium text-[#526056] mb-2">Vật liệu nâng kho &amp; mở đất</p>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#18241C]">
+              Nguyên Liệu
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenChat}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-[#1E6B43] bg-[#E8F3EC] border border-[#1E6B43]/25 rounded-lg hover:bg-[#d8ebdf] transition-colors whitespace-nowrap w-fit cursor-pointer"
+          >
+            <MessageCircle className="w-4 h-4 shrink-0" />
+            <span>Nhắn admin đặt nguyên liệu số lượng riêng</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {materialGroups.map((group) => {
+            const matTheme =
+              group.key === 'barn'
+                ? {
+                    frame: 'border-[#FED7AA]',
+                    imgBg: 'from-[#FFEDD5] to-[#FEE2E2]',
+                    btn: 'from-[#EA580C] to-[#E11D48]',
+                  }
+                : group.key === 'silo'
+                ? {
+                    frame: 'border-[#FDE68A]',
+                    imgBg: 'from-[#FEF3C7] to-[#FEF9C3]',
+                    btn: 'from-[#D97706] to-[#EA580C]',
+                  }
+                : {
+                    frame: 'border-[#BAE6FD]',
+                    imgBg: 'from-[#DCFCE7] to-[#E0F2FE]',
+                    btn: 'from-[#0284C7] to-[#0D9488]',
+                  };
+            return (
+              <article
+                key={group.key}
+                className={`bg-white border rounded-2xl overflow-hidden flex flex-col hover:shadow-[0_12px_28px_-18px_rgba(24,36,28,0.35)] transition-all ${matTheme.frame}`}
+              >
+                <div className={`aspect-[16/9] bg-gradient-to-br border-b border-[#E2E6DF]/70 flex items-center justify-center p-4 ${matTheme.imgBg}`}>
+                  <SafeImage
+                    src={group.image}
+                    alt={group.title}
+                    fallbackLabel={group.title}
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+                <div className="p-5 flex-1 flex flex-col space-y-3">
+                  <div>
+                    <h3 className="text-base font-semibold text-[#18241C]">{group.title}</h3>
+                    <p className="text-xs text-[#526056] mt-1">{group.items}</p>
+                    <p className="text-xs font-semibold text-[#9A660C] mt-1">
+                      Lưu ý: mua ô 9 món trước và 80 món sau
+                    </p>
+                    <p className="text-[11px] font-medium text-[#145333] mt-1 leading-snug">
+                      {group.key === 'land'
+                        ? 'Mở đất (shop sẽ gửi kết bạn Lv22 - 60) bạn hãy chấp nhận kết bạn và qua mua.'
+                        : '(Shop sẽ gửi kết bạn Lv7 - 10) bạn hãy chấp nhận và qua mua.'}
+                    </p>
+                  </div>
+
+                  <div className="rounded-lg overflow-hidden border border-[#E2E6DF] bg-[#F7F8F5]">
+                    <SafeImage
+                      src={group.demoImage}
+                      alt={`Minh họa sạp hàng ${group.title}`}
+                      fallbackLabel="Minh họa sạp 89 món"
+                      className="w-full h-24 object-cover"
+                    />
+                  </div>
+
+                  {group.pkg && (() => {
+                    const matInStock = group.pkg.inStock !== false;
+                    const matPct = Math.max(0, Math.min(90, Math.round(group.pkg.discountPercent ?? 0)));
+                    const matPrice = getDiscountedPrice(group.pkg.price, matPct);
+                    return (
+                      <button
+                        type="button"
+                        disabled={!matInStock}
+                        onClick={() => onAddService(group.pkg!, 1)}
+                        className={`mt-auto w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-white rounded-xl transition-all ${
+                          matInStock
+                            ? `bg-gradient-to-r hover:opacity-95 shadow-xs cursor-pointer ${matTheme.btn}`
+                            : 'bg-slate-400 cursor-not-allowed'
+                        }`}
+                      >
+                        <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                        <span className="font-price">
+                          {matInStock
+                            ? `Chọn gói ${group.pkg.unitLabel} (${formatVND(matPrice)}${matPct > 0 ? ` -${matPct}%` : ''})`
+                            : 'Hết hàng'}
+                        </span>
+                      </button>
+                    );
+                  })()}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+
+        <MaterialCalculator
+          barnPackage={barnPackage}
+          siloPackage={siloPackage}
+          onAddServiceSets={onAddService}
+        />
+      </section>
+    </>
+  );
+}

@@ -1,0 +1,266 @@
+import { ShieldCheck, ShieldOff, ShoppingBag, X } from 'lucide-react';
+import type { HayDayAccount, SiteImageMap } from '../types/store';
+import {
+  DEFAULT_FARM_INFO_LINES,
+  formatDiamondsDisplay,
+  formatNumber,
+  formatShortCoins,
+  formatVND,
+  getAccountImage,
+  getAccountStatusLabel,
+  getDiscountedPrice,
+  getTierLabel,
+  resolveAccountWarranty,
+} from '../lib/format';
+import { SafeImage } from './SafeImage';
+
+interface AccountDetailModalProps {
+  account: HayDayAccount | null;
+  siteImages: SiteImageMap;
+  onClose: () => void;
+  onAddToCart: (account: HayDayAccount) => void;
+}
+
+export function AccountDetailModal({
+  account,
+  siteImages,
+  onClose,
+  onAddToCart,
+}: AccountDetailModalProps) {
+  if (!account) return null;
+
+  const stock = account.stockCount ?? 1;
+  const isOutOfStock = account.status === 'sold' || stock <= 0;
+  const isAvailable = account.status === 'available' && stock > 0;
+  const statusLabel = isOutOfStock ? 'Hết hàng' : getAccountStatusLabel(account.status);
+  const discountPct = Math.max(0, Math.min(90, Math.round(account.discountPercent ?? 0)));
+  const finalPrice = getDiscountedPrice(account.price, discountPct);
+  const warranty = resolveAccountWarranty(account);
+  const farmInfoLines = account.farmInfo
+    ? account.farmInfo.split('·').map((s) => s.trim()).filter(Boolean)
+    : [...DEFAULT_FARM_INFO_LINES];
+  const landDisplay =
+    account.landNote?.trim() ||
+    (account.landExpanded >= 100
+      ? 'Đất cũ mở Full'
+      : account.landExpanded === 0
+      ? 'Đất chưa mở'
+      : `Mở ${account.landExpanded}%`);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-[#18241C]/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={account.title}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-4xl bg-white rounded-2xl border border-[#E2E6DF] overflow-hidden max-h-[90vh] overflow-y-auto"
+      >
+        <div className="grid grid-cols-1 md:grid-cols-12">
+          {/* Left media column */}
+          <div className="md:col-span-5 bg-[#EFF2EC]">
+            <SafeImage
+              src={getAccountImage(account.imageKey, account.imageUrl, siteImages)}
+              alt={account.title}
+              fallbackLabel={`${account.code} · Level ${account.level}`}
+              className="w-full h-full object-cover aspect-[4/3] md:aspect-auto md:min-h-full"
+            />
+          </div>
+
+          {/* Right contiguous purchase module */}
+          <div className="md:col-span-7 p-6 sm:p-8 flex flex-col">
+            <div className="flex items-start justify-between gap-4 mb-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[#526056]">
+                <span className="font-mono font-semibold text-[#18241C]">{account.code}</span>
+                <span aria-hidden="true">·</span>
+                <span>{getTierLabel(account.tier)}</span>
+                <span aria-hidden="true">·</span>
+                <span
+                  className={
+                    isAvailable
+                      ? 'text-[#1E6B43] font-semibold'
+                      : isOutOfStock
+                      ? 'text-[#B42318] font-semibold'
+                      : 'text-[#9A660C] font-semibold'
+                  }
+                >
+                  {statusLabel}
+                </span>
+                {isAvailable && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono tabular-nums">Còn {stock} farm</span>
+                  </>
+                )}
+              </div>
+              <button
+                type="button"
+                aria-label="Đóng chi tiết"
+                onClick={onClose}
+                className="p-1.5 rounded-lg text-[#526056] hover:bg-[#EFF2EC] hover:text-[#18241C] transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <h2 className="font-display text-2xl font-bold text-[#18241C] leading-tight mb-3">
+              {account.title}
+            </h2>
+
+            <div className="flex items-baseline gap-3 mb-5">
+              <p className="font-price text-3xl font-extrabold text-[#C2410C]">
+                {formatVND(finalPrice)}
+              </p>
+              {discountPct > 0 && (
+                <>
+                  <span className="font-price text-sm font-medium text-[#78857C] line-through">
+                    {formatVND(account.price)}
+                  </span>
+                  <span className="font-price text-xs font-bold text-[#B42318]">
+                    Giảm {discountPct}%
+                  </span>
+                </>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-x-6 gap-y-2.5 py-4 border-y border-[#E2E6DF] text-sm mb-4">
+              <div className="flex justify-between gap-2">
+                <span className="text-[#526056]">Level nông trại</span>
+                <span className="font-mono font-semibold text-[#18241C] tabular-nums">{account.level}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#526056]">Thị trấn</span>
+                <span className="font-mono font-semibold text-[#18241C] tabular-nums">LV {account.townLevel || 1}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#526056]">Kho Barn</span>
+                <span className="font-mono font-semibold text-[#18241C] tabular-nums">{formatNumber(account.barn)}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#526056]">Kho Silo</span>
+                <span className="font-mono font-semibold text-[#18241C] tabular-nums">{formatNumber(account.silo)}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#526056]">Coin</span>
+                <span className="font-mono font-semibold text-[#18241C] tabular-nums">{formatShortCoins(account.coins)}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#526056]">Kim cương</span>
+                <span className="font-mono font-semibold text-[#18241C] tabular-nums">
+                  {formatDiamondsDisplay(account.diamonds, account.diamondsRandom)}
+                </span>
+              </div>
+              <div className="col-span-2 flex justify-between gap-2 pt-2 border-t border-[#EFF2EC]">
+                <span className="text-[#526056]">Kho có</span>
+                <span className="font-semibold text-[#18241C] text-right">
+                  {account.warehouseContents || (account.tier === 'kho_trong' ? 'Kho trống sạch đồ' : 'Theo mô tả')}
+                </span>
+              </div>
+              <div className="col-span-2 flex justify-between gap-2">
+                <span className="text-[#526056]">Tình trạng đất</span>
+                <span className="font-medium text-[#18241C] text-right">{landDisplay}</span>
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-[#F7F8F5] border border-[#E2E6DF] p-4 mb-4">
+              <p className="text-xs font-bold text-[#18241C] mb-1.5">Thông tin Farm</p>
+              <ul className="space-y-1 text-xs text-[#526056]">
+                {farmInfoLines.map((line) => (
+                  <li key={line}>• {line}</li>
+                ))}
+              </ul>
+            </div>
+
+            <p className="text-sm leading-relaxed text-[#526056] mb-3">{account.highlights}</p>
+
+            <div className="flex items-start gap-2 text-xs text-[#1E6B43] mb-4">
+              <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{account.supercellStatus}</span>
+            </div>
+
+            <div
+              className={`rounded-xl border p-4 mb-6 ${
+                !warranty.hasWarranty
+                  ? 'bg-[#FEF3F2]/70 border-[#FECDCA]'
+                  : !warranty.hasAnyLockWarranty
+                  ? 'bg-[#FEF6E7]/80 border-[#F5D08A]'
+                  : 'bg-[#F7F8F5] border-[#E2E6DF]'
+              }`}
+            >
+              {warranty.hasWarranty ? (
+                <>
+                  <p
+                    className={`flex items-center gap-1.5 text-xs font-bold mb-2 ${
+                      warranty.hasAnyLockWarranty ? 'text-[#18241C]' : 'text-[#9A660C]'
+                    }`}
+                  >
+                    {warranty.hasAnyLockWarranty ? (
+                      <ShieldCheck className="w-4 h-4 text-[#1E6B43] shrink-0" />
+                    ) : (
+                      <ShieldOff className="w-4 h-4 text-[#9A660C] shrink-0" />
+                    )}
+                    <span>
+                      {warranty.hasAnyLockWarranty ? 'Có bảo hành khóa' : 'Không bảo hành khóa'} ·{' '}
+                      {warranty.policyTitle}
+                    </span>
+                  </p>
+                  <ul className="space-y-1 text-xs text-[#526056]">
+                    {warranty.items.map((item) => (
+                      <li key={item} className="leading-relaxed">
+                        • {item}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <>
+                  <p className="flex items-center gap-1.5 text-xs font-bold text-[#B42318] mb-1">
+                    <ShieldOff className="w-4 h-4 text-[#B42318] shrink-0" />
+                    <span>Không bảo hành</span>
+                  </p>
+                  <p className="text-xs text-[#912018] leading-relaxed">
+                    Tài khoản này bán giá tốt và không áp dụng chính sách bảo hành sau khi bàn giao.
+                  </p>
+                </>
+              )}
+              {account.tier === 'kho_trong' && (
+                <p className="mt-2.5 pt-2.5 border-t border-[#E2E6DF] text-xs font-semibold text-[#9A660C]">
+                  Acc order 2-3 ngày có acc · Cọc trước 100.000đ · Ưu tiên kết bạn Zalo với admin để nhận thông báo ngay khi có acc.
+                </p>
+              )}
+            </div>
+
+            <div className="mt-auto flex items-center gap-3">
+              <button
+                type="button"
+                disabled={!isAvailable}
+                onClick={() => {
+                  onAddToCart(account);
+                  onClose();
+                }}
+                className={`flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                  isAvailable
+                    ? 'bg-[#1E6B43] text-white hover:bg-[#175535] cursor-pointer'
+                    : 'bg-[#EFF2EC] text-[#78857C] cursor-not-allowed'
+                }`}
+              >
+                <ShoppingBag className="w-4 h-4 shrink-0" />
+                <span>{isAvailable ? 'Mua' : statusLabel}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-3 text-sm font-semibold text-[#526056] border border-[#E2E6DF] rounded-lg hover:bg-[#EFF2EC] hover:text-[#18241C] transition-colors whitespace-nowrap cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

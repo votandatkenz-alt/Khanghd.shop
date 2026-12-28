@@ -1,0 +1,868 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'votandatkenz@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // --- Validation Blueprints ---
+    function isValidAdminRole(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAccount(data) {
+      return data.keys().hasAll([
+          'code', 'title', 'tier', 'level', 'barn', 'silo', 'coins', 'diamonds',
+          'landExpanded', 'townLevel', 'machinesUnlocked', 'price', 'status',
+          'imageKey', 'highlights', 'supercellStatus', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'code', 'title', 'tier', 'level', 'barn', 'silo', 'coins', 'diamonds',
+          'landExpanded', 'townLevel', 'machinesUnlocked', 'price', 'status',
+          'imageKey', 'imageUrl', 'highlights', 'supercellStatus',
+          'discountPercent', 'stockCount', 'warehouseContents', 'diamondsRandom',
+          'landNote', 'farmInfo', 'hasWarranty', 'hasLockWarranty60', 'hasLockWarranty58', 'createdAt', 'updatedAt'
+        ]) &&
+        data.code is string && data.code.size() >= 2 && data.code.size() <= 24 && data.code.matches('^[A-Z0-9-]+$') &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 120 &&
+        data.tier in ['starter', 'pro', 'vip', 'kho_trong', 'kho_co_do'] &&
+        data.level is int && data.level >= 1 && data.level <= 500 &&
+        data.barn is int && data.barn >= 50 && data.barn <= 25000 &&
+        data.silo is int && data.silo >= 50 && data.silo <= 25000 &&
+        data.coins is int && data.coins >= 0 && data.coins <= 500000000 &&
+        data.diamonds is int && data.diamonds >= 0 && data.diamonds <= 1000000 &&
+        data.landExpanded is int && data.landExpanded >= 0 && data.landExpanded <= 100 &&
+        data.townLevel is int && data.townLevel >= 0 && data.townLevel <= 100 &&
+        data.machinesUnlocked is int && data.machinesUnlocked >= 0 && data.machinesUnlocked <= 100 &&
+        data.price is int && data.price >= 1000 && data.price <= 500000000 &&
+        data.status in ['available', 'reserved', 'sold'] &&
+        data.imageKey in ['starter', 'pro', 'vip'] &&
+        (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 350000)) &&
+        data.highlights is string && data.highlights.size() <= 400 &&
+        data.supercellStatus is string && data.supercellStatus.size() >= 1 && data.supercellStatus.size() <= 100 &&
+        (!('discountPercent' in data) || (data.discountPercent is int && data.discountPercent >= 0 && data.discountPercent <= 90)) &&
+        (!('stockCount' in data) || (data.stockCount is int && data.stockCount >= 0 && data.stockCount <= 999)) &&
+        (!('warehouseContents' in data) || (data.warehouseContents is string && data.warehouseContents.size() <= 200)) &&
+        (!('diamondsRandom' in data) || data.diamondsRandom is bool) &&
+        (!('landNote' in data) || (data.landNote is string && data.landNote.size() <= 120)) &&
+        (!('farmInfo' in data) || (data.farmInfo is string && data.farmInfo.size() <= 300)) &&
+        (!('hasWarranty' in data) || data.hasWarranty is bool) &&
+        (!('hasLockWarranty60' in data) || data.hasLockWarranty60 is bool) &&
+        (!('hasLockWarranty58' in data) || data.hasLockWarranty58 is bool) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidServicePackage(data) {
+      return data.keys().hasAll([
+          'code', 'category', 'title', 'description', 'unitLabel', 'price',
+          'etaText', 'materialsSummary', 'active', 'sortOrder', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'code', 'category', 'title', 'description', 'unitLabel', 'price',
+          'etaText', 'materialsSummary', 'active', 'sortOrder',
+          'inStock', 'discountPercent', 'imageUrl', 'createdAt', 'updatedAt'
+        ]) &&
+        data.code is string && data.code.size() >= 2 && data.code.size() <= 24 && data.code.matches('^[A-Z0-9-]+$') &&
+        data.category in ['barn', 'silo', 'combo_kho', 'land', 'food', 'coin'] &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 120 &&
+        data.description is string && data.description.size() <= 300 &&
+        data.unitLabel is string && data.unitLabel.size() >= 1 && data.unitLabel.size() <= 60 &&
+        data.price is int && data.price >= 1000 && data.price <= 500000000 &&
+        data.etaText is string && data.etaText.size() >= 1 && data.etaText.size() <= 60 &&
+        data.materialsSummary is string && data.materialsSummary.size() <= 200 &&
+        data.active is bool &&
+        data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+        (!('inStock' in data) || data.inStock is bool) &&
+        (!('discountPercent' in data) || (data.discountPercent is int && data.discountPercent >= 0 && data.discountPercent <= 90)) &&
+        (!('imageUrl' in data) || (
+          data.imageUrl is string &&
+          data.imageUrl.size() <= 350000 &&
+          (data.imageUrl == '' ||
+            data.imageUrl.matches('^https://.*') ||
+            data.imageUrl.matches('^http://.*') ||
+            data.imageUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'))
+        )) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'orderCode', 'userId', 'customerEmail', 'customerName', 'contactPhone',
+          'orderType', 'farmTag', 'itemsSummary', 'itemCount', 'totalPrice',
+          'paymentMethod', 'note', 'adminNote', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'orderCode', 'userId', 'customerEmail', 'customerName', 'contactPhone',
+          'orderType', 'farmTag', 'itemsSummary', 'itemCount', 'totalPrice',
+          'paymentMethod', 'note', 'adminNote', 'status',
+          'friendRequestSent', 'friendRequestLevel', 'friendMissingReported', 'friendMissingNote',
+          'itemMissingReported', 'itemMissingNote', 'listingPhotoUrl', 'itemsListed', 'listingDateText',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.orderCode is string && data.orderCode.size() >= 4 && data.orderCode.size() <= 28 && data.orderCode.matches('^[A-Z0-9-]+$') &&
+        isValidId(data.userId) &&
+        data.customerEmail is string && data.customerEmail.size() >= 3 && data.customerEmail.size() <= 160 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        data.contactPhone is string && data.contactPhone.size() <= 30 &&
+        data.orderType in ['account', 'service', 'mixed'] &&
+        data.farmTag is string && data.farmTag.size() <= 120 &&
+        data.itemsSummary is string && data.itemsSummary.size() >= 2 && data.itemsSummary.size() <= 600 &&
+        data.itemCount is int && data.itemCount >= 1 && data.itemCount <= 50 &&
+        data.totalPrice is int && data.totalPrice >= 1000 && data.totalPrice <= 1000000000 &&
+        data.paymentMethod in ['vietqr', 'sepay', 'momo', 'contact', 'wallet'] &&
+        data.note is string && data.note.size() <= 400 &&
+        data.adminNote is string && data.adminNote.size() <= 400 &&
+        data.status in ['pending', 'processing', 'completed', 'cancelled'] &&
+        (!('friendRequestSent' in data) || data.friendRequestSent is bool) &&
+        (!('friendRequestLevel' in data) || (data.friendRequestLevel is string && data.friendRequestLevel.size() <= 40)) &&
+        (!('friendMissingReported' in data) || data.friendMissingReported is bool) &&
+        (!('friendMissingNote' in data) || (data.friendMissingNote is string && data.friendMissingNote.size() <= 300)) &&
+        (!('itemMissingReported' in data) || data.itemMissingReported is bool) &&
+        (!('itemMissingNote' in data) || (data.itemMissingNote is string && data.itemMissingNote.size() <= 300)) &&
+        (!('listingPhotoUrl' in data) || (
+          data.listingPhotoUrl is string &&
+          data.listingPhotoUrl.size() <= 350000 &&
+          (data.listingPhotoUrl == '' ||
+            data.listingPhotoUrl.matches('^https://.*') ||
+            data.listingPhotoUrl.matches('^http://.*') ||
+            data.listingPhotoUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'))
+        )) &&
+        (!('itemsListed' in data) || data.itemsListed is bool) &&
+        (!('listingDateText' in data) || (data.listingDateText is string && data.listingDateText.size() <= 20)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrderLookup(data) {
+      return data.keys().hasAll([
+          'orderCode', 'userId', 'status', 'itemsSummary', 'farmTag',
+          'startDateText', 'endDateText', 'totalDays', 'paymentMethod', 'totalPrice',
+          'friendRequestSent', 'friendRequestLevel', 'friendMissingReported', 'friendMissingNote',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'orderCode', 'userId', 'status', 'itemsSummary', 'farmTag',
+          'startDateText', 'endDateText', 'totalDays', 'paymentMethod', 'totalPrice',
+          'friendRequestSent', 'friendRequestLevel', 'friendMissingReported', 'friendMissingNote',
+          'itemMissingReported', 'itemMissingNote', 'listingPhotoUrl', 'itemsListed', 'listingDateText',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.orderCode is string && data.orderCode.size() >= 4 && data.orderCode.size() <= 28 && data.orderCode.matches('^[A-Z0-9-]+$') &&
+        isValidId(data.userId) &&
+        data.status in ['pending', 'processing', 'completed', 'cancelled'] &&
+        data.itemsSummary is string && data.itemsSummary.size() >= 2 && data.itemsSummary.size() <= 600 &&
+        data.farmTag is string && data.farmTag.size() <= 120 &&
+        data.startDateText is string && data.startDateText.size() <= 20 &&
+        data.endDateText is string && data.endDateText.size() <= 20 &&
+        data.totalDays is int && data.totalDays >= 0 && data.totalDays <= 3650 &&
+        data.paymentMethod in ['vietqr', 'sepay', 'momo', 'contact', 'wallet'] &&
+        data.totalPrice is int && data.totalPrice >= 1000 && data.totalPrice <= 1000000000 &&
+        data.friendRequestSent is bool &&
+        data.friendRequestLevel is string && data.friendRequestLevel.size() <= 40 &&
+        data.friendMissingReported is bool &&
+        data.friendMissingNote is string && data.friendMissingNote.size() <= 300 &&
+        (!('itemMissingReported' in data) || data.itemMissingReported is bool) &&
+        (!('itemMissingNote' in data) || (data.itemMissingNote is string && data.itemMissingNote.size() <= 300)) &&
+        (!('listingPhotoUrl' in data) || (
+          data.listingPhotoUrl is string &&
+          data.listingPhotoUrl.size() <= 350000 &&
+          (data.listingPhotoUrl == '' ||
+            data.listingPhotoUrl.matches('^https://.*') ||
+            data.listingPhotoUrl.matches('^http://.*') ||
+            data.listingPhotoUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'))
+        )) &&
+        (!('itemsListed' in data) || data.itemsListed is bool) &&
+        (!('listingDateText' in data) || (data.listingDateText is string && data.listingDateText.size() <= 20)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWallet(data) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'balance', 'totalDeposited',
+          'totalSpent', 'lastOrderId', 'lastTopupId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'displayNameLocked', 'balance', 'totalDeposited',
+          'totalSpent', 'lastOrderId', 'lastTopupId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.displayName is string && data.displayName.size() <= 80 &&
+        (!('displayNameLocked' in data) || data.displayNameLocked is bool) &&
+        data.balance is int && data.balance >= 0 && data.balance <= 1000000000 &&
+        data.totalDeposited is int && data.totalDeposited >= 0 && data.totalDeposited <= 1000000000 &&
+        data.totalSpent is int && data.totalSpent >= 0 && data.totalSpent <= 1000000000 &&
+        data.lastOrderId is string && data.lastOrderId.size() <= 128 &&
+        data.lastTopupId is string && data.lastTopupId.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTopup(data) {
+      return data.keys().hasAll([
+          'topupCode', 'userId', 'customerEmail', 'customerName', 'amount',
+          'transferContent', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'topupCode', 'userId', 'customerEmail', 'customerName', 'amount',
+          'transferContent', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        data.topupCode is string && data.topupCode.size() >= 4 && data.topupCode.size() <= 28 && data.topupCode.matches('^[A-Z0-9-]+$') &&
+        isValidId(data.userId) &&
+        data.customerEmail is string && data.customerEmail.size() >= 3 && data.customerEmail.size() <= 160 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        data.amount is int && data.amount >= 2000 && data.amount <= 50000000 &&
+        data.transferContent is string && data.transferContent.size() >= 4 && data.transferContent.size() <= 60 &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.adminNote is string && data.adminNote.size() <= 300 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWalletTx(data) {
+      return data.keys().hasAll([
+          'userId', 'type', 'amount', 'balanceAfter', 'refCode', 'note', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'type', 'amount', 'balanceAfter', 'refCode', 'note', 'createdAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.type in ['deposit', 'purchase', 'refund', 'adjust'] &&
+        data.amount is int && data.amount >= 1000 && data.amount <= 500000000 &&
+        data.balanceAfter is int && data.balanceAfter >= 0 && data.balanceAfter <= 1000000000 &&
+        data.refCode is string && data.refCode.size() >= 1 && data.refCode.size() <= 40 &&
+        data.note is string && data.note.size() <= 200 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidCatalogMeta(data) {
+      return data.keys().hasAll(['seeded', 'updatedAt']) &&
+        data.keys().hasOnly(['seeded', 'updatedAt']) &&
+        data.seeded is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidShopSettings(data) {
+      return data.keys().hasAll([
+          'brand', 'zalo', 'hours', 'bankName', 'bankAccount', 'bankHolder', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'brand', 'zalo', 'hours', 'bankName', 'bankAccount', 'bankHolder', 'isOpen',
+          'announcementText', 'announcementEnabled', 'announcementColor', 'coinEnabled', 'seasonTheme', 'updatedAt'
+        ]) &&
+        data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 60 &&
+        data.zalo is string && data.zalo.size() >= 1 && data.zalo.size() <= 40 &&
+        data.hours is string && data.hours.size() >= 1 && data.hours.size() <= 80 &&
+        data.bankName is string && data.bankName.size() >= 1 && data.bankName.size() <= 60 &&
+        data.bankAccount is string && data.bankAccount.size() >= 1 && data.bankAccount.size() <= 40 &&
+        data.bankHolder is string && data.bankHolder.size() >= 1 && data.bankHolder.size() <= 80 &&
+        (!('isOpen' in data) || data.isOpen is bool) &&
+        (!('announcementText' in data) || (data.announcementText is string && data.announcementText.size() <= 300)) &&
+        (!('announcementEnabled' in data) || data.announcementEnabled is bool) &&
+        (!('announcementColor' in data) || data.announcementColor in ['sunset', 'amber', 'emerald', 'ocean']) &&
+        (!('coinEnabled' in data) || data.coinEnabled is bool) &&
+        (!('seasonTheme' in data) || data.seasonTheme in ['default', 'winter', 'spring', 'summer', 'autumn']) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSiteImage(data) {
+      return data.keys().hasAll(['key', 'url', 'updatedAt']) &&
+        data.keys().hasOnly(['key', 'url', 'updatedAt']) &&
+        data.key in [
+          'hero', 'starter', 'pro', 'vip', 'barnSilo', 'land', 'food', 'coin',
+          'pkgBarn', 'pkgSilo', 'pkgLand', 'barnShopDemo', 'siloShopDemo', 'landShopDemo',
+          'itemIceCream', 'itemDiamondRing'
+        ] &&
+        data.url is string &&
+        data.url.size() <= 350000 &&
+        (data.url == '' ||
+          data.url.matches('^https://.*') ||
+          data.url.matches('^http://.*') ||
+          data.url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidActiveFarmTag(data) {
+      return data.keys().hasAll(['tagKey', 'packageTitle', 'orderCode', 'userId', 'active', 'updatedAt']) &&
+        data.keys().hasOnly(['tagKey', 'farmTag', 'packageTitle', 'orderCode', 'endDateText', 'userId', 'active', 'updatedAt']) &&
+        data.tagKey is string && data.tagKey.size() >= 3 && data.tagKey.size() <= 24 && data.tagKey.matches('^[A-Z0-9]+$') &&
+        (!('farmTag' in data) || (data.farmTag is string && data.farmTag.size() <= 28)) &&
+        data.packageTitle is string && data.packageTitle.size() >= 1 && data.packageTitle.size() <= 140 &&
+        data.orderCode is string && data.orderCode.size() >= 4 && data.orderCode.size() <= 28 && data.orderCode.matches('^[A-Z0-9-]+$') &&
+        (!('endDateText' in data) || (data.endDateText is string && data.endDateText.size() <= 20)) &&
+        isValidId(data.userId) &&
+        data.active is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChatThread(data) {
+      return data.keys().hasAll([
+          'userId', 'customerEmail', 'customerName', 'lastMessage', 'lastSender',
+          'unreadForAdmin', 'unreadForCustomer', 'activeOrderCode', 'orderKind',
+          'paymentConfirmed', 'billSubmitted', 'deliveryChoice', 'deliveryValue',
+          'stockReadyNotified', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'customerEmail', 'customerName', 'lastMessage', 'lastSender',
+          'unreadForAdmin', 'unreadForCustomer', 'activeOrderCode', 'orderKind',
+          'paymentConfirmed', 'billSubmitted', 'deliveryChoice', 'deliveryValue',
+          'stockReadyNotified', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.customerEmail is string && data.customerEmail.size() >= 3 && data.customerEmail.size() <= 160 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        data.lastMessage is string && data.lastMessage.size() <= 240 &&
+        data.lastSender in ['customer', 'admin'] &&
+        data.unreadForAdmin is int && data.unreadForAdmin >= 0 && data.unreadForAdmin <= 999 &&
+        data.unreadForCustomer is int && data.unreadForCustomer >= 0 && data.unreadForCustomer <= 999 &&
+        data.activeOrderCode is string && data.activeOrderCode.size() <= 28 &&
+        data.orderKind in ['', 'kho_co_do', 'kho_trong', 'service'] &&
+        data.paymentConfirmed is bool &&
+        data.billSubmitted is bool &&
+        data.deliveryChoice in ['', 'token', 'gmail'] &&
+        data.deliveryValue is string && data.deliveryValue.size() <= 200 &&
+        data.stockReadyNotified is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll([
+          'threadId', 'senderId', 'senderRole', 'type', 'text', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'threadId', 'senderId', 'senderRole', 'type', 'text', 'imageUrl', 'metaCode', 'createdAt'
+        ]) &&
+        isValidId(data.threadId) &&
+        isValidId(data.senderId) &&
+        data.senderRole in ['customer', 'admin'] &&
+        data.type in ['text', 'payment_bill', 'delivery_choice', 'stock_ready', 'system'] &&
+        data.text is string && data.text.size() <= 1000 &&
+        (!('imageUrl' in data) || (
+          data.imageUrl is string &&
+          data.imageUrl.size() <= 350000 &&
+          (data.imageUrl == '' || data.imageUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'))
+        )) &&
+        (!('metaCode' in data) || (data.metaCode is string && data.metaCode.size() <= 40)) &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Administrators registry (strictly bootstrap admin writable)
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && isVerifiedUser() && (request.auth.uid == adminUid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminUid) &&
+        isVerifiedUser() &&
+        isValidAdminRole(incoming()) &&
+        isBootstrapAdmin() &&
+        incoming().uid == adminUid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(adminUid) && isBootstrapAdmin();
+    }
+
+    // Public Hay Day accounts catalog (no PII)
+    match /accounts/{accountId} {
+      allow get: if isValidId(accountId);
+      allow list: if true;
+      allow create: if isVerifiedUser() &&
+        isValidId(accountId) &&
+        isValidAccount(incoming()) &&
+        isAdmin() &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(accountId) &&
+        isValidAccount(incoming()) &&
+        isAdmin() &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'code', 'title', 'tier', 'level', 'barn', 'silo', 'coins', 'diamonds',
+          'landExpanded', 'townLevel', 'machinesUnlocked', 'price', 'status',
+          'imageKey', 'imageUrl', 'highlights', 'supercellStatus',
+          'discountPercent', 'stockCount', 'warehouseContents', 'diamondsRandom',
+          'landNote', 'farmInfo', 'hasWarranty', 'hasLockWarranty60', 'hasLockWarranty58', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser() && isValidId(accountId) && isAdmin();
+    }
+
+    // Public upgrade & land expansion services catalog (no PII)
+    match /servicePackages/{packageId} {
+      allow get: if isValidId(packageId);
+      allow list: if true;
+      allow create: if isVerifiedUser() &&
+        isValidId(packageId) &&
+        isValidServicePackage(incoming()) &&
+        isAdmin() &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(packageId) &&
+        isValidServicePackage(incoming()) &&
+        isAdmin() &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'code', 'category', 'title', 'description', 'unitLabel', 'price',
+          'etaText', 'materialsSummary', 'active', 'sortOrder',
+          'inStock', 'discountPercent', 'imageUrl', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser() && isValidId(packageId) && isAdmin();
+    }
+
+    // Private customer orders (PII isolated to owning user & verified admins)
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && isVerifiedUser() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        resource.data.userId == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(orderId) &&
+        isValidOrder(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().customerEmail == request.auth.token.email &&
+        incoming().status == 'pending' &&
+        incoming().adminNote == '' &&
+        (!('friendRequestSent' in incoming()) || incoming().friendRequestSent == false) &&
+        (!('friendMissingReported' in incoming()) || incoming().friendMissingReported == false) &&
+        (!('friendRequestLevel' in incoming()) || incoming().friendRequestLevel == '') &&
+        (!('friendMissingNote' in incoming()) || incoming().friendMissingNote == '') &&
+        (!('itemMissingReported' in incoming()) || incoming().itemMissingReported == false) &&
+        (!('itemMissingNote' in incoming()) || incoming().itemMissingNote == '') &&
+        (!('listingPhotoUrl' in incoming()) || incoming().listingPhotoUrl == '') &&
+        (!('itemsListed' in incoming()) || incoming().itemsListed == false) &&
+        (!('listingDateText' in incoming()) || incoming().listingDateText == '') &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().paymentMethod != 'wallet' || (
+          exists(/databases/$(database)/documents/wallets/$(request.auth.uid)) &&
+          existsAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)) &&
+          getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.lastOrderId == orderId &&
+          getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.balance >= 0 &&
+          getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.balance == (
+            get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.balance - incoming().totalPrice
+          )
+        ));
+      allow update: if isVerifiedUser() &&
+        isValidId(orderId) &&
+        isValidOrder(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().orderCode == existing().orderCode &&
+        incoming().customerEmail == existing().customerEmail &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Tier 1: Admin can update order status, admin notes, friend-request tracking, and listing photo/status
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'adminNote', 'friendRequestSent', 'friendRequestLevel',
+            'friendMissingReported', 'friendMissingNote',
+            'itemMissingReported', 'itemMissingNote',
+            'listingPhotoUrl', 'itemsListed', 'listingDateText', 'updatedAt'
+          ])) ||
+          // Tier 2: Owner can cancel a pending order (terminal states locked)
+          (existing().userId == request.auth.uid &&
+            existing().status == 'pending' &&
+            incoming().status == 'cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          // Tier 3: Owner can report missing friend request or missing listed items
+          (existing().userId == request.auth.uid &&
+            existing().status in ['pending', 'processing'] &&
+            (
+              (incoming().get('friendMissingReported', false) == true &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['friendMissingReported', 'friendMissingNote', 'updatedAt'])) ||
+              (incoming().get('itemMissingReported', false) == true &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['itemMissingReported', 'itemMissingNote', 'updatedAt']))
+            ))
+        );
+      allow delete: if isVerifiedUser() && isValidId(orderId) && isAdmin();
+    }
+
+    // PII-free single-doc order status lookup keyed by uppercase orderCode (no list access)
+    match /orderLookups/{orderCode} {
+      allow get: if isValidId(orderCode);
+      allow list: if false;
+      allow create: if isVerifiedUser() &&
+        isValidId(orderCode) &&
+        isValidOrderLookup(incoming()) &&
+        incoming().orderCode == orderCode &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().friendRequestSent == false &&
+        incoming().friendRequestLevel == '' &&
+        incoming().friendMissingReported == false &&
+        incoming().friendMissingNote == '' &&
+        (!('itemMissingReported' in incoming()) || incoming().itemMissingReported == false) &&
+        (!('itemMissingNote' in incoming()) || incoming().itemMissingNote == '') &&
+        (!('listingPhotoUrl' in incoming()) || incoming().listingPhotoUrl == '') &&
+        (!('itemsListed' in incoming()) || incoming().itemsListed == false) &&
+        (!('listingDateText' in incoming()) || incoming().listingDateText == '') &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(orderCode) &&
+        isValidOrderLookup(incoming()) &&
+        incoming().orderCode == existing().orderCode &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Tier 1: Admin can sync status, friend-request tracking, and listing photo/status
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'friendRequestSent', 'friendRequestLevel',
+            'friendMissingReported', 'friendMissingNote',
+            'itemMissingReported', 'itemMissingNote',
+            'listingPhotoUrl', 'itemsListed', 'listingDateText', 'updatedAt'
+          ])) ||
+          // Tier 2: Owner can cancel pending status
+          (existing().userId == request.auth.uid &&
+            existing().status == 'pending' &&
+            incoming().status == 'cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          // Tier 3: Owner can report missing friend request or missing listed items
+          (existing().userId == request.auth.uid &&
+            existing().status in ['pending', 'processing'] &&
+            (
+              (incoming().friendMissingReported == true &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['friendMissingReported', 'friendMissingNote', 'updatedAt'])) ||
+              (incoming().get('itemMissingReported', false) == true &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['itemMissingReported', 'itemMissingNote', 'updatedAt']))
+            ))
+        );
+      allow delete: if isVerifiedUser() && isValidId(orderCode) && isAdmin();
+    }
+
+    // Private customer wallets (balance strictly guarded against client self-credit)
+    match /wallets/{uid} {
+      allow get: if isValidId(uid) && isVerifiedUser() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) &&
+        isVerifiedUser() &&
+        isValidWallet(incoming()) &&
+        request.auth.uid == uid &&
+        incoming().uid == uid &&
+        incoming().email == request.auth.token.email &&
+        incoming().balance == 0 &&
+        incoming().totalDeposited == 0 &&
+        incoming().totalSpent == 0 &&
+        incoming().lastOrderId == '' &&
+        incoming().lastTopupId == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(uid) &&
+        isVerifiedUser() &&
+        isValidWallet(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Tier 1: Admin can credit/refund/adjust balance
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'totalDeposited', 'lastTopupId', 'updatedAt'])) ||
+          // Tier 2: Owner can update display name only ONCE
+          (request.auth.uid == uid &&
+            existing().get('displayNameLocked', false) == false &&
+            incoming().displayNameLocked == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'displayNameLocked', 'updatedAt'])) ||
+          // Tier 3: Owner can atomically deduct exact totalPrice for a brand-new wallet order
+          (request.auth.uid == uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'totalSpent', 'lastOrderId', 'updatedAt']) &&
+            incoming().lastOrderId.size() >= 1 &&
+            isValidId(incoming().lastOrderId) &&
+            !exists(/databases/$(database)/documents/orders/$(incoming().lastOrderId)) &&
+            existsAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)) &&
+            incoming().balance >= 0 &&
+            incoming().balance < existing().balance &&
+            getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data.userId == request.auth.uid &&
+            getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data.paymentMethod == 'wallet' &&
+            getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data.totalPrice == (existing().balance - incoming().balance) &&
+            incoming().totalSpent == (existing().totalSpent + (existing().balance - incoming().balance)))
+        );
+      allow delete: if false;
+    }
+
+    // Customer deposit requests (owners create pending only; admins verify & credit atomically)
+    match /topups/{topupId} {
+      allow get: if isValidId(topupId) && isVerifiedUser() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        resource.data.userId == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(topupId) &&
+        isVerifiedUser() &&
+        isValidTopup(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().customerEmail == request.auth.token.email &&
+        incoming().status == 'pending' &&
+        incoming().adminNote == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/wallets/$(request.auth.uid));
+      allow update: if isValidId(topupId) &&
+        isVerifiedUser() &&
+        isValidTopup(incoming()) &&
+        isAdmin() &&
+        existing().status == 'pending' &&
+        incoming().userId == existing().userId &&
+        incoming().topupCode == existing().topupCode &&
+        incoming().customerEmail == existing().customerEmail &&
+        incoming().amount == existing().amount &&
+        incoming().transferContent == existing().transferContent &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().status in ['approved', 'rejected'] &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']) && (
+          incoming().status == 'rejected' || (
+            existsAfter(/databases/$(database)/documents/wallets/$(existing().userId)) &&
+            getAfter(/databases/$(database)/documents/wallets/$(existing().userId)).data.lastTopupId == topupId &&
+            getAfter(/databases/$(database)/documents/wallets/$(existing().userId)).data.balance == (
+              get(/databases/$(database)/documents/wallets/$(existing().userId)).data.balance + existing().amount
+            )
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Immutable wallet ledger transactions
+    match /walletTransactions/{txId} {
+      allow get: if isValidId(txId) && isVerifiedUser() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        resource.data.userId == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(txId) &&
+        isVerifiedUser() &&
+        isValidWalletTx(incoming()) &&
+        incoming().createdAt == request.time && (
+          isAdmin() || (
+            incoming().userId == request.auth.uid &&
+            incoming().type == 'purchase' &&
+            exists(/databases/$(database)/documents/wallets/$(request.auth.uid)) &&
+            existsAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)) &&
+            getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.balance == incoming().balanceAfter &&
+            (get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.balance - getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.balance) == incoming().amount
+          )
+        );
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Catalog sentinel metadata
+    match /meta/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if false;
+      allow create: if isVerifiedUser() &&
+        isValidId(docId) &&
+        isValidCatalogMeta(incoming()) &&
+        isAdmin() &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(docId) &&
+        isValidCatalogMeta(incoming()) &&
+        isAdmin() &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['seeded', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Public storefront contact & bank settings (admin-only writes)
+    match /settings/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if false;
+      allow create: if isVerifiedUser() &&
+        isValidId(docId) &&
+        isValidShopSettings(incoming()) &&
+        isAdmin() &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(docId) &&
+        isValidShopSettings(incoming()) &&
+        isAdmin() &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'brand', 'zalo', 'hours', 'bankName', 'bankAccount', 'bankHolder', 'isOpen',
+          'announcementText', 'announcementEnabled', 'announcementColor', 'coinEnabled', 'seasonTheme', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Public admin-editable storefront image overrides (no PII)
+    match /siteImages/{imageKey} {
+      allow get: if isValidId(imageKey);
+      allow list: if true;
+      allow create: if isVerifiedUser() &&
+        isValidId(imageKey) &&
+        isValidSiteImage(incoming()) &&
+        isAdmin() &&
+        incoming().key == imageKey &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(imageKey) &&
+        isValidSiteImage(incoming()) &&
+        isAdmin() &&
+        incoming().key == imageKey &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['url', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(imageKey) && isAdmin();
+    }
+
+    // Direct customer-admin chat threads (strictly isolated to owner & verified admins)
+    match /chatThreads/{threadId} {
+      allow get: if isValidId(threadId) && isVerifiedUser() && (
+        request.auth.uid == threadId || isAdmin()
+      );
+      allow list: if isAdmin();
+      allow create: if isValidId(threadId) &&
+        isVerifiedUser() &&
+        isValidChatThread(incoming()) &&
+        request.auth.uid == threadId &&
+        incoming().userId == request.auth.uid &&
+        incoming().customerEmail == request.auth.token.email &&
+        incoming().paymentConfirmed == false &&
+        incoming().stockReadyNotified == false &&
+        incoming().deliveryChoice == '' &&
+        incoming().deliveryValue == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(threadId) &&
+        isVerifiedUser() &&
+        isValidChatThread(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().customerEmail == existing().customerEmail &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Tier 1: Admin can reply, confirm payment, notify stock ready, reset order cycle
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'lastMessage', 'lastSender', 'unreadForAdmin', 'unreadForCustomer',
+            'activeOrderCode', 'orderKind', 'paymentConfirmed', 'billSubmitted',
+            'deliveryChoice', 'deliveryValue', 'stockReadyNotified', 'updatedAt'
+          ])) ||
+          // Tier 2: Thread owner can send messages, attach bill, link new order, or submit delivery choice after admin confirmation
+          (request.auth.uid == threadId &&
+            (
+              (incoming().paymentConfirmed == existing().paymentConfirmed &&
+                incoming().stockReadyNotified == existing().stockReadyNotified &&
+                (incoming().deliveryChoice == existing().deliveryChoice ||
+                  incoming().deliveryChoice == '' ||
+                  existing().paymentConfirmed == true) &&
+                (incoming().deliveryValue == existing().deliveryValue ||
+                  incoming().deliveryValue == '' ||
+                  existing().paymentConfirmed == true) &&
+                (incoming().billSubmitted == existing().billSubmitted ||
+                  incoming().billSubmitted == true)) ||
+              (incoming().activeOrderCode != existing().activeOrderCode &&
+                incoming().activeOrderCode.size() >= 4 &&
+                incoming().paymentConfirmed == false &&
+                incoming().stockReadyNotified == false &&
+                incoming().billSubmitted == false &&
+                incoming().deliveryChoice == '' &&
+                incoming().deliveryValue == '')
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'customerName', 'lastMessage', 'lastSender', 'unreadForAdmin',
+              'unreadForCustomer', 'activeOrderCode', 'orderKind',
+              'billSubmitted', 'deliveryChoice', 'deliveryValue',
+              'paymentConfirmed', 'stockReadyNotified', 'updatedAt'
+            ]))
+        );
+      allow delete: if false;
+
+      match /messages/{msgId} {
+        allow get: if isValidId(threadId) && isValidId(msgId) && isVerifiedUser() && (
+          request.auth.uid == threadId || isAdmin()
+        );
+        allow list: if isValidId(threadId) && isVerifiedUser() && (
+          request.auth.uid == threadId || isAdmin()
+        );
+        allow create: if isValidId(threadId) &&
+          isValidId(msgId) &&
+          isVerifiedUser() &&
+          isValidChatMessage(incoming()) &&
+          incoming().threadId == threadId &&
+          incoming().senderId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/chatThreads/$(threadId)) && (
+            (isAdmin() && incoming().senderRole == 'admin') ||
+            (request.auth.uid == threadId &&
+              incoming().senderRole == 'customer' &&
+              incoming().type in ['text', 'payment_bill', 'delivery_choice', 'system'] &&
+              (incoming().type != 'delivery_choice' ||
+                get(/databases/$(database)/documents/chatThreads/$(threadId)).data.paymentConfirmed == true))
+          );
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+
+    // PII-free single-doc farm tag active package lookup (no list access)
+    match /activeFarmTags/{tagKey} {
+      allow get: if isValidId(tagKey);
+      allow list: if false;
+      allow create: if isVerifiedUser() &&
+        isValidId(tagKey) &&
+        isValidActiveFarmTag(incoming()) &&
+        incoming().tagKey == tagKey &&
+        (isAdmin() || incoming().userId == request.auth.uid) &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(tagKey) &&
+        isValidActiveFarmTag(incoming()) &&
+        incoming().tagKey == existing().tagKey &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (incoming().userId == request.auth.uid && existing().active == false) ||
+          (existing().userId == request.auth.uid &&
+            incoming().active == false &&
+            incoming().userId == existing().userId &&
+            incoming().orderCode == existing().orderCode &&
+            incoming().packageTitle == existing().packageTitle &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['active', 'updatedAt']))
+        );
+      allow delete: if isVerifiedUser() && isValidId(tagKey) && isAdmin();
+    }
+  }
+}
