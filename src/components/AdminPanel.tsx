@@ -95,6 +95,7 @@ import type {
 import { AdminChatTab } from './AdminChatTab';
 import { AdminImagesTab } from './AdminImagesTab';
 import { AdminSePayTab } from './AdminSePayTab';
+import { AdminSupabaseCard } from './AdminSupabaseCard';
 import { SafeImage } from './SafeImage';
 
 interface AdminPanelProps {
@@ -3595,6 +3596,7 @@ export function AdminPanel({
 
           {/* SHOP SETTINGS TAB */}
           {tab === 'settings' && (
+            <>
             <form onSubmit={handleSaveSettings} className="max-w-3xl space-y-5 text-sm">
               <p className="text-xs text-[#526056] leading-relaxed">
                 Cài đặt được chia thành 3 mục rõ ràng: Bật/tắt tính năng, Thanh toán &amp; nạp tối thiểu, Giao diện &amp; thông báo. Nhớ bấm &quot;Lưu cài đặt shop&quot; ở cuối trang sau khi thay đổi.
@@ -3970,6 +3972,8 @@ export function AdminPanel({
                 </button>
               </div>
             </form>
+            <AdminSupabaseCard />
+            </>
           )}
         </div>
       </div>
