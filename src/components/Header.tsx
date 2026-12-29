@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Globe, Menu, Moon, ShoppingBag, Sun, User, Wallet, X } from 'lucide-react';
+import { Globe, Home, Menu, Moon, ShoppingBag, Sparkles, Sun, User, Wallet, X } from 'lucide-react';
 import { useThemeLanguage } from '../contexts/ThemeLanguageContext';
 import { formatVND } from '../lib/format';
 
@@ -9,8 +9,10 @@ interface HeaderProps {
   brand: string;
   cartCount: number;
   isAdmin: boolean;
+  adminBadgeCount?: number;
   isSignedIn: boolean;
   walletBalance: number;
+  showBackHome?: boolean;
   onOpenCart: () => void;
   onOpenOrders: () => void;
   onOpenLookup: () => void;
@@ -23,8 +25,10 @@ export function Header({
   brand,
   cartCount,
   isAdmin,
+  adminBadgeCount = 0,
   isSignedIn,
   walletBalance,
+  showBackHome = false,
   onOpenCart,
   onOpenOrders,
   onOpenLookup,
@@ -44,45 +48,32 @@ export function Header({
     <header className="sticky top-0 z-40 bg-white/92 backdrop-blur-md border-b border-[#DCE7DF] shadow-[0_2px_14px_-10px_rgba(24,36,28,0.28)]">
       <div className="h-1 w-full bg-gradient-to-r from-[#EA580C] via-[#F59E0B] via-45% to-[#0D9488]" />
       <div className="max-w-6xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-6 min-w-0">
-        {/* Zone 1: Single text element wordmark */}
-        <button
-          type="button"
-          onClick={() => handleNav(() => onNavigateSection('top'))}
-          className="font-display text-sm sm:text-lg font-extrabold tracking-tight bg-gradient-to-r from-[#15803D] via-[#0D9488] to-[#D97706] bg-clip-text text-transparent truncate min-w-0 cursor-pointer hover:opacity-85 transition-opacity text-left"
-        >
-          {brand}
-        </button>
+        {/* Zone 1: Highlighted animated brand wordmark */}
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={() => handleNav(() => onNavigateSection('top'))}
+            className="inline-flex items-center gap-1.5 min-w-0 cursor-pointer hover:scale-[1.02] transition-transform text-left"
+          >
+            <Sparkles className="w-4 h-4 text-[#D97706] shrink-0 hidden sm:block animate-pulse" aria-hidden="true" />
+            <span className="font-display text-base sm:text-xl font-black tracking-tight brand-shimmer truncate min-w-0">
+              {brand}
+            </span>
+          </button>
+          {showBackHome && (
+            <button
+              type="button"
+              onClick={() => handleNav(() => onNavigateSection('top'))}
+              className="hidden lg:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#E8F3EC] hover:bg-[#d8ebdf] border border-[#1E6B43]/25 text-[11px] font-bold text-[#145333] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            >
+              <Home className="w-3 h-3" />
+              <span>{t('Trang chủ', 'Home')}</span>
+            </button>
+          )}
+        </div>
 
         {/* Zone 2: concise single-line text nav links */}
         <nav className="hidden md:flex items-center gap-4 text-sm font-medium text-[#526056]">
-          <button
-            type="button"
-            onClick={() => onNavigateSection('accounts')}
-            className="hover:text-[#18241C] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            {t('Acc Hay Day', 'Accounts')}
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigateSection('services')}
-            className="hover:text-[#18241C] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            {t('Nâng Kho - Mở Đất', 'Upgrades')}
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigateSection('food-section')}
-            className="hover:text-[#18241C] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            Food
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigateSection('materials-section')}
-            className="hover:text-[#18241C] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            {t('Nguyên Liệu', 'Materials')}
-          </button>
           <button
             type="button"
             onClick={onOpenLookup}
@@ -101,9 +92,14 @@ export function Header({
             <button
               type="button"
               onClick={onOpenAdmin}
-              className="text-[#1E6B43] font-semibold hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="relative inline-flex items-center gap-1.5 text-[#1E6B43] font-semibold hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {t('Quản trị', 'Admin')}
+              <span>{t('Quản trị', 'Admin')}</span>
+              {adminBadgeCount > 0 && (
+                <span className="inline-flex min-w-[18px] h-[18px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-extrabold text-white shadow-sm tabular-nums animate-pulse">
+                  {adminBadgeCount > 99 ? '99+' : adminBadgeCount}
+                </span>
+              )}
             </button>
           )}
         </nav>
@@ -166,9 +162,12 @@ export function Header({
             type="button"
             aria-label="Mở menu"
             onClick={() => setMobileOpen((prev) => !prev)}
-            className="md:hidden inline-flex items-center justify-center w-8 h-8 rounded-lg border border-[#E2E6DF] bg-white text-[#18241C] hover:bg-[#EFF2EC] transition-colors cursor-pointer shrink-0"
+            className="relative md:hidden inline-flex items-center justify-center w-8 h-8 rounded-lg border border-[#E2E6DF] bg-white text-[#18241C] hover:bg-[#EFF2EC] transition-colors cursor-pointer shrink-0"
           >
             {mobileOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            {isAdmin && adminBadgeCount > 0 && !mobileOpen && (
+              <span className="absolute -top-1 -right-1 h-3 w-3 rounded-full bg-red-600 ring-2 ring-white" />
+            )}
           </button>
         </div>
       </div>
@@ -230,9 +229,14 @@ export function Header({
             <button
               type="button"
               onClick={() => handleNav(onOpenAdmin)}
-              className="text-left py-2.5 px-2 text-sm font-semibold text-[#1E6B43] hover:bg-[#E8F3EC] rounded-lg"
+              className="flex items-center justify-between text-left py-2.5 px-2 text-sm font-semibold text-[#1E6B43] hover:bg-[#E8F3EC] rounded-lg"
             >
-              {t('Quản trị cửa hàng', 'Admin Panel')}
+              <span>{t('Quản trị cửa hàng', 'Admin Panel')}</span>
+              {adminBadgeCount > 0 && (
+                <span className="inline-flex min-w-[20px] h-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-[11px] font-extrabold text-white tabular-nums">
+                  {adminBadgeCount > 99 ? '99+' : adminBadgeCount}
+                </span>
+              )}
             </button>
           )}
         </div>

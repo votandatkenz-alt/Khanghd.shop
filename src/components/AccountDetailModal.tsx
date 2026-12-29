@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, ShieldCheck, ShieldOff, ShoppingBag, X, ZoomIn } from 'lucide-react';
-import type { HayDayAccount, SiteImageMap } from '../types/store';
+import { ChevronLeft, ChevronRight, ExternalLink, Home, MessageCircle, ShieldCheck, ShieldOff, ShoppingBag, X, ZoomIn } from 'lucide-react';
+import type { HayDayAccount, ShopSettings, SiteImageMap } from '../types/store';
 import {
+  buildZaloHref,
   DEFAULT_FARM_INFO_LINES,
   formatDiamondsDisplay,
   formatNumber,
@@ -10,23 +11,36 @@ import {
   getAccountImages,
   getAccountStatusLabel,
   getDiscountedPrice,
+  getEmptyBarnDepositAmount,
   getTierLabel,
   resolveAccountWarranty,
+  SHOP_CONTACT,
 } from '../lib/format';
+import {
+  HayDayBarnIcon,
+  HayDayCoinIcon,
+  HayDayDiamondIcon,
+  HayDayLevelStar,
+  HayDaySiloIcon,
+} from './HayDayIcons';
 import { SafeImage } from './SafeImage';
 
 interface AccountDetailModalProps {
   account: HayDayAccount | null;
   siteImages: SiteImageMap;
+  shopSettings?: ShopSettings;
   onClose: () => void;
   onAddToCart: (account: HayDayAccount) => void;
+  onBackHome?: () => void;
 }
 
 export function AccountDetailModal({
   account,
   siteImages,
+  shopSettings,
   onClose,
   onAddToCart,
+  onBackHome,
 }: AccountDetailModalProps) {
   const [activeIdx, setActiveIdx] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
@@ -203,29 +217,44 @@ export function AccountDetailModal({
             </div>
 
             <div className="grid grid-cols-2 gap-x-6 gap-y-2.5 py-4 border-y border-[#E2E6DF] text-sm mb-4">
-              <div className="flex justify-between gap-2">
-                <span className="text-[#526056]">Level nông trại</span>
-                <span className="font-mono font-semibold text-[#18241C] tabular-nums">{account.level}</span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[#526056]">
+                  <HayDayLevelStar level={account.level} className="w-6 h-6" />
+                  <span>Level</span>
+                </span>
+                <span className="font-mono font-bold text-[#1D4ED8] tabular-nums">LV {account.level}</span>
               </div>
-              <div className="flex justify-between gap-2">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-[#526056]">Thị trấn</span>
                 <span className="font-mono font-semibold text-[#18241C] tabular-nums">LV {account.townLevel || 1}</span>
               </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-[#526056]">Kho Barn</span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[#526056]">
+                  <HayDayBarnIcon className="w-4 h-4" />
+                  <span>Kho Barn</span>
+                </span>
                 <span className="font-mono font-semibold text-[#18241C] tabular-nums">{formatNumber(account.barn)}</span>
               </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-[#526056]">Kho Silo</span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[#526056]">
+                  <HayDaySiloIcon className="w-4 h-4" />
+                  <span>Kho Silo</span>
+                </span>
                 <span className="font-mono font-semibold text-[#18241C] tabular-nums">{formatNumber(account.silo)}</span>
               </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-[#526056]">Coin</span>
-                <span className="font-mono font-semibold text-[#18241C] tabular-nums">{formatShortCoins(account.coins)}</span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[#526056]">
+                  <HayDayCoinIcon className="w-4 h-4" />
+                  <span>Coin</span>
+                </span>
+                <span className="font-mono font-bold text-[#D97706] tabular-nums">{formatShortCoins(account.coins)}</span>
               </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-[#526056]">Kim cương</span>
-                <span className="font-mono font-semibold text-[#18241C] tabular-nums">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[#526056]">
+                  <HayDayDiamondIcon className="w-4 h-4" />
+                  <span>Kim cương</span>
+                </span>
+                <span className="font-mono font-bold text-[#9333EA] tabular-nums">
                   {formatDiamondsDisplay(account.diamonds, account.diamondsRandom)}
                 </span>
               </div>
@@ -304,12 +333,42 @@ export function AccountDetailModal({
               )}
               {account.tier === 'kho_trong' && (
                 <p className="mt-2.5 pt-2.5 border-t border-[#E2E6DF] text-xs font-semibold text-[#9A660C]">
-                  Acc order 2-3 ngày có acc · Cọc trước 100.000đ · Ưu tiên kết bạn Zalo với admin để nhận thông báo ngay khi có acc.
+                  Acc order 2–3 ngày có acc · Cọc trước {formatVND(getEmptyBarnDepositAmount(account))} bằng ví số dư · Đã cọc không hoàn tiền.
                 </p>
               )}
             </div>
 
-            <div className="mt-auto flex items-center gap-3">
+            {account.tier === 'kho_trong' && (
+              <div className="mb-4 rounded-xl border border-blue-200 bg-blue-50/70 p-3 space-y-2">
+                <p className="text-xs font-bold text-[#1D4E89]">
+                  Hoặc liên hệ Zalo / Facebook để mua trực tiếp (không cần lên đơn trên web)
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <a
+                    href={buildZaloHref(shopSettings?.zalo || SHOP_CONTACT.zalo)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0068FF] text-white text-xs font-bold hover:opacity-90 transition-opacity"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>Liên hệ Zalo</span>
+                    <ExternalLink className="w-3 h-3 shrink-0 opacity-80" />
+                  </a>
+                  <a
+                    href={SHOP_CONTACT.facebook}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#1877F2] text-white text-xs font-bold hover:opacity-90 transition-opacity"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>Liên hệ Facebook</span>
+                    <ExternalLink className="w-3 h-3 shrink-0 opacity-80" />
+                  </a>
+                </div>
+              </div>
+            )}
+
+            <div className="mt-auto flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 disabled={!isAvailable}
@@ -317,14 +376,33 @@ export function AccountDetailModal({
                   onAddToCart(account);
                   onClose();
                 }}
-                className={`flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                className={`flex-1 min-w-[120px] inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
                   isAvailable
-                    ? 'bg-[#1E6B43] text-white hover:bg-[#175535] cursor-pointer'
+                    ? account.tier === 'kho_trong'
+                      ? 'bg-gradient-to-r from-[#D97706] to-[#EA580C] text-white hover:opacity-95 cursor-pointer'
+                      : 'bg-[#1E6B43] text-white hover:bg-[#175535] cursor-pointer'
                     : 'bg-[#EFF2EC] text-[#78857C] cursor-not-allowed'
                 }`}
               >
                 <ShoppingBag className="w-4 h-4 shrink-0" />
-                <span>{isAvailable ? 'Mua' : statusLabel}</span>
+                <span>
+                  {isAvailable
+                    ? account.tier === 'kho_trong'
+                      ? `Đặt cọc ${formatVND(getEmptyBarnDepositAmount(account))}`
+                      : 'Mua'
+                    : statusLabel}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (onBackHome) onBackHome();
+                  else onClose();
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-3 text-sm font-semibold text-[#145333] bg-[#E8F3EC] border border-[#1E6B43]/25 rounded-lg hover:bg-[#d8ebdf] transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Home className="w-4 h-4 shrink-0" />
+                <span>Quay lại trang chủ</span>
               </button>
               <button
                 type="button"

@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCheck,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Database,
   ImagePlus,
+  Lock,
   Megaphone,
   Pencil,
+  Phone,
   Plus,
   Search,
   Sparkles,
@@ -18,9 +21,12 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import {
   adminAdjustWalletBalance,
-  adminApplyFixedListingPhotoToCustomer,
+  adminApplyFixedFriendLevelToCustomer,
   adminConfirmFriendRequestSent,
+  adminConfirmServiceOrderPayment,
+  adminDeleteOrder,
   adminMarkAllServiceOrdersListed,
+  adminUpdateEmptyBarnOrderStage,
   adminUpdateOrder,
   adminUpdateOrderListing,
   approveTopupRequest,
@@ -52,6 +58,8 @@ import {
   getAccountImages,
   getAccountStatusLabel,
   getDiscountedPrice,
+  getEmptyBarnDepositAmount,
+  getEmptyBarnStageLabel,
   getFriendRequestStatusText,
   getImageKeyForTier,
   getOrderStatusLabel,
@@ -62,6 +70,7 @@ import {
   getTodayDayMonthVN,
   getTopupStatusLabel,
   isOrderExpiringSoon,
+  isUpgradeOrderPaymentConfirmed,
   resolveAccountWarranty,
   SEASON_THEMES,
 } from '../lib/format';
@@ -71,6 +80,7 @@ import type {
   AccountTier,
   AnnouncementColor,
   ChatThread,
+  EmptyBarnOrderStage,
   HayDayAccount,
   OrderRecord,
   OrderStatus,
@@ -115,6 +125,7 @@ const EMPTY_ACC_FORM = {
   townLevel: 1,
   machinesUnlocked: 0,
   price: 250000,
+  depositAmount: 100000,
   discountPercent: 0,
   stockCount: 1,
   status: 'available' as AccountStatus,
@@ -188,7 +199,16 @@ export function AdminPanel({
   const [savingListingId, setSavingListingId] = useState<string | null>(null);
   const [bulkListingDate, setBulkListingDate] = useState<string>(() => getTodayDayMonthVN());
   const [bulkMarkingListed, setBulkMarkingListed] = useState(false);
-  const [savingCustomerPhotoUid, setSavingCustomerPhotoUid] = useState<string | null>(null);
+  const [uploadingOrderPhotoId, setUploadingOrderPhotoId] = useState<string | null>(null);
+  const [updatingEmptyBarnId, setUpdatingEmptyBarnId] = useState<string | null>(null);
+  const [customerLevelDrafts, setCustomerLevelDrafts] = useState<Record<string, string>>({});
+  const [savingCustomerLevelUid, setSavingCustomerLevelUid] = useState<string | null>(null);
+  const [editingFriendLevelIds, setEditingFriendLevelIds] = useState<Record<string, boolean>>({});
+  const [editingCustomerLevelUids, setEditingCustomerLevelUids] = useState<Record<string, boolean>>({});
+  const [confirmingPaymentId, setConfirmingPaymentId] = useState<string | null>(null);
+  const [confirmDeleteOrderId, setConfirmDeleteOrderId] = useState<string | null>(null);
+  const [deletingOrderId, setDeletingOrderId] = useState<string | null>(null);
+  const [orderListFilter, setOrderListFilter] = useState<'active' | 'listed' | 'all'>('active');
   const [releasingTagOrderId, setReleasingTagOrderId] = useState<string | null>(null);
   const [expandedCustomerUid, setExpandedCustomerUid] = useState<string | null>(null);
   const [orderSearchQuery, setOrderSearchQuery] = useState('');
@@ -206,10 +226,18 @@ export function AdminPanel({
   const [svcForm, setSvcForm] = useState(EMPTY_SVC_FORM);
 
   // Shop settings form
-  const [settingsForm, setSettingsForm] = useState<ShopSettings>(shopSettings);
+  const [settingsForm, setSettingsForm] = useState<ShopSettings>({
+    ...shopSettings,
+    walletPaymentEnabled: shopSettings.walletPaymentEnabled !== false,
+    minTopupAmount: shopSettings.minTopupAmount ?? 2000,
+  });
 
   useEffect(() => {
-    setSettingsForm(shopSettings);
+    setSettingsForm({
+      ...shopSettings,
+      walletPaymentEnabled: shopSettings.walletPaymentEnabled !== false,
+      minTopupAmount: shopSettings.minTopupAmount ?? 2000,
+    });
   }, [shopSettings]);
 
   const loadOrders = useCallback(async () => {
@@ -221,11 +249,20 @@ export function AdminPanel({
       setOrders(list);
       const drafts: Record<string, string> = {};
       const lvDrafts: Record<string, string> = {};
+      const custLvDrafts: Record<string, string> = {};
       const lstDrafts: Record<string, { photoUrl: string; itemsListed: boolean; dateText: string }> = {};
       const todayDM = getTodayDayMonthVN();
       for (const o of list) {
         drafts[o.id] = o.adminNote;
         lvDrafts[o.id] = o.friendRequestLevel ?? '';
+        const custKey = o.userId || o.customerEmail || 'unknown';
+        const isActiveService =
+          o.status !== 'cancelled' &&
+          o.status !== 'completed' &&
+          (o.orderType === 'service' || o.orderType === 'mixed');
+        if (isActiveService && !custLvDrafts[custKey] && (o.friendRequestLevel ?? '').trim()) {
+          custLvDrafts[custKey] = (o.friendRequestLevel ?? '').trim();
+        }
         lstDrafts[o.id] = {
           photoUrl: o.listingPhotoUrl ?? '',
           itemsListed: Boolean(o.itemsListed),
@@ -234,6 +271,7 @@ export function AdminPanel({
       }
       setNoteDrafts(drafts);
       setLevelDrafts(lvDrafts);
+      setCustomerLevelDrafts(custLvDrafts);
       setListingDrafts(lstDrafts);
     } catch {
       setError('Không thể tải danh sách đơn hàng quản trị.');
@@ -280,6 +318,34 @@ export function AdminPanel({
     );
   }, [open, isAdmin]);
 
+  const orderFilterCounts = useMemo(() => {
+    let active = 0;
+    let listed = 0;
+    for (const o of orders) {
+      if (o.isEmptyBarnOrder) {
+        if (o.status !== 'completed' && o.status !== 'cancelled') active += 1;
+        continue;
+      }
+      const hasReport = Boolean(o.friendMissingReported || o.itemMissingReported);
+      if (o.itemsListed) listed += 1;
+      if (!o.itemsListed || hasReport) active += 1;
+    }
+    return { active, listed, all: orders.length };
+  }, [orders]);
+
+  const pendingActionOrderCount = useMemo(
+    () =>
+      orders.filter((o) => {
+        if (o.status === 'cancelled' || o.status === 'completed') return false;
+        if (o.isEmptyBarnOrder) return true;
+        const hasReport = Boolean(o.friendMissingReported || o.itemMissingReported);
+        const isSvc = o.orderType === 'service' || o.orderType === 'mixed';
+        const unconfirmedUpgrade = isSvc && !isUpgradeOrderPaymentConfirmed(o);
+        return o.status === 'pending' || hasReport || unconfirmedUpgrade;
+      }).length,
+    [orders]
+  );
+
   const groupedCustomerOrders = useMemo(() => {
     const q = orderSearchQuery.trim().toLowerCase();
     const map = new Map<
@@ -289,12 +355,23 @@ export function AdminPanel({
         name: string;
         email: string;
         orders: OrderRecord[];
+        allCustomerOrders: OrderRecord[];
         alertCount: number;
       }
     >();
     for (const o of orders) {
+      const hasReport = Boolean(o.friendMissingReported || o.itemMissingReported);
+      const passesFilter =
+        orderListFilter === 'all'
+          ? true
+          : orderListFilter === 'listed'
+          ? !o.isEmptyBarnOrder && Boolean(o.itemsListed)
+          : o.isEmptyBarnOrder
+          ? o.status !== 'completed' && o.status !== 'cancelled'
+          : !o.itemsListed || hasReport;
+      if (!passesFilter) continue;
       if (q) {
-        const hay = `${o.customerName} ${o.customerEmail} ${o.orderCode} ${o.farmTag} ${o.itemsSummary}`.toLowerCase();
+        const hay = `${o.customerName} ${o.customerEmail} ${o.orderCode} ${o.farmTag} ${o.zaloPhone ?? ''} ${o.itemsSummary}`.toLowerCase();
         if (!hay.includes(q)) continue;
       }
       const key = o.userId || o.customerEmail || 'unknown';
@@ -302,7 +379,7 @@ export function AdminPanel({
       const hasAlert =
         o.status !== 'cancelled' &&
         o.status !== 'completed' &&
-        (o.friendMissingReported || o.itemMissingReported);
+        hasReport;
       if (existing) {
         existing.orders.push(o);
         if (hasAlert) existing.alertCount += 1;
@@ -312,12 +389,13 @@ export function AdminPanel({
           name: o.customerName || 'Khách hàng',
           email: o.customerEmail || '',
           orders: [o],
+          allCustomerOrders: orders.filter((x) => (x.userId || x.customerEmail || 'unknown') === key),
           alertCount: hasAlert ? 1 : 0,
         });
       }
     }
     return Array.from(map.values()).sort((a, b) => b.alertCount - a.alertCount || b.orders.length - a.orders.length);
-  }, [orders, orderSearchQuery]);
+  }, [orders, orderSearchQuery, orderListFilter]);
 
   if (!open || !isAdmin) return null;
 
@@ -328,6 +406,22 @@ export function AdminPanel({
     services.some((s) => s.source === 'firestore' && s.code === 'FOOD-ICE-100') &&
     services.some((s) => s.source === 'firestore' && s.code === 'FOOD-RING-100');
   const hasCoinInFirestore = services.some((s) => s.source === 'firestore' && s.category === 'coin');
+  const duplicateCoinDocs = (() => {
+    const seen = new Set<string>();
+    const dupes: ServicePackage[] = [];
+    const sorted = [...services]
+      .filter((s) => s.source === 'firestore' && s.category === 'coin')
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+    for (const s of sorted) {
+      const key = (s.code || s.title).trim().toUpperCase();
+      if (seen.has(key)) {
+        dupes.push(s);
+      } else {
+        seen.add(key);
+      }
+    }
+    return dupes;
+  })();
 
   const flashNotice = (msg: string) => {
     setNotice(msg);
@@ -401,6 +495,7 @@ export function AdminPanel({
     try {
       const coinItems = [
         {
+          id: 'svc-coin-40-1m',
           code: 'COIN-40-1M',
           title: 'Coin (Xu) LV 40 - 58 · 1.000.000 xu',
           unitLabel: '1.000.000 xu (LV 40-58)',
@@ -409,6 +504,7 @@ export function AdminPanel({
           sortOrder: 11,
         },
         {
+          id: 'svc-coin-40-10m',
           code: 'COIN-40-10M',
           title: 'Coin (Xu) LV 40 - 58 · 10.000.000 xu',
           unitLabel: '10.000.000 xu (LV 40-58)',
@@ -417,6 +513,7 @@ export function AdminPanel({
           sortOrder: 12,
         },
         {
+          id: 'svc-coin-59-1m',
           code: 'COIN-59-1M',
           title: 'Coin (Xu) LV 59+ · 1.000.000 xu',
           unitLabel: '1.000.000 xu (LV 59+)',
@@ -425,6 +522,7 @@ export function AdminPanel({
           sortOrder: 13,
         },
         {
+          id: 'svc-coin-59-10m',
           code: 'COIN-59-10M',
           title: 'Coin (Xu) LV 59+ · 10.000.000 xu',
           unitLabel: '10.000.000 xu (LV 59+)',
@@ -444,9 +542,26 @@ export function AdminPanel({
         });
       }
       await onRefreshCatalog();
-      flashNotice('Đã thêm 4 gói Coin (Xu) vào Firestore.');
+      flashNotice('Đã đồng bộ 4 gói Coin (Xu) vào Firestore.');
     } catch {
       setError('Không thể thêm nhanh gói Coin (Xu).');
+    } finally {
+      setAddingQuickCoin(false);
+    }
+  };
+
+  const handleCleanupDuplicateCoins = async () => {
+    if (duplicateCoinDocs.length === 0) return;
+    setAddingQuickCoin(true);
+    setError(null);
+    try {
+      for (const dup of duplicateCoinDocs) {
+        await removeServicePackage(dup.id);
+      }
+      await onRefreshCatalog();
+      flashNotice(`Đã dọn sạch ${duplicateCoinDocs.length} gói Coin bị trùng lặp.`);
+    } catch {
+      setError('Không thể dọn gói Coin trùng lặp lúc này.');
     } finally {
       setAddingQuickCoin(false);
     }
@@ -497,6 +612,10 @@ export function AdminPanel({
 
   const handleUpdateOrder = async (order: OrderRecord, nextStatus: OrderStatus) => {
     try {
+      if (order.isEmptyBarnOrder && nextStatus === 'completed') {
+        await handleUpdateEmptyBarnStage(order, 'delivered');
+        return;
+      }
       await adminUpdateOrder(
         order.id,
         nextStatus,
@@ -509,7 +628,13 @@ export function AdminPanel({
           o.id === order.id ? { ...o, status: nextStatus, adminNote: noteDrafts[order.id] ?? '' } : o
         )
       );
-      flashNotice(`Đã cập nhật đơn #${order.orderCode} sang "${getOrderStatusLabel(nextStatus)}".`);
+      flashNotice(
+        `Đã cập nhật đơn #${order.orderCode} sang "${
+          order.isEmptyBarnOrder
+            ? getEmptyBarnStageLabel(order.emptyBarnStage, nextStatus)
+            : getOrderStatusLabel(nextStatus)
+        }".`
+      );
     } catch {
       setError('Không thể cập nhật trạng thái đơn.');
     }
@@ -521,10 +646,18 @@ export function AdminPanel({
       setError('Vui lòng nhập level acc đã gửi kết bạn (ví dụ: 8 hoặc 25).');
       return;
     }
+    const prevLevel = (order.friendRequestLevel ?? '').trim();
+    const alreadyFixed = Boolean(order.friendRequestSent && prevLevel);
+    if (alreadyFixed && prevLevel === levelText) {
+      setEditingFriendLevelIds((prev) => ({ ...prev, [order.id]: false }));
+      flashNotice(`Level cố định giữ nguyên LV ${prevLevel} cho đơn #${order.orderCode}.`);
+      return;
+    }
+    const isEdit = alreadyFixed && prevLevel !== levelText;
     setConfirmingFriendId(order.id);
     setError(null);
     try {
-      await adminConfirmFriendRequestSent(order, levelText);
+      await adminConfirmFriendRequestSent(order, levelText, isEdit);
       const nextStatus: OrderStatus = order.status === 'pending' ? 'processing' : order.status;
       setOrders((prev) =>
         prev.map((o) =>
@@ -534,17 +667,148 @@ export function AdminPanel({
                 status: nextStatus,
                 friendRequestSent: true,
                 friendRequestLevel: levelText,
+                friendRequestUpdated: isEdit,
                 friendMissingReported: false,
                 friendMissingNote: '',
               }
             : o
         )
       );
-      flashNotice(`Đã xác nhận gửi kết bạn level ${levelText} cho đơn #${order.orderCode}.`);
+      setEditingFriendLevelIds((prev) => ({ ...prev, [order.id]: false }));
+      flashNotice(
+        isEdit
+          ? `Đã sửa level cố định sang LV ${levelText} cho đơn #${order.orderCode} — khách sẽ thấy thông báo "Shop gửi kết bạn mới".`
+          : `Đã lưu level cố định LV ${levelText} cho đơn #${order.orderCode} (giữ nguyên đến khi hết gói).`
+      );
     } catch {
       setError('Không thể cập nhật trạng thái gửi kết bạn.');
     } finally {
       setConfirmingFriendId(null);
+    }
+  };
+
+  const handleSaveCustomerFixedLevel = async (
+    customerUid: string,
+    customerOrders: OrderRecord[],
+    existingLevel: string,
+    mode: 'fill_unset' | 'edit_all'
+  ) => {
+    const levelText = (customerLevelDrafts[customerUid] ?? '').trim();
+    if (!levelText) {
+      setError('Vui lòng nhập level acc treo đồ / gửi kết bạn cố định.');
+      return;
+    }
+    const activeTargets = customerOrders.filter(
+      (o) =>
+        o.status !== 'cancelled' &&
+        o.status !== 'completed' &&
+        (o.orderType === 'service' || o.orderType === 'mixed')
+    );
+    if (activeTargets.length === 0) {
+      flashNotice('Khách chưa có đơn Nâng kho - Mở đất đang hoạt động nào.');
+      return;
+    }
+    const targetOrders =
+      mode === 'fill_unset'
+        ? activeTargets.filter((o) => !o.friendRequestSent || !(o.friendRequestLevel ?? '').trim())
+        : activeTargets.filter((o) => (o.friendRequestLevel ?? '').trim() !== levelText || !o.friendRequestSent);
+
+    if (targetOrders.length === 0) {
+      setEditingCustomerLevelUids((prev) => ({ ...prev, [customerUid]: false }));
+      flashNotice(
+        mode === 'fill_unset'
+          ? 'Tất cả gói đang hoạt động đã có level cố định riêng.'
+          : `Level cố định giữ nguyên LV ${existingLevel || levelText}.`
+      );
+      return;
+    }
+
+    const isEdit = mode === 'edit_all';
+    setSavingCustomerLevelUid(customerUid);
+    setError(null);
+    try {
+      const count = await adminApplyFixedFriendLevelToCustomer(
+        activeTargets,
+        levelText,
+        isEdit,
+        mode === 'fill_unset'
+      );
+      if (count === 0) {
+        setEditingCustomerLevelUids((prev) => ({ ...prev, [customerUid]: false }));
+        flashNotice('Không có gói nào cần cập nhật level.');
+        return;
+      }
+      const targetIds = new Set(targetOrders.map((o) => o.id));
+      let editedCount = 0;
+      setOrders((prev) =>
+        prev.map((o) => {
+          if (!targetIds.has(o.id)) return o;
+          const prevLv = (o.friendRequestLevel ?? '').trim();
+          const hadFixed = Boolean(o.friendRequestSent && prevLv);
+          const flaggedNew = Boolean(isEdit && hadFixed && prevLv !== levelText);
+          if (flaggedNew) editedCount += 1;
+          return {
+            ...o,
+            status: o.status === 'pending' ? 'processing' : o.status,
+            friendRequestSent: true,
+            friendRequestLevel: levelText,
+            friendRequestUpdated: flaggedNew,
+            friendMissingReported: false,
+            friendMissingNote: '',
+          };
+        })
+      );
+      setLevelDrafts((prev) => {
+        const next = { ...prev };
+        for (const id of targetIds) next[id] = levelText;
+        return next;
+      });
+      setEditingCustomerLevelUids((prev) => ({ ...prev, [customerUid]: false }));
+      flashNotice(
+        editedCount > 0
+          ? `Đã sửa level cố định sang LV ${levelText} cho ${editedCount} gói — khách sẽ nhận thông báo "Shop gửi kết bạn mới"!`
+          : `Đã lưu level cố định LV ${levelText} cho ${count} gói chưa có level.`
+      );
+    } catch {
+      setError('Không thể lưu level acc treo đồ cố định.');
+    } finally {
+      setSavingCustomerLevelUid(null);
+    }
+  };
+
+  const handleConfirmServicePayment = async (order: OrderRecord) => {
+    setConfirmingPaymentId(order.id);
+    setError(null);
+    try {
+      await adminConfirmServiceOrderPayment(order);
+      const nextStatus: OrderStatus = order.status === 'pending' ? 'processing' : order.status;
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === order.id
+            ? { ...o, status: nextStatus, paymentConfirmedByAdmin: true }
+            : o
+        )
+      );
+      flashNotice(`Đã xác nhận thanh toán cho đơn #${order.orderCode} — đơn đã được kích hoạt cho khách.`);
+    } catch {
+      setError('Không thể xác nhận thanh toán đơn hàng.');
+    } finally {
+      setConfirmingPaymentId(null);
+    }
+  };
+
+  const handleDeleteOrder = async (order: OrderRecord) => {
+    setDeletingOrderId(order.id);
+    setError(null);
+    try {
+      await adminDeleteOrder(order.id, order.orderCode, order.farmTag);
+      setOrders((prev) => prev.filter((o) => o.id !== order.id));
+      setConfirmDeleteOrderId(null);
+      flashNotice(`Đã xoá đơn #${order.orderCode}.`);
+    } catch {
+      setError('Không thể xoá đơn hàng lúc này.');
+    } finally {
+      setDeletingOrderId(null);
     }
   };
 
@@ -636,45 +900,105 @@ export function AdminPanel({
     }
   };
 
-  const handleUploadCustomerFixedPhoto = async (
-    customerUid: string,
-    customerOrders: OrderRecord[],
+  const handleUploadOrderListingPhoto = async (
+    order: OrderRecord,
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setSavingCustomerPhotoUid(customerUid);
+    const currentDraft = listingDrafts[order.id] ?? {
+      photoUrl: order.listingPhotoUrl ?? '',
+      itemsListed: Boolean(order.itemsListed),
+      dateText: order.listingDateText?.trim() || getTodayDayMonthVN(),
+    };
+    setUploadingOrderPhotoId(order.id);
     setError(null);
     try {
       const dataUrl = await compressImageToDataUrl(file);
-      const count = await adminApplyFixedListingPhotoToCustomer(customerOrders, dataUrl);
-      const targetIds = new Set(
-        customerOrders
-          .filter((o) => o.status !== 'cancelled' && (o.orderType === 'service' || o.orderType === 'mixed'))
-          .map((o) => o.id)
-      );
-      setOrders((prev) =>
-        prev.map((o) => (targetIds.has(o.id) ? { ...o, listingPhotoUrl: dataUrl } : o))
-      );
-      setListingDrafts((prev) => {
-        const next = { ...prev };
-        for (const id of targetIds) {
-          next[id] = {
-            photoUrl: dataUrl,
-            itemsListed: next[id]?.itemsListed ?? false,
-            dateText: next[id]?.dateText || getTodayDayMonthVN(),
-          };
-        }
-        return next;
+      await adminUpdateOrderListing({
+        order,
+        listingPhotoUrl: dataUrl,
+        itemsListed: currentDraft.itemsListed,
+        listingDateText: currentDraft.dateText,
       });
-      flashNotice(
-        `Đã lưu ảnh acc treo đồ cố định cho ${count} đơn Nâng kho - Mở đất của khách (dùng đến khi hết gói).`
+      setOrders((prev) =>
+        prev.map((o) => (o.id === order.id ? { ...o, listingPhotoUrl: dataUrl } : o))
       );
+      setListingDrafts((prev) => ({
+        ...prev,
+        [order.id]: {
+          ...currentDraft,
+          photoUrl: dataUrl,
+        },
+      }));
+      flashNotice(`Đã gửi ảnh acc treo đồ riêng cho đơn #${order.orderCode}.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể lưu ảnh acc treo đồ cố định.');
+      setError(err instanceof Error ? err.message : 'Không thể gửi ảnh acc treo đồ cho đơn này.');
     } finally {
-      setSavingCustomerPhotoUid(null);
+      setUploadingOrderPhotoId(null);
       e.target.value = '';
+    }
+  };
+
+  const handleRemoveOrderListingPhoto = async (order: OrderRecord) => {
+    const currentDraft = listingDrafts[order.id] ?? {
+      photoUrl: order.listingPhotoUrl ?? '',
+      itemsListed: Boolean(order.itemsListed),
+      dateText: order.listingDateText?.trim() || getTodayDayMonthVN(),
+    };
+    setUploadingOrderPhotoId(order.id);
+    setError(null);
+    try {
+      await adminUpdateOrderListing({
+        order,
+        listingPhotoUrl: '',
+        itemsListed: currentDraft.itemsListed,
+        listingDateText: currentDraft.dateText,
+      });
+      setOrders((prev) =>
+        prev.map((o) => (o.id === order.id ? { ...o, listingPhotoUrl: '' } : o))
+      );
+      setListingDrafts((prev) => ({
+        ...prev,
+        [order.id]: {
+          ...currentDraft,
+          photoUrl: '',
+        },
+      }));
+      flashNotice(`Đã xoá ảnh acc treo đồ của đơn #${order.orderCode}.`);
+    } catch {
+      setError('Không thể xoá ảnh acc treo đồ của đơn này.');
+    } finally {
+      setUploadingOrderPhotoId(null);
+    }
+  };
+
+  const handleUpdateEmptyBarnStage = async (order: OrderRecord, stage: EmptyBarnOrderStage) => {
+    setUpdatingEmptyBarnId(order.id);
+    setError(null);
+    const note = noteDrafts[order.id] ?? order.adminNote ?? '';
+    const nextStatus: OrderStatus =
+      stage === 'delivered' ? 'completed' : stage === 'account_ready' ? 'processing' : 'processing';
+    try {
+      await adminUpdateEmptyBarnOrderStage(order, stage, note);
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === order.id
+            ? { ...o, emptyBarnStage: stage, status: nextStatus, adminNote: note }
+            : o
+        )
+      );
+      flashNotice(
+        stage === 'account_ready'
+          ? `Đã báo "Đã có acc" cho đơn #${order.orderCode} — khách sẽ thấy nhắc liên hệ Zalo / Facebook & chuẩn bị Gmail.`
+          : stage === 'delivered'
+          ? `Đã chuyển đơn #${order.orderCode} sang "Đã giao acc".`
+          : `Đã chuyển đơn #${order.orderCode} về "Chờ có acc (2–3 ngày)".`
+      );
+    } catch {
+      setError('Không thể cập nhật tiến độ đơn acc kho trống.');
+    } finally {
+      setUpdatingEmptyBarnId(null);
     }
   };
 
@@ -777,6 +1101,7 @@ export function AdminPanel({
       townLevel: acc.townLevel || 1,
       machinesUnlocked: acc.machinesUnlocked,
       price: acc.price,
+      depositAmount: acc.depositAmount ?? 100000,
       discountPercent: acc.discountPercent ?? 0,
       stockCount: acc.stockCount ?? 1,
       status: acc.status,
@@ -902,6 +1227,10 @@ export function AdminPanel({
       const finalUrls = accForm.imageUrls.slice(0, 3);
       await saveAccount({
         ...accForm,
+        depositAmount:
+          accForm.tier === 'kho_trong'
+            ? Math.max(0, Math.round(Number(accForm.depositAmount) || 0))
+            : 0,
         id: editingAccId ?? undefined,
         imageKey: getImageKeyForTier(accForm.tier),
         imageUrl: finalUrls[0] ?? '',
@@ -982,12 +1311,22 @@ export function AdminPanel({
     e.preventDefault();
     setSavingSettings(true);
     setError(null);
+    const cleanMinTopup = Math.max(
+      1000,
+      Math.min(10_000_000, Math.round(Number(settingsForm.minTopupAmount ?? 2000) || 2000))
+    );
+    const payload: ShopSettings = {
+      ...settingsForm,
+      walletPaymentEnabled: settingsForm.walletPaymentEnabled !== false,
+      minTopupAmount: cleanMinTopup,
+    };
     try {
-      await saveShopSettings(settingsForm);
-      onSettingsUpdated(settingsForm);
-      flashNotice('Đã lưu thông tin cửa hàng.');
+      await saveShopSettings(payload);
+      setSettingsForm(payload);
+      onSettingsUpdated(payload);
+      flashNotice('Đã lưu cài đặt cửa hàng.');
     } catch {
-      setError('Không thể lưu thông tin cửa hàng. Hãy thử lại.');
+      setError('Không thể lưu cài đặt cửa hàng. Hãy thử lại.');
     } finally {
       setSavingSettings(false);
     }
@@ -1026,53 +1365,83 @@ export function AdminPanel({
           </button>
         </div>
 
-        <div className="px-6 py-3 border-b border-[#E2E6DF] bg-[#F7F8F5] flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex flex-wrap p-1 bg-[#EFF2EC] rounded-lg">
-            {(
-              [
-                { value: 'orders', label: `Đơn hàng (${orders.length})` },
-                {
-                  value: 'messages',
-                  label: `Tin nhắn${unreadChatCount > 0 ? ` (${unreadChatCount} mới)` : ` (${chatThreads.length})`}`,
-                },
-                {
-                  value: 'sepay',
-                  label: 'SePay',
-                },
-                {
-                  value: 'topups',
-                  label: `Nạp tiền & Ví${pendingTopupCount > 0 ? ` (${pendingTopupCount} chờ)` : ` (${topups.length})`}`,
-                },
-                { value: 'accounts', label: `Kho Acc (${accounts.length})` },
-                { value: 'services', label: `Dịch vụ (${services.length})` },
-                { value: 'images', label: 'Hình ảnh' },
-                { value: 'settings', label: 'Thông tin shop' },
-              ] as const
-            ).map((t) => (
-              <button
-                key={t.value}
-                type="button"
-                onClick={() => setTab(t.value)}
-                className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                  tab === t.value ? 'bg-white text-[#18241C] shadow-xs' : 'text-[#526056]'
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
+        <div className="px-4 sm:px-6 py-3 border-b border-[#E2E6DF] bg-[#F7F8F5] space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              {(
+                [
+                  {
+                    group: 'Vận hành',
+                    items: [
+                      { value: 'orders', label: `Đơn hàng (${orders.length})`, badge: pendingActionOrderCount },
+                      {
+                        value: 'messages',
+                        label: `Tin nhắn (${chatThreads.length})`,
+                        badge: unreadChatCount,
+                      },
+                      {
+                        value: 'topups',
+                        label: `Nạp tiền & Ví (${topups.length})`,
+                        badge: pendingTopupCount,
+                      },
+                      { value: 'sepay', label: 'SePay', badge: 0 },
+                    ],
+                  },
+                  {
+                    group: 'Cửa hàng',
+                    items: [
+                      { value: 'accounts', label: `Kho Acc (${accounts.length})`, badge: 0 },
+                      { value: 'services', label: `Dịch vụ (${services.length})`, badge: 0 },
+                      { value: 'images', label: 'Hình ảnh', badge: 0 },
+                    ],
+                  },
+                  {
+                    group: 'Cài đặt',
+                    items: [{ value: 'settings', label: 'Cài đặt shop', badge: 0 }],
+                  },
+                ] as const
+              ).map((sec) => (
+                <div key={sec.group} className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#78857C]">
+                    {sec.group}
+                  </span>
+                  <div className="inline-flex flex-wrap p-0.5 bg-[#EFF2EC] rounded-lg border border-[#E2E6DF]">
+                    {sec.items.map((t) => (
+                      <button
+                        key={t.value}
+                        type="button"
+                        onClick={() => setTab(t.value)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                          tab === t.value
+                            ? 'bg-white text-[#1E6B43] shadow-xs ring-1 ring-[#1E6B43]/15'
+                            : 'text-[#526056] hover:text-[#18241C]'
+                        }`}
+                      >
+                        <span>{t.label}</span>
+                        {t.badge > 0 && (
+                          <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold leading-none tabular-nums">
+                            {t.badge > 99 ? '99+' : t.badge}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
 
-          {usingTemplateCatalog && (
-            <button
-              type="button"
-              disabled={seeding}
-              onClick={() => void handleSeed()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1E6B43] rounded-lg hover:bg-[#175535] transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Database className="w-3.5 h-3.5" />
-              <span>{seeding ? 'Đang đồng bộ...' : 'Đồng bộ dữ liệu mẫu để sửa'}</span>
-            </button>
-          )}
+            {usingTemplateCatalog && (
+              <button
+                type="button"
+                disabled={seeding}
+                onClick={() => void handleSeed()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1E6B43] rounded-lg hover:bg-[#175535] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Database className="w-3.5 h-3.5" />
+                <span>{seeding ? 'Đang đồng bộ...' : 'Đồng bộ dữ liệu mẫu để sửa'}</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {(notice || error) && (
@@ -1135,20 +1504,46 @@ export function AdminPanel({
               <p className="text-center py-12 text-sm text-[#526056]">Chưa có đơn hàng nào từ khách.</p>
             ) : (
               <div className="space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <p className="text-xs text-[#526056]">
-                    Đơn hàng được chia theo từng tài khoản khách ({groupedCustomerOrders.length} tài khoản). Nhấn vào tài khoản để xem đơn hàng.
-                  </p>
-                  <div className="relative w-full sm:w-64">
-                    <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[#78857C]" />
-                    <input
-                      type="text"
-                      value={orderSearchQuery}
-                      onChange={(e) => setOrderSearchQuery(e.target.value)}
-                      placeholder="Tìm tên, gmail, mã đơn, #tag..."
-                      className="w-full pl-8 pr-3 py-1.5 text-xs bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
-                    />
+                <div className="flex flex-col gap-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="inline-flex flex-wrap p-1 bg-[#EFF2EC] rounded-lg border border-[#E2E6DF] w-fit">
+                      {(
+                        [
+                          { id: 'active', label: `Chưa treo / Có báo lỗi (${orderFilterCounts.active})` },
+                          { id: 'listed', label: `Đã treo đồ (${orderFilterCounts.listed})` },
+                          { id: 'all', label: `Tất cả (${orderFilterCounts.all})` },
+                        ] as const
+                      ).map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setOrderListFilter(f.id)}
+                          className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                            orderListFilter === f.id
+                              ? 'bg-white text-[#1E6B43] shadow-xs'
+                              : 'text-[#526056] hover:text-[#18241C]'
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="relative w-full sm:w-64">
+                      <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[#78857C]" />
+                      <input
+                        type="text"
+                        value={orderSearchQuery}
+                        onChange={(e) => setOrderSearchQuery(e.target.value)}
+                        placeholder="Tìm tên, gmail, mã đơn, #tag..."
+                        className="w-full pl-8 pr-3 py-1.5 text-xs bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
+                      />
+                    </div>
                   </div>
+                  <p className="text-xs text-[#526056]">
+                    {orderListFilter === 'active'
+                      ? 'Đơn đã tích treo đồ sẽ tự ẩn khỏi mục này (trừ khi khách báo lỗi). Chọn "Đã treo đồ" để xem lại bất kỳ lúc nào.'
+                      : `Đang hiển thị ${groupedCustomerOrders.length} tài khoản khách theo bộ lọc.`}
+                  </p>
                 </div>
 
                 {/* Bulk mark-all-listed action bar */}
@@ -1238,67 +1633,242 @@ export function AdminPanel({
                       </button>
 
                       {isExpanded && (() => {
-                        const serviceOrders = group.orders.filter(
+                        const serviceOrders = group.allCustomerOrders.filter(
                           (o) => o.orderType === 'service' || o.orderType === 'mixed'
                         );
-                        const existingFixedPhoto =
-                          serviceOrders.find((o) => Boolean(o.listingPhotoUrl))?.listingPhotoUrl ?? '';
+                        const activeServiceOrders = serviceOrders.filter(
+                          (o) => o.status !== 'cancelled' && o.status !== 'completed'
+                        );
+                        const unsetActiveServiceOrders = activeServiceOrders.filter(
+                          (o) => !o.friendRequestSent || !(o.friendRequestLevel ?? '').trim()
+                        );
+                        const distinctFixedLevels = Array.from(
+                          new Set(
+                            activeServiceOrders
+                              .filter((o) => o.friendRequestSent && Boolean((o.friendRequestLevel ?? '').trim()))
+                              .map((o) => (o.friendRequestLevel ?? '').trim())
+                          )
+                        );
+                        const existingFixedLevel = distinctFixedLevels[0] ?? '';
+                        const isEditingCustomerLevel = Boolean(editingCustomerLevelUids[group.uid]);
+                        const customerLvDraft = customerLevelDrafts[group.uid] ?? existingFixedLevel;
                         return (
                           <div className="p-4 space-y-4 bg-[#FAFBF9]">
-                            {/* One-time fixed listing acc photo for Upgrade/Land packages */}
-                            {serviceOrders.length > 0 && (
-                              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs flex flex-col sm:flex-row sm:items-center gap-3">
-                                {existingFixedPhoto && (
-                                  <SafeImage
-                                    src={existingFixedPhoto}
-                                    alt="Ảnh acc treo đồ cố định"
-                                    className="h-16 w-24 rounded-lg border border-emerald-200 object-cover bg-white shrink-0"
-                                  />
-                                )}
+
+                            {/* One-time fixed friend-request / listing acc level across active packages */}
+                            {activeServiceOrders.length > 0 && (
+                              <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3 text-xs flex flex-col sm:flex-row sm:items-center gap-3">
                                 <div className="flex-1 min-w-0 space-y-1">
-                                  <p className="font-bold text-emerald-950">
-                                    Ảnh acc treo đồ cố định (chỉ áp dụng Nâng kho - Mở Đất)
+                                  <p className="font-bold text-[#1D4E89] flex flex-wrap items-center gap-1.5">
+                                    {distinctFixedLevels.length > 0 && unsetActiveServiceOrders.length === 0 && (
+                                      <Lock className="h-3.5 w-3.5 shrink-0" />
+                                    )}
+                                    <span>
+                                      Level acc treo đồ cố định:{' '}
+                                      {distinctFixedLevels.length > 0
+                                        ? `LV ${distinctFixedLevels.join(', LV ')}`
+                                        : 'Chưa điền'}
+                                    </span>
+                                    {unsetActiveServiceOrders.length > 0 && (
+                                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                                        {unsetActiveServiceOrders.length} gói chưa có level
+                                      </span>
+                                    )}
                                   </p>
-                                  <p className="text-[11px] text-emerald-900/85 leading-snug">
-                                    {existingFixedPhoto
-                                      ? 'Đã gửi 1 lần lúc đầu — tự động áp dụng cho toàn bộ đơn Nâng kho - Mở Đất của khách đến khi hết gói.'
-                                      : 'Chỉ cần gửi 1 lần lúc đầu cho khách, hệ thống tự động áp dụng đến khi hết gói.'}
+                                  <p className="text-[11px] text-[#1D4E89]/85 leading-snug">
+                                    {isEditingCustomerLevel
+                                      ? 'Đang mở chế độ sửa tất cả gói đang hoạt động. Chỉ khi đổi sang level khác, khách mới thấy thông báo "Shop gửi kết bạn mới...".'
+                                      : unsetActiveServiceOrders.length > 0
+                                      ? 'Điền nhanh 1 lần cho các gói chưa có level (giữ nguyên các gói đã cố định khác, đến khi hết gói).'
+                                      : 'Đã cố định đến khi hết gói. Bấm "Sửa level" nếu muốn đổi acc gửi kết bạn mới cho khách.'}
                                   </p>
                                 </div>
-                                <label className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#1E6B43] px-3 py-2 font-semibold text-white hover:bg-[#175535] cursor-pointer">
-                                  <ImagePlus className="h-3.5 w-3.5" />
-                                  <span>
-                                    {savingCustomerPhotoUid === group.uid
-                                      ? 'Đang lưu...'
-                                      : existingFixedPhoto
-                                      ? 'Thay ảnh cố định'
-                                      : 'Gửi ảnh 1 lần'}
-                                  </span>
-                                  <input
-                                    type="file"
-                                    accept="image/*"
-                                    onChange={(e) =>
-                                      void handleUploadCustomerFixedPhoto(group.uid, group.orders, e)
-                                    }
-                                    className="hidden"
-                                  />
-                                </label>
+
+                                {isEditingCustomerLevel ? (
+                                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                    <input
+                                      type="text"
+                                      maxLength={40}
+                                      value={customerLvDraft}
+                                      onChange={(e) =>
+                                        setCustomerLevelDrafts((prev) => ({
+                                          ...prev,
+                                          [group.uid]: e.target.value,
+                                        }))
+                                      }
+                                      placeholder="Vd: 8, 25"
+                                      className="w-28 px-2.5 py-1.5 rounded-lg bg-white border border-blue-300 text-xs font-mono focus:outline-none focus:border-[#1D4E89]"
+                                    />
+                                    <button
+                                      type="button"
+                                      disabled={savingCustomerLevelUid === group.uid}
+                                      onClick={() =>
+                                        void handleSaveCustomerFixedLevel(
+                                          group.uid,
+                                          group.allCustomerOrders,
+                                          existingFixedLevel,
+                                          'edit_all'
+                                        )
+                                      }
+                                      className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#1D4E89] px-3 py-2 font-semibold text-white hover:bg-[#163D6B] cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                                    >
+                                      {savingCustomerLevelUid === group.uid
+                                        ? 'Đang lưu...'
+                                        : 'Lưu & báo KB mới'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setCustomerLevelDrafts((prev) => ({
+                                          ...prev,
+                                          [group.uid]: existingFixedLevel,
+                                        }));
+                                        setEditingCustomerLevelUids((prev) => ({
+                                          ...prev,
+                                          [group.uid]: false,
+                                        }));
+                                      }}
+                                      className="rounded-lg border border-blue-300 bg-white px-2.5 py-2 font-semibold text-[#1D4E89] hover:bg-blue-50 cursor-pointer"
+                                    >
+                                      Hủy
+                                    </button>
+                                  </div>
+                                ) : unsetActiveServiceOrders.length > 0 ? (
+                                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                    <input
+                                      type="text"
+                                      maxLength={40}
+                                      value={customerLvDraft}
+                                      onChange={(e) =>
+                                        setCustomerLevelDrafts((prev) => ({
+                                          ...prev,
+                                          [group.uid]: e.target.value,
+                                        }))
+                                      }
+                                      placeholder="Vd: 8, 25"
+                                      className="w-28 px-2.5 py-1.5 rounded-lg bg-white border border-blue-300 text-xs font-mono focus:outline-none focus:border-[#1D4E89]"
+                                    />
+                                    <button
+                                      type="button"
+                                      disabled={savingCustomerLevelUid === group.uid}
+                                      onClick={() =>
+                                        void handleSaveCustomerFixedLevel(
+                                          group.uid,
+                                          group.allCustomerOrders,
+                                          existingFixedLevel,
+                                          'fill_unset'
+                                        )
+                                      }
+                                      className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#1D4E89] px-3 py-2 font-semibold text-white hover:bg-[#163D6B] cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                                    >
+                                      {savingCustomerLevelUid === group.uid
+                                        ? 'Đang lưu...'
+                                        : `Điền cho ${unsetActiveServiceOrders.length} gói`}
+                                    </button>
+                                    {distinctFixedLevels.length > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setCustomerLevelDrafts((prev) => ({
+                                            ...prev,
+                                            [group.uid]: existingFixedLevel,
+                                          }));
+                                          setEditingCustomerLevelUids((prev) => ({
+                                            ...prev,
+                                            [group.uid]: true,
+                                          }));
+                                        }}
+                                        className="inline-flex items-center gap-1 rounded-lg border border-blue-300 bg-white px-2.5 py-2 font-semibold text-[#1D4E89] hover:bg-blue-50 cursor-pointer whitespace-nowrap"
+                                      >
+                                        <Pencil className="h-3.5 w-3.5" />
+                                        <span>Sửa level</span>
+                                      </button>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setCustomerLevelDrafts((prev) => ({
+                                        ...prev,
+                                        [group.uid]: existingFixedLevel,
+                                      }));
+                                      setEditingCustomerLevelUids((prev) => ({
+                                        ...prev,
+                                        [group.uid]: true,
+                                      }));
+                                    }}
+                                    className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-lg border border-blue-300 bg-white px-3 py-2 font-semibold text-[#1D4E89] hover:bg-blue-100 cursor-pointer whitespace-nowrap"
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" />
+                                    <span>Sửa level</span>
+                                  </button>
+                                )}
                               </div>
                             )}
 
                             {group.orders.map((order) => {
+                              const isEmptyBarn = Boolean(order.isEmptyBarnOrder);
                               const isServiceOrder =
-                                order.orderType === 'service' || order.orderType === 'mixed';
+                                !isEmptyBarn && (order.orderType === 'service' || order.orderType === 'mixed');
+                              const paymentConfirmed = isUpgradeOrderPaymentConfirmed(order);
                               const draft = listingDrafts[order.id] ?? {
-                                photoUrl: order.listingPhotoUrl ?? existingFixedPhoto,
+                                photoUrl: order.listingPhotoUrl ?? '',
                                 itemsListed: Boolean(order.itemsListed),
                                 dateText: order.listingDateText?.trim() || getTodayDayMonthVN(),
                               };
+                              const activeEmptyStage: EmptyBarnOrderStage =
+                                order.status === 'completed'
+                                  ? 'delivered'
+                                  : order.emptyBarnStage === 'account_ready'
+                                  ? 'account_ready'
+                                  : 'ordered';
                               return (
-                                <div key={order.id} className="border border-[#E2E6DF] bg-white rounded-xl p-4 space-y-3">
+                                <div
+                                  key={order.id}
+                                  className={`border rounded-xl p-4 space-y-3 ${
+                                    isEmptyBarn
+                                      ? 'border-amber-300 bg-amber-50/40'
+                                      : 'border-[#E2E6DF] bg-white'
+                                  }`}
+                                >
                                   <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div className="flex flex-wrap items-center gap-2 text-xs text-[#526056]">
                                       <span className="font-mono font-semibold text-[#18241C]">#{order.orderCode}</span>
+                                      {isEmptyBarn && (
+                                        <>
+                                          <span className="rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                            Order Kho Trống
+                                          </span>
+                                          <span
+                                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                              order.status === 'completed'
+                                                ? 'bg-emerald-100 text-emerald-800'
+                                                : activeEmptyStage === 'account_ready'
+                                                ? 'bg-blue-100 text-blue-900'
+                                                : 'bg-amber-100 text-amber-900'
+                                            }`}
+                                          >
+                                            {getEmptyBarnStageLabel(order.emptyBarnStage, order.status)}
+                                          </span>
+                                        </>
+                                      )}
+                                      {!isEmptyBarn && order.itemsListed && (
+                                        <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                                          Đã treo {order.listingDateText || ''}
+                                        </span>
+                                      )}
+                                      {isServiceOrder && order.status !== 'cancelled' && (
+                                        <span
+                                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                            paymentConfirmed
+                                              ? 'bg-[#E8F3EC] text-[#145333]'
+                                              : 'bg-amber-100 text-amber-900'
+                                          }`}
+                                        >
+                                          {paymentConfirmed ? 'Đã xác nhận TT' : 'Chờ admin XN TT'}
+                                        </span>
+                                      )}
                                       {order.contactPhone && (
                                         <>
                                           <span aria-hidden="true">·</span>
@@ -1312,7 +1882,20 @@ export function AdminPanel({
                                         </>
                                       )}
                                     </div>
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      {isServiceOrder && order.status !== 'cancelled' && !paymentConfirmed && (
+                                        <button
+                                          type="button"
+                                          disabled={confirmingPaymentId === order.id}
+                                          onClick={() => void handleConfirmServicePayment(order)}
+                                          className="inline-flex items-center gap-1 rounded-md bg-[#1E6B43] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#175535] cursor-pointer disabled:opacity-60"
+                                        >
+                                          <CheckCircle2 className="h-3 w-3" />
+                                          {confirmingPaymentId === order.id
+                                            ? 'Đang xác nhận...'
+                                            : 'Xác nhận đã thanh toán'}
+                                        </button>
+                                      )}
                                       {order.farmTag && (
                                         <button
                                           type="button"
@@ -1322,6 +1905,35 @@ export function AdminPanel({
                                         >
                                           <Unlock className="h-3 w-3" />
                                           {releasingTagOrderId === order.id ? 'Đang gỡ...' : 'Gỡ khóa #tag'}
+                                        </button>
+                                      )}
+                                      {confirmDeleteOrderId === order.id ? (
+                                        <div className="inline-flex items-center gap-1">
+                                          <button
+                                            type="button"
+                                            disabled={deletingOrderId === order.id}
+                                            onClick={() => void handleDeleteOrder(order)}
+                                            className="rounded-md bg-[#B42318] px-2 py-1 text-[11px] font-bold text-white hover:bg-[#912018] cursor-pointer disabled:opacity-60"
+                                          >
+                                            {deletingOrderId === order.id ? 'Đang xoá...' : 'Xác nhận xoá'}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setConfirmDeleteOrderId(null)}
+                                            className="rounded-md border border-[#E2E6DF] bg-white px-2 py-1 text-[11px] font-semibold text-[#526056] hover:bg-[#F7F8F5] cursor-pointer"
+                                          >
+                                            Huỷ
+                                          </button>
+                                        </div>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          aria-label={`Xoá đơn #${order.orderCode}`}
+                                          onClick={() => setConfirmDeleteOrderId(order.id)}
+                                          className="inline-flex items-center gap-1 rounded-md border border-[#FECDCA] bg-[#FEF3F2] px-2 py-1 text-[11px] font-semibold text-[#B42318] hover:bg-[#FEE4E2] cursor-pointer"
+                                        >
+                                          <Trash2 className="h-3 w-3" />
+                                          Xoá đơn
                                         </button>
                                       )}
                                       <span className="text-xs text-[#526056]">{formatTimestamp(order.createdAt)}</span>
@@ -1363,104 +1975,331 @@ export function AdminPanel({
                                   })()}
                                   {order.note && <p className="text-xs text-[#526056]">Thông tin đơn: {order.note}</p>}
 
-                                  {order.friendMissingReported && (
+                                  {!isEmptyBarn && isServiceOrder && order.friendMissingReported && (
                                     <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-bold text-red-800">
                                       KHÁCH BÁO: {order.friendMissingNote || 'Chưa thấy gửi kết bạn'}
                                     </div>
                                   )}
 
-                                  {order.itemMissingReported && (
+                                  {!isEmptyBarn && isServiceOrder && order.itemMissingReported && (
                                     <div className="rounded-lg border border-orange-300 bg-orange-50 px-3 py-2 text-xs font-bold text-orange-900">
                                       KHÁCH BÁO: {order.itemMissingNote || 'Chưa thấy treo đồ'}
                                     </div>
                                   )}
 
-                                  {order.status !== 'cancelled' && order.status !== 'completed' && (
-                                    <div className="space-y-2.5">
-                                      <div className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] p-2.5 text-xs">
-                                        <span className="font-semibold text-[#1D4E89] shrink-0">
-                                          {getFriendRequestStatusText(order)}
-                                        </span>
-                                        <input
-                                          type="text"
-                                          maxLength={40}
-                                          value={levelDrafts[order.id] ?? ''}
-                                          onChange={(e) =>
-                                            setLevelDrafts((prev) => ({ ...prev, [order.id]: e.target.value }))
-                                          }
-                                          placeholder="Ghi level acc gửi KB (vd: 8, 25)"
-                                          className="flex-1 px-2.5 py-1.5 text-xs bg-white border border-[#93C5FD] rounded-md focus:outline-none focus:border-[#1D4E89]"
-                                        />
-                                        <button
-                                          type="button"
-                                          disabled={confirmingFriendId === order.id}
-                                          onClick={() => void handleConfirmFriendSent(order)}
-                                          className="shrink-0 px-3 py-1.5 rounded-md bg-[#1D4E89] text-white font-bold hover:bg-[#163D6B] cursor-pointer disabled:opacity-60"
-                                        >
-                                          {confirmingFriendId === order.id
-                                            ? 'Đang lưu...'
-                                            : order.friendRequestSent
-                                            ? 'Cập nhật level KB'
-                                            : 'Xác nhận đã gửi kết bạn'}
-                                        </button>
+                                  {isEmptyBarn ? (
+                                    <div className="rounded-xl border border-amber-300 bg-white p-3 space-y-3 text-xs">
+                                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                        <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2">
+                                          <p className="text-[11px] text-amber-900/80">Số điện thoại Zalo</p>
+                                          <p className="font-mono font-bold text-amber-950 flex items-center gap-1.5 mt-0.5">
+                                            <Phone className="h-3.5 w-3.5 text-amber-700 shrink-0" />
+                                            <span>{order.zaloPhone || order.contactPhone || 'Chưa cung cấp'}</span>
+                                          </p>
+                                        </div>
+                                        <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2">
+                                          <p className="text-[11px] text-emerald-900/80">Đã cọc (không hoàn)</p>
+                                          <p className="font-price font-extrabold text-emerald-800 mt-0.5">
+                                            {formatVND(order.depositAmount ?? order.totalPrice)}
+                                          </p>
+                                        </div>
+                                        <div className="rounded-lg bg-[#F7F8F5] border border-[#E2E6DF] px-3 py-2">
+                                          <p className="text-[11px] text-[#526056]">Còn lại khi nhận acc</p>
+                                          <p className="font-price font-extrabold text-[#C2410C] mt-0.5">
+                                            {formatVND(order.remainingAmount ?? 0)}
+                                          </p>
+                                        </div>
                                       </div>
 
-                                      {/* Daily listing status editor (Upgrade/Land only — photo is managed once per customer above) */}
-                                      {isServiceOrder && (
-                                        <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
-                                          <div className="flex flex-wrap items-center gap-3">
-                                            <span className="font-semibold text-emerald-950">
-                                              {getServiceListingStatusText({
-                                                itemsListed: draft.itemsListed,
-                                                listingDateText: draft.dateText,
-                                              })}
-                                            </span>
-                                            <label className="inline-flex items-center gap-1.5 font-semibold text-emerald-900 cursor-pointer">
+                                      <p className="text-[11px] text-amber-950 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                                        Đơn order acc kho trống (dự kiến có acc 2–3 ngày hoặc sớm hơn). Khi có acc, bấm{' '}
+                                        <strong>&quot;Đã có acc (Báo khách)&quot;</strong> để khách thấy thông báo liên hệ Zalo / Facebook &amp; chuẩn bị sẵn Gmail liên kết.
+                                      </p>
+
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <button
+                                          type="button"
+                                          disabled={updatingEmptyBarnId === order.id}
+                                          onClick={() => void handleUpdateEmptyBarnStage(order, 'ordered')}
+                                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer disabled:opacity-60 ${
+                                            order.status !== 'completed' && activeEmptyStage === 'ordered'
+                                              ? 'bg-amber-500 text-white border-amber-600'
+                                              : 'bg-white text-amber-900 border-amber-300 hover:bg-amber-50'
+                                          }`}
+                                        >
+                                          Chờ có acc (2–3 ngày)
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={updatingEmptyBarnId === order.id}
+                                          onClick={() => void handleUpdateEmptyBarnStage(order, 'account_ready')}
+                                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer disabled:opacity-60 ${
+                                            order.status !== 'completed' && activeEmptyStage === 'account_ready'
+                                              ? 'bg-[#1D4E89] text-white border-[#1D4E89]'
+                                              : 'bg-white text-[#1D4E89] border-blue-300 hover:bg-blue-50'
+                                          }`}
+                                        >
+                                          Đã có acc (Báo khách)
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={updatingEmptyBarnId === order.id}
+                                          onClick={() => void handleUpdateEmptyBarnStage(order, 'delivered')}
+                                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer disabled:opacity-60 ${
+                                            order.status === 'completed'
+                                              ? 'bg-[#1E6B43] text-white border-[#1E6B43]'
+                                              : 'bg-white text-[#1E6B43] border-emerald-300 hover:bg-emerald-50'
+                                          }`}
+                                        >
+                                          Đã giao acc
+                                        </button>
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    order.status !== 'cancelled' && order.status !== 'completed' && (
+                                    <div className="space-y-2.5">
+                                      {(() => {
+                                        const savedLevel = (order.friendRequestLevel ?? '').trim();
+                                        const isFixed = Boolean(order.friendRequestSent && savedLevel);
+                                        const isEditingThis = Boolean(editingFriendLevelIds[order.id]);
+
+                                        if (isFixed && !isEditingThis) {
+                                          return (
+                                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] p-2.5 text-xs">
+                                              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                                <span className="inline-flex items-center gap-1.5 font-bold text-[#1D4E89]">
+                                                  <Lock className="h-3.5 w-3.5 shrink-0" />
+                                                  <span>Cố định: Level {savedLevel} (đến khi hết gói)</span>
+                                                </span>
+                                                {order.friendRequestUpdated && (
+                                                  <span className="rounded bg-blue-200/80 px-1.5 py-0.5 text-[10px] font-bold text-blue-950">
+                                                    Đã báo KB mới
+                                                  </span>
+                                                )}
+                                              </div>
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  setLevelDrafts((prev) => ({
+                                                    ...prev,
+                                                    [order.id]: savedLevel,
+                                                  }));
+                                                  setEditingFriendLevelIds((prev) => ({
+                                                    ...prev,
+                                                    [order.id]: true,
+                                                  }));
+                                                }}
+                                                className="shrink-0 inline-flex items-center gap-1 rounded-md border border-[#93C5FD] bg-white px-2.5 py-1.5 font-bold text-[#1D4E89] hover:bg-blue-50 cursor-pointer"
+                                              >
+                                                <Pencil className="h-3 w-3" />
+                                                <span>Sửa level</span>
+                                              </button>
+                                            </div>
+                                          );
+                                        }
+
+                                        if (isFixed && isEditingThis) {
+                                          return (
+                                            <div className="rounded-lg bg-[#EFF6FF] border border-blue-300 p-2.5 text-xs space-y-2">
+                                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <span className="font-bold text-[#1D4E89]">
+                                                  Sửa level acc gửi KB (hiện tại: LV {savedLevel})
+                                                </span>
+                                                <span className="text-[11px] font-medium text-blue-900/80">
+                                                  Đổi sang level khác sẽ báo khách: &quot;Shop gửi kết bạn mới...&quot;
+                                                </span>
+                                              </div>
+                                              <div className="flex flex-wrap items-center gap-2">
+                                                <input
+                                                  type="text"
+                                                  maxLength={40}
+                                                  value={levelDrafts[order.id] ?? savedLevel}
+                                                  onChange={(e) =>
+                                                    setLevelDrafts((prev) => ({
+                                                      ...prev,
+                                                      [order.id]: e.target.value,
+                                                    }))
+                                                  }
+                                                  placeholder="Nhập level acc mới (vd: 12)"
+                                                  className="flex-1 min-w-[160px] px-2.5 py-1.5 text-xs bg-white border border-[#93C5FD] rounded-md focus:outline-none focus:border-[#1D4E89]"
+                                                />
+                                                <button
+                                                  type="button"
+                                                  disabled={confirmingFriendId === order.id}
+                                                  onClick={() => void handleConfirmFriendSent(order)}
+                                                  className="shrink-0 px-3 py-1.5 rounded-md bg-[#1D4E89] text-white font-bold hover:bg-[#163D6B] cursor-pointer disabled:opacity-60"
+                                                >
+                                                  {confirmingFriendId === order.id
+                                                    ? 'Đang lưu...'
+                                                    : 'Lưu & báo KB mới'}
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => {
+                                                    setLevelDrafts((prev) => ({
+                                                      ...prev,
+                                                      [order.id]: savedLevel,
+                                                    }));
+                                                    setEditingFriendLevelIds((prev) => ({
+                                                      ...prev,
+                                                      [order.id]: false,
+                                                    }));
+                                                  }}
+                                                  className="shrink-0 px-2.5 py-1.5 rounded-md border border-[#93C5FD] bg-white text-[#1D4E89] font-semibold hover:bg-blue-50 cursor-pointer"
+                                                >
+                                                  Hủy
+                                                </button>
+                                              </div>
+                                            </div>
+                                          );
+                                        }
+
+                                        return (
+                                          <div className="rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] p-2.5 text-xs space-y-1.5">
+                                            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                                              <span className="font-semibold text-[#1D4E89] shrink-0">
+                                                {getFriendRequestStatusText(order)}
+                                              </span>
                                               <input
-                                                type="checkbox"
-                                                checked={draft.itemsListed}
+                                                type="text"
+                                                maxLength={40}
+                                                value={levelDrafts[order.id] ?? ''}
+                                                onChange={(e) =>
+                                                  setLevelDrafts((prev) => ({
+                                                    ...prev,
+                                                    [order.id]: e.target.value,
+                                                  }))
+                                                }
+                                                placeholder="Ghi level acc gửi KB (vd: 8, 25)"
+                                                className="flex-1 px-2.5 py-1.5 text-xs bg-white border border-[#93C5FD] rounded-md focus:outline-none focus:border-[#1D4E89]"
+                                              />
+                                              <button
+                                                type="button"
+                                                disabled={confirmingFriendId === order.id}
+                                                onClick={() => void handleConfirmFriendSent(order)}
+                                                className="shrink-0 px-3 py-1.5 rounded-md bg-[#1D4E89] text-white font-bold hover:bg-[#163D6B] cursor-pointer disabled:opacity-60"
+                                              >
+                                                {confirmingFriendId === order.id
+                                                  ? 'Đang lưu...'
+                                                  : 'Lưu level cố định & gửi KB'}
+                                              </button>
+                                            </div>
+                                            <p className="text-[11px] text-[#1D4E89]/80">
+                                              Chỉ cần điền 1 lần cho gói này đến khi hết gói (lần đầu không báo &quot;kết bạn mới&quot;).
+                                            </p>
+                                          </div>
+                                        );
+                                      })()}
+
+                                      {/* Daily listing status + per-order listing acc photo (each Upgrade/Land order has its own photo) */}
+                                      {isServiceOrder && (
+                                        <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5 text-xs space-y-2.5">
+                                          <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <div className="flex flex-wrap items-center gap-3">
+                                              <span className="font-semibold text-emerald-950">
+                                                {getServiceListingStatusText({
+                                                  itemsListed: draft.itemsListed,
+                                                  listingDateText: draft.dateText,
+                                                })}
+                                              </span>
+                                              <label className="inline-flex items-center gap-1.5 font-semibold text-emerald-900 cursor-pointer">
+                                                <input
+                                                  type="checkbox"
+                                                  checked={draft.itemsListed}
+                                                  onChange={(e) =>
+                                                    setListingDrafts((prev) => ({
+                                                      ...prev,
+                                                      [order.id]: { ...draft, itemsListed: e.target.checked },
+                                                    }))
+                                                  }
+                                                  className="h-4 w-4 accent-[#1E6B43]"
+                                                />
+                                                <span>Đã treo đồ</span>
+                                              </label>
+                                            </div>
+                                            <div className="flex items-center gap-2">
+                                              <input
+                                                type="text"
+                                                maxLength={20}
+                                                value={draft.dateText}
                                                 onChange={(e) =>
                                                   setListingDrafts((prev) => ({
                                                     ...prev,
-                                                    [order.id]: { ...draft, itemsListed: e.target.checked },
+                                                    [order.id]: { ...draft, dateText: e.target.value },
                                                   }))
                                                 }
-                                                className="h-4 w-4 accent-[#1E6B43]"
+                                                placeholder="DD/MM"
+                                                className="w-24 px-2 py-1 rounded-md bg-white border border-emerald-300 font-mono text-xs"
                                               />
-                                              <span>Đã treo đồ</span>
-                                            </label>
+                                              <button
+                                                type="button"
+                                                disabled={savingListingId === order.id}
+                                                onClick={() => void handleSaveListing(order)}
+                                                className="px-3 py-1.5 rounded-md bg-[#1E6B43] text-white font-semibold hover:bg-[#175535] cursor-pointer disabled:opacity-60"
+                                              >
+                                                {savingListingId === order.id ? 'Đang lưu...' : 'Lưu trạng thái'}
+                                              </button>
+                                            </div>
                                           </div>
-                                          <div className="flex items-center gap-2">
-                                            <input
-                                              type="text"
-                                              maxLength={20}
-                                              value={draft.dateText}
-                                              onChange={(e) =>
-                                                setListingDrafts((prev) => ({
-                                                  ...prev,
-                                                  [order.id]: { ...draft, dateText: e.target.value },
-                                                }))
-                                              }
-                                              placeholder="DD/MM"
-                                              className="w-24 px-2 py-1 rounded-md bg-white border border-emerald-300 font-mono text-xs"
-                                            />
-                                            <button
-                                              type="button"
-                                              disabled={savingListingId === order.id}
-                                              onClick={() => void handleSaveListing(order)}
-                                              className="px-3 py-1.5 rounded-md bg-[#1E6B43] text-white font-semibold hover:bg-[#175535] cursor-pointer disabled:opacity-60"
-                                            >
-                                              {savingListingId === order.id ? 'Đang lưu...' : 'Lưu trạng thái'}
-                                            </button>
+
+                                          <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-emerald-200/80">
+                                            {draft.photoUrl && (
+                                              <SafeImage
+                                                src={draft.photoUrl}
+                                                alt={`Ảnh acc treo đồ đơn #${order.orderCode}`}
+                                                className="h-14 w-20 rounded-md border border-emerald-300 object-cover bg-white shrink-0"
+                                              />
+                                            )}
+                                            <div className="flex-1 min-w-[160px] text-[11px] text-emerald-900/90">
+                                              <p className="font-semibold text-emerald-950">
+                                                Ảnh acc treo đồ riêng của đơn #{order.orderCode}
+                                              </p>
+                                              <p>
+                                                {draft.photoUrl
+                                                  ? 'Đã gắn ảnh cho mã đơn này. Khách sẽ xem đúng ảnh này khi tra cứu đơn.'
+                                                  : 'Chưa có ảnh. Gửi ảnh acc treo đồ riêng cho mã đơn này.'}
+                                              </p>
+                                            </div>
+                                            <div className="flex items-center gap-1.5 shrink-0">
+                                              <label className="inline-flex items-center gap-1 rounded-md bg-[#1E6B43] px-2.5 py-1.5 font-semibold text-white hover:bg-[#175535] cursor-pointer">
+                                                <ImagePlus className="h-3.5 w-3.5" />
+                                                <span>
+                                                  {uploadingOrderPhotoId === order.id
+                                                    ? 'Đang gửi...'
+                                                    : draft.photoUrl
+                                                    ? 'Đổi ảnh'
+                                                    : 'Gửi ảnh đơn'}
+                                                </span>
+                                                <input
+                                                  type="file"
+                                                  accept="image/*"
+                                                  onChange={(e) => void handleUploadOrderListingPhoto(order, e)}
+                                                  className="hidden"
+                                                />
+                                              </label>
+                                              {draft.photoUrl && (
+                                                <button
+                                                  type="button"
+                                                  disabled={uploadingOrderPhotoId === order.id}
+                                                  onClick={() => void handleRemoveOrderListingPhoto(order)}
+                                                  className="rounded-md border border-[#FECDCA] bg-white px-2 py-1.5 font-semibold text-[#B42318] hover:bg-[#FEF3F2] cursor-pointer disabled:opacity-60"
+                                                >
+                                                  Xoá ảnh
+                                                </button>
+                                              )}
+                                            </div>
                                           </div>
                                         </div>
                                       )}
                                     </div>
+                                    )
                                   )}
 
                                 <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-2 border-t border-[#EFF2EC]">
                                   <span className="font-price text-base font-extrabold text-[#C2410C] tabular-nums shrink-0">
-                                    {formatVND(order.totalPrice)}
+                                    {isEmptyBarn
+                                      ? `Cọc ${formatVND(order.depositAmount ?? order.totalPrice)}`
+                                      : formatVND(order.totalPrice)}
                                   </span>
                                   <input
                                     type="text"
@@ -1478,8 +2317,12 @@ export function AdminPanel({
                                     className="px-3 py-1.5 text-xs font-semibold bg-white border border-[#E2E6DF] rounded-lg cursor-pointer"
                                   >
                                     <option value="pending">Chờ xác nhận</option>
-                                    <option value="processing">Đang giao dịch</option>
-                                    <option value="completed">Hoàn thành</option>
+                                    <option value="processing">
+                                      {isEmptyBarn ? 'Đang xử lý / Đã có acc' : 'Đang giao dịch'}
+                                    </option>
+                                    <option value="completed">
+                                      {isEmptyBarn ? 'Đã giao acc' : 'Hoàn thành'}
+                                    </option>
                                     <option value="cancelled">Đã huỷ</option>
                                   </select>
                                 </div>
@@ -1492,6 +2335,11 @@ export function AdminPanel({
                     </div>
                   );
                 })}
+                {groupedCustomerOrders.length === 0 && (
+                  <p className="text-center py-10 text-xs text-[#526056] bg-[#F7F8F5] rounded-xl border border-[#E2E6DF]">
+                    Không có đơn hàng nào khớp bộ lọc hiện tại.
+                  </p>
+                )}
               </div>
             ))}
 
@@ -1737,6 +2585,27 @@ export function AdminPanel({
                       className="w-full px-2.5 py-1.5 bg-white border border-[#E2E6DF] rounded-md font-mono"
                     />
                   </label>
+                  {accForm.tier === 'kho_trong' && (
+                    <label className="block">
+                      <span className="text-amber-800 font-semibold block mb-1">
+                        Tiền cọc acc kho trống (VNĐ)
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={1000}
+                        value={accForm.depositAmount}
+                        onChange={(e) =>
+                          setAccForm({
+                            ...accForm,
+                            depositAmount: Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
+                        placeholder="100000"
+                        className="w-full px-2.5 py-1.5 bg-amber-50 border border-amber-300 rounded-md font-mono font-semibold text-amber-950"
+                      />
+                    </label>
+                  )}
                   <label className="block">
                     <span className="text-[#526056] block mb-1">Vàng</span>
                     <input
@@ -1974,6 +2843,11 @@ export function AdminPanel({
                         </td>
                         <td className="py-3 px-4 font-mono text-xs tabular-nums">
                           <p className="font-semibold text-[#18241C]">{formatVND(finalPrice)}</p>
+                          {acc.tier === 'kho_trong' && (
+                            <p className="text-[11px] font-semibold text-amber-800">
+                              Cọc: {formatVND(getEmptyBarnDepositAmount(acc))}
+                            </p>
+                          )}
                           {pct > 0 && (
                             <p className="text-[11px] text-[#B42318]">
                               -{pct}% <span className="line-through text-[#78857C]">{formatVND(acc.price)}</span>
@@ -2200,6 +3074,18 @@ export function AdminPanel({
                       className="px-3 py-2 text-xs font-semibold text-[#9A3412] bg-[#FFEDD5] rounded-lg hover:bg-[#FED7AA] cursor-pointer whitespace-nowrap"
                     >
                       {addingQuickSnacks ? 'Đang thêm...' : '+ Chén kem & Nhẫn kim cương'}
+                    </button>
+                  )}
+                  {duplicateCoinDocs.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={addingQuickCoin}
+                      onClick={() => void handleCleanupDuplicateCoins()}
+                      className="px-3 py-2 text-xs font-bold text-[#B42318] bg-[#FEF3F2] border border-[#FECDCA] rounded-lg hover:bg-[#FEE4E2] cursor-pointer whitespace-nowrap disabled:opacity-60"
+                    >
+                      {addingQuickCoin
+                        ? 'Đang dọn...'
+                        : `Dọn ${duplicateCoinDocs.length} gói Coin trùng`}
                     </button>
                   )}
                   {!hasCoinInFirestore && (
@@ -2709,80 +3595,192 @@ export function AdminPanel({
 
           {/* SHOP SETTINGS TAB */}
           {tab === 'settings' && (
-            <form onSubmit={handleSaveSettings} className="max-w-xl space-y-4 text-sm">
+            <form onSubmit={handleSaveSettings} className="max-w-3xl space-y-5 text-sm">
               <p className="text-xs text-[#526056] leading-relaxed">
-                Thông tin này sẽ hiển thị trực tiếp trên thanh đầu trang, chân trang và biên lai chuyển khoản của khách.
+                Cài đặt được chia thành 3 mục rõ ràng: Bật/tắt tính năng, Thanh toán &amp; nạp tối thiểu, Giao diện &amp; thông báo. Nhớ bấm &quot;Lưu cài đặt shop&quot; ở cuối trang sau khi thay đổi.
               </p>
 
-              <div
-                className={`p-4 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
-                  settingsForm.isOpen
-                    ? 'bg-[#E8F3EC] border-[#1E6B43]/30'
-                    : 'bg-[#FEF3F2] border-[#B42318]/25'
-                }`}
-              >
-                <div>
-                  <p
-                    className={`text-sm font-bold ${
-                      settingsForm.isOpen ? 'text-[#145333]' : 'text-[#912018]'
+              {/* Group 1: Feature Toggles */}
+              <div className="rounded-xl border border-[#E2E6DF] bg-[#F7F8F5]/70 p-4 space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#526056]">
+                  1. Bật / Tắt tính năng cửa hàng
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div
+                    className={`p-3.5 rounded-xl border flex flex-col justify-between gap-3 ${
+                      settingsForm.isOpen
+                        ? 'bg-[#E8F3EC] border-[#1E6B43]/30'
+                        : 'bg-[#FEF3F2] border-[#B42318]/25'
                     }`}
                   >
-                    Trạng thái: {settingsForm.isOpen ? 'Đang hoạt động (ON)' : 'Tạm nghỉ (OFF)'}
-                  </p>
-                  <p className="text-xs text-[#526056] mt-0.5">
-                    Bật/tắt để khách hàng biết shop đang online hay nghỉ.
-                  </p>
+                    <div>
+                      <p
+                        className={`text-sm font-bold ${
+                          settingsForm.isOpen ? 'text-[#145333]' : 'text-[#912018]'
+                        }`}
+                      >
+                        Shop: {settingsForm.isOpen ? 'Đang mở (ON)' : 'Tạm nghỉ (OFF)'}
+                      </p>
+                      <p className="text-[11px] text-[#526056] mt-0.5">
+                        Hiển thị trạng thái online hoặc tạm nghỉ.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSettingsForm({ ...settingsForm, isOpen: !settingsForm.isOpen })}
+                      className={`w-full px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                        settingsForm.isOpen
+                          ? 'bg-white text-[#912018] border-[#B42318]/30 hover:bg-[#FEE4E2]'
+                          : 'bg-[#1E6B43] text-white border-[#1E6B43] hover:bg-[#175535]'
+                      }`}
+                    >
+                      {settingsForm.isOpen ? 'Chuyển sang OFF' : 'Chuyển sang ON'}
+                    </button>
+                  </div>
+
+                  <div
+                    className={`p-3.5 rounded-xl border flex flex-col justify-between gap-3 ${
+                      settingsForm.coinEnabled !== false
+                        ? 'bg-[#FFFBEB] border-[#FCD34D]'
+                        : 'bg-[#FEF3F2] border-[#B42318]/25'
+                    }`}
+                  >
+                    <div>
+                      <p
+                        className={`text-sm font-bold ${
+                          settingsForm.coinEnabled !== false ? 'text-[#92400E]' : 'text-[#912018]'
+                        }`}
+                      >
+                        Coin (Xu): {settingsForm.coinEnabled !== false ? 'Đang mở (ON)' : 'Tạm nghỉ (OFF)'}
+                      </p>
+                      <p className="text-[11px] text-[#526056] mt-0.5">
+                        Bật/tắt nhận đơn bơm xu trên trang chủ.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSettingsForm({
+                          ...settingsForm,
+                          coinEnabled: settingsForm.coinEnabled === false,
+                        })
+                      }
+                      className={`w-full px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                        settingsForm.coinEnabled !== false
+                          ? 'bg-white text-[#912018] border-[#B42318]/30 hover:bg-[#FEE4E2]'
+                          : 'bg-[#D97706] text-white border-[#D97706] hover:bg-[#B45309]'
+                      }`}
+                    >
+                      {settingsForm.coinEnabled !== false ? 'Tắt mục Xu (OFF)' : 'Bật mục Xu (ON)'}
+                    </button>
+                  </div>
+
+                  <div
+                    className={`p-3.5 rounded-xl border flex flex-col justify-between gap-3 ${
+                      settingsForm.walletPaymentEnabled !== false
+                        ? 'bg-[#EFF6FF] border-[#93C5FD]'
+                        : 'bg-[#FEF3F2] border-[#B42318]/25'
+                    }`}
+                  >
+                    <div>
+                      <p
+                        className={`text-sm font-bold ${
+                          settingsForm.walletPaymentEnabled !== false ? 'text-[#1D4E89]' : 'text-[#912018]'
+                        }`}
+                      >
+                        Ví số dư: {settingsForm.walletPaymentEnabled !== false ? 'Đang bật (ON)' : 'Đang tắt (OFF)'}
+                      </p>
+                      <p className="text-[11px] text-[#526056] mt-0.5">
+                        Cho phép khách trả đơn bằng số dư ví web.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSettingsForm({
+                          ...settingsForm,
+                          walletPaymentEnabled: settingsForm.walletPaymentEnabled === false,
+                        })
+                      }
+                      className={`w-full px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                        settingsForm.walletPaymentEnabled !== false
+                          ? 'bg-white text-[#912018] border-[#B42318]/30 hover:bg-[#FEE4E2]'
+                          : 'bg-[#1D4E89] text-white border-[#1D4E89] hover:bg-[#163D6B]'
+                      }`}
+                    >
+                      {settingsForm.walletPaymentEnabled !== false ? 'Tắt trả bằng ví' : 'Bật trả bằng ví'}
+                    </button>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSettingsForm({ ...settingsForm, isOpen: !settingsForm.isOpen })}
-                  className={`px-4 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
-                    settingsForm.isOpen
-                      ? 'bg-white text-[#912018] border-[#B42318]/30 hover:bg-[#FEE4E2]'
-                      : 'bg-[#1E6B43] text-white border-[#1E6B43] hover:bg-[#175535]'
-                  }`}
-                >
-                  {settingsForm.isOpen ? 'Chuyển sang OFF' : 'Chuyển sang ON'}
-                </button>
               </div>
 
-              {/* Coin (Xu) Section ON/OFF Switch */}
-              <div
-                className={`p-4 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
-                  settingsForm.coinEnabled !== false
-                    ? 'bg-[#FFFBEB] border-[#FCD34D]'
-                    : 'bg-[#FEF3F2] border-[#B42318]/25'
-                }`}
-              >
-                <div>
-                  <p
-                    className={`text-sm font-bold ${
-                      settingsForm.coinEnabled !== false ? 'text-[#92400E]' : 'text-[#912018]'
-                    }`}
-                  >
-                    Mục Coin (Xu): {settingsForm.coinEnabled !== false ? 'Đang mở (ON)' : 'Tạm nghỉ (OFF)'}
-                  </p>
-                  <p className="text-xs text-[#526056] mt-0.5">
-                    Bật/tắt nhận đơn bơm xu trên trang chủ.
-                  </p>
+              {/* Group 2: Payment & Minimum Top-up */}
+              <div className="rounded-xl border border-[#E2E6DF] bg-[#F7F8F5]/70 p-4 space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#526056]">
+                  2. Thanh toán &amp; Số tiền nạp tối thiểu
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <label className="block">
+                    <span className="block text-xs font-semibold text-[#18241C] mb-1.5">
+                      Số tiền nạp tối thiểu (VNĐ)
+                    </span>
+                    <input
+                      type="number"
+                      required
+                      min={1000}
+                      max={10000000}
+                      step={1000}
+                      value={settingsForm.minTopupAmount ?? 2000}
+                      onChange={(e) =>
+                        setSettingsForm({
+                          ...settingsForm,
+                          minTopupAmount: Number(e.target.value) || 0,
+                        })
+                      }
+                      className="w-full px-3 py-2 font-mono bg-white border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
+                    />
+                    <span className="block text-[11px] text-[#526056] mt-1">
+                      Tối thiểu 1.000đ. Đang áp dụng: {formatVND(Math.max(1000, Number(settingsForm.minTopupAmount ?? 2000) || 2000))}
+                    </span>
+                  </label>
+                  <label className="block">
+                    <span className="block text-xs font-semibold text-[#18241C] mb-1.5">Ngân hàng</span>
+                    <input
+                      required
+                      maxLength={60}
+                      value={settingsForm.bankName}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, bankName: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="block text-xs font-semibold text-[#18241C] mb-1.5">Số tài khoản</span>
+                    <input
+                      required
+                      maxLength={40}
+                      value={settingsForm.bankAccount}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, bankAccount: e.target.value })}
+                      className="w-full px-3 py-2 font-mono bg-white border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="block text-xs font-semibold text-[#18241C] mb-1.5">Chủ tài khoản</span>
+                    <input
+                      required
+                      maxLength={80}
+                      value={settingsForm.bankHolder}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, bankHolder: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
+                    />
+                  </label>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSettingsForm({
-                      ...settingsForm,
-                      coinEnabled: settingsForm.coinEnabled === false,
-                    })
-                  }
-                  className={`px-4 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
-                    settingsForm.coinEnabled !== false
-                      ? 'bg-white text-[#912018] border-[#B42318]/30 hover:bg-[#FEE4E2]'
-                      : 'bg-[#D97706] text-white border-[#D97706] hover:bg-[#B45309]'
-                  }`}
-                >
-                  {settingsForm.coinEnabled !== false ? 'Tắt mục Xu (OFF)' : 'Bật mục Xu (ON)'}
-                </button>
               </div>
+
+              {/* Group 3: Display & Announcements */}
+              <div className="space-y-4">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#526056]">
+                  3. Giao diện, Thông báo &amp; Liên hệ
+                </h3>
 
               {/* Seasonal Web Decoration Mode */}
               <div className="p-4 rounded-xl border border-[#CBD5E1] bg-gradient-to-br from-white to-[#F8FAFC] space-y-3">
@@ -2929,67 +3927,38 @@ export function AdminPanel({
                 })()}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <label className="block">
-                  <span className="block text-xs font-semibold text-[#18241C] mb-1.5">Tên cửa hàng</span>
-                  <input
-                    required
-                    maxLength={60}
-                    value={settingsForm.brand}
-                    onChange={(e) => setSettingsForm({ ...settingsForm, brand: e.target.value })}
-                    className="w-full px-3 py-2 bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
-                  />
-                </label>
-                <label className="block">
-                  <span className="block text-xs font-semibold text-[#18241C] mb-1.5">Số Zalo / Hotline</span>
-                  <input
-                    required
-                    maxLength={40}
-                    value={settingsForm.zalo}
-                    onChange={(e) => setSettingsForm({ ...settingsForm, zalo: e.target.value })}
-                    className="w-full px-3 py-2 font-mono bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
-                  />
-                </label>
-                <label className="block sm:col-span-2">
-                  <span className="block text-xs font-semibold text-[#18241C] mb-1.5">Khung giờ hỗ trợ</span>
-                  <input
-                    required
-                    maxLength={80}
-                    value={settingsForm.hours}
-                    onChange={(e) => setSettingsForm({ ...settingsForm, hours: e.target.value })}
-                    className="w-full px-3 py-2 bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
-                  />
-                </label>
-                <label className="block">
-                  <span className="block text-xs font-semibold text-[#18241C] mb-1.5">Ngân hàng</span>
-                  <input
-                    required
-                    maxLength={60}
-                    value={settingsForm.bankName}
-                    onChange={(e) => setSettingsForm({ ...settingsForm, bankName: e.target.value })}
-                    className="w-full px-3 py-2 bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
-                  />
-                </label>
-                <label className="block">
-                  <span className="block text-xs font-semibold text-[#18241C] mb-1.5">Số tài khoản</span>
-                  <input
-                    required
-                    maxLength={40}
-                    value={settingsForm.bankAccount}
-                    onChange={(e) => setSettingsForm({ ...settingsForm, bankAccount: e.target.value })}
-                    className="w-full px-3 py-2 font-mono bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
-                  />
-                </label>
-                <label className="block sm:col-span-2">
-                  <span className="block text-xs font-semibold text-[#18241C] mb-1.5">Chủ tài khoản</span>
-                  <input
-                    required
-                    maxLength={80}
-                    value={settingsForm.bankHolder}
-                    onChange={(e) => setSettingsForm({ ...settingsForm, bankHolder: e.target.value })}
-                    className="w-full px-3 py-2 bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
-                  />
-                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <label className="block">
+                    <span className="block text-xs font-semibold text-[#18241C] mb-1.5">Tên cửa hàng</span>
+                    <input
+                      required
+                      maxLength={60}
+                      value={settingsForm.brand}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, brand: e.target.value })}
+                      className="w-full px-3 py-2 bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="block text-xs font-semibold text-[#18241C] mb-1.5">Số Zalo / Hotline</span>
+                    <input
+                      required
+                      maxLength={40}
+                      value={settingsForm.zalo}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, zalo: e.target.value })}
+                      className="w-full px-3 py-2 font-mono bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
+                    />
+                  </label>
+                  <label className="block sm:col-span-2">
+                    <span className="block text-xs font-semibold text-[#18241C] mb-1.5">Khung giờ hỗ trợ</span>
+                    <input
+                      required
+                      maxLength={80}
+                      value={settingsForm.hours}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, hours: e.target.value })}
+                      className="w-full px-3 py-2 bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
+                    />
+                  </label>
+                </div>
               </div>
               <div className="pt-2">
                 <button
@@ -2997,7 +3966,7 @@ export function AdminPanel({
                   disabled={savingSettings}
                   className="px-5 py-2.5 text-sm font-semibold text-white bg-[#1E6B43] rounded-lg hover:bg-[#175535] disabled:opacity-60 cursor-pointer"
                 >
-                  {savingSettings ? 'Đang lưu...' : 'Lưu thông tin shop'}
+                  {savingSettings ? 'Đang lưu...' : 'Lưu cài đặt shop'}
                 </button>
               </div>
             </form>

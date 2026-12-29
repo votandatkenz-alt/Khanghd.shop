@@ -97,10 +97,16 @@ export function UpgradeGuideModal({ open, onDismiss }: UpgradeGuideModalProps) {
 
           <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs leading-relaxed text-rose-900">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
-            <span>
-              Sau <strong>22:00 tối</strong> vui lòng <strong>7:00 sáng</strong> hãy qua mua. Nếu
-              mua trước 7:00 sáng shop sẽ không treo lại vì đơn được tính theo ngày.
-            </span>
+            <div className="space-y-1">
+              <p>
+                <strong>Gói 15 ngày &amp; 30 ngày:</strong> Vui lòng mua trước <strong>22h tối</strong>,
+                đồ được treo lại sau <strong>7:00 sáng</strong> mỗi ngày.{' '}
+                <strong>Mua đồ sau 22:00 tối hôm sau sẽ không có đồ.</strong>
+              </p>
+              <p>
+                <strong>Gói 1 ngày:</strong> Lưu ý mua trước <strong>22:00 tối</strong> cùng ngày.
+              </p>
+            </div>
           </div>
         </div>
 

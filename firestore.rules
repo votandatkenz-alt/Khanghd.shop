@@ -68,7 +68,7 @@ service cloud.firestore {
           'landExpanded', 'townLevel', 'machinesUnlocked', 'price', 'status',
           'imageKey', 'imageUrl', 'imageUrls', 'highlights', 'supercellStatus',
           'discountPercent', 'stockCount', 'warehouseContents', 'diamondsRandom',
-          'landNote', 'farmInfo', 'hasWarranty', 'hasLockWarranty60', 'hasLockWarranty58', 'createdAt', 'updatedAt'
+          'landNote', 'farmInfo', 'hasWarranty', 'hasLockWarranty60', 'hasLockWarranty58', 'depositAmount', 'createdAt', 'updatedAt'
         ]) &&
         data.code is string && data.code.size() >= 2 && data.code.size() <= 24 && data.code.matches('^[A-Z0-9-]+$') &&
         data.title is string && data.title.size() >= 3 && data.title.size() <= 120 &&
@@ -103,6 +103,7 @@ service cloud.firestore {
         (!('hasWarranty' in data) || data.hasWarranty is bool) &&
         (!('hasLockWarranty60' in data) || data.hasLockWarranty60 is bool) &&
         (!('hasLockWarranty58' in data) || data.hasLockWarranty58 is bool) &&
+        (!('depositAmount' in data) || (data.depositAmount is int && data.depositAmount >= 0 && data.depositAmount <= 500000000)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -151,8 +152,10 @@ service cloud.firestore {
           'orderCode', 'userId', 'customerEmail', 'customerName', 'contactPhone',
           'orderType', 'farmTag', 'itemsSummary', 'itemCount', 'totalPrice',
           'paymentMethod', 'note', 'adminNote', 'status',
-          'friendRequestSent', 'friendRequestLevel', 'friendMissingReported', 'friendMissingNote',
+          'friendRequestSent', 'friendRequestLevel', 'friendRequestUpdated', 'friendMissingReported', 'friendMissingNote',
           'itemMissingReported', 'itemMissingNote', 'listingPhotoUrl', 'itemsListed', 'listingDateText',
+          'paymentConfirmedByAdmin',
+          'isEmptyBarnOrder', 'depositAmount', 'remainingAmount', 'zaloPhone', 'emptyBarnStage',
           'createdAt', 'updatedAt'
         ]) &&
         data.orderCode is string && data.orderCode.size() >= 4 && data.orderCode.size() <= 28 && data.orderCode.matches('^[A-Z0-9-]+$') &&
@@ -171,6 +174,7 @@ service cloud.firestore {
         data.status in ['pending', 'processing', 'completed', 'cancelled'] &&
         (!('friendRequestSent' in data) || data.friendRequestSent is bool) &&
         (!('friendRequestLevel' in data) || (data.friendRequestLevel is string && data.friendRequestLevel.size() <= 40)) &&
+        (!('friendRequestUpdated' in data) || data.friendRequestUpdated is bool) &&
         (!('friendMissingReported' in data) || data.friendMissingReported is bool) &&
         (!('friendMissingNote' in data) || (data.friendMissingNote is string && data.friendMissingNote.size() <= 300)) &&
         (!('itemMissingReported' in data) || data.itemMissingReported is bool) &&
@@ -185,6 +189,12 @@ service cloud.firestore {
         )) &&
         (!('itemsListed' in data) || data.itemsListed is bool) &&
         (!('listingDateText' in data) || (data.listingDateText is string && data.listingDateText.size() <= 20)) &&
+        (!('paymentConfirmedByAdmin' in data) || data.paymentConfirmedByAdmin is bool) &&
+        (!('isEmptyBarnOrder' in data) || data.isEmptyBarnOrder is bool) &&
+        (!('depositAmount' in data) || (data.depositAmount is int && data.depositAmount >= 0 && data.depositAmount <= 500000000)) &&
+        (!('remainingAmount' in data) || (data.remainingAmount is int && data.remainingAmount >= 0 && data.remainingAmount <= 500000000)) &&
+        (!('zaloPhone' in data) || (data.zaloPhone is string && data.zaloPhone.size() <= 30)) &&
+        (!('emptyBarnStage' in data) || data.emptyBarnStage in ['ordered', 'account_ready', 'delivered']) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -199,8 +209,10 @@ service cloud.firestore {
         data.keys().hasOnly([
           'orderCode', 'userId', 'status', 'itemsSummary', 'farmTag',
           'startDateText', 'endDateText', 'totalDays', 'paymentMethod', 'totalPrice',
-          'friendRequestSent', 'friendRequestLevel', 'friendMissingReported', 'friendMissingNote',
+          'friendRequestSent', 'friendRequestLevel', 'friendRequestUpdated', 'friendMissingReported', 'friendMissingNote',
           'itemMissingReported', 'itemMissingNote', 'listingPhotoUrl', 'itemsListed', 'listingDateText',
+          'paymentConfirmedByAdmin',
+          'isEmptyBarnOrder', 'depositAmount', 'remainingAmount', 'emptyBarnStage',
           'createdAt', 'updatedAt'
         ]) &&
         data.orderCode is string && data.orderCode.size() >= 4 && data.orderCode.size() <= 28 && data.orderCode.matches('^[A-Z0-9-]+$') &&
@@ -215,6 +227,7 @@ service cloud.firestore {
         data.totalPrice is int && data.totalPrice >= 1000 && data.totalPrice <= 1000000000 &&
         data.friendRequestSent is bool &&
         data.friendRequestLevel is string && data.friendRequestLevel.size() <= 40 &&
+        (!('friendRequestUpdated' in data) || data.friendRequestUpdated is bool) &&
         data.friendMissingReported is bool &&
         data.friendMissingNote is string && data.friendMissingNote.size() <= 300 &&
         (!('itemMissingReported' in data) || data.itemMissingReported is bool) &&
@@ -229,6 +242,11 @@ service cloud.firestore {
         )) &&
         (!('itemsListed' in data) || data.itemsListed is bool) &&
         (!('listingDateText' in data) || (data.listingDateText is string && data.listingDateText.size() <= 20)) &&
+        (!('paymentConfirmedByAdmin' in data) || data.paymentConfirmedByAdmin is bool) &&
+        (!('isEmptyBarnOrder' in data) || data.isEmptyBarnOrder is bool) &&
+        (!('depositAmount' in data) || (data.depositAmount is int && data.depositAmount >= 0 && data.depositAmount <= 500000000)) &&
+        (!('remainingAmount' in data) || (data.remainingAmount is int && data.remainingAmount >= 0 && data.remainingAmount <= 500000000)) &&
+        (!('emptyBarnStage' in data) || data.emptyBarnStage in ['ordered', 'account_ready', 'delivered']) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -268,7 +286,7 @@ service cloud.firestore {
         isValidId(data.userId) &&
         data.customerEmail is string && data.customerEmail.size() >= 3 && data.customerEmail.size() <= 160 &&
         data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
-        data.amount is int && data.amount >= 2000 && data.amount <= 50000000 &&
+        data.amount is int && data.amount >= 1000 && data.amount <= 50000000 &&
         data.transferContent is string && data.transferContent.size() >= 4 && data.transferContent.size() <= 60 &&
         data.status in ['pending', 'approved', 'rejected'] &&
         data.adminNote is string && data.adminNote.size() <= 300 &&
@@ -305,7 +323,8 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'brand', 'zalo', 'hours', 'bankName', 'bankAccount', 'bankHolder', 'isOpen',
-          'announcementText', 'announcementEnabled', 'announcementColor', 'coinEnabled', 'seasonTheme', 'updatedAt'
+          'announcementText', 'announcementEnabled', 'announcementColor', 'coinEnabled',
+          'walletPaymentEnabled', 'minTopupAmount', 'seasonTheme', 'updatedAt'
         ]) &&
         data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 60 &&
         data.zalo is string && data.zalo.size() >= 1 && data.zalo.size() <= 40 &&
@@ -318,6 +337,8 @@ service cloud.firestore {
         (!('announcementEnabled' in data) || data.announcementEnabled is bool) &&
         (!('announcementColor' in data) || data.announcementColor in ['sunset', 'amber', 'emerald', 'ocean']) &&
         (!('coinEnabled' in data) || data.coinEnabled is bool) &&
+        (!('walletPaymentEnabled' in data) || data.walletPaymentEnabled is bool) &&
+        (!('minTopupAmount' in data) || (data.minTopupAmount is int && data.minTopupAmount >= 1000 && data.minTopupAmount <= 10000000)) &&
         (!('seasonTheme' in data) || data.seasonTheme in ['default', 'winter', 'spring', 'summer', 'autumn']) &&
         data.updatedAt is timestamp;
     }
@@ -441,7 +462,7 @@ service cloud.firestore {
           'landExpanded', 'townLevel', 'machinesUnlocked', 'price', 'status',
           'imageKey', 'imageUrl', 'imageUrls', 'highlights', 'supercellStatus',
           'discountPercent', 'stockCount', 'warehouseContents', 'diamondsRandom',
-          'landNote', 'farmInfo', 'hasWarranty', 'hasLockWarranty60', 'hasLockWarranty58', 'updatedAt'
+          'landNote', 'farmInfo', 'hasWarranty', 'hasLockWarranty60', 'hasLockWarranty58', 'depositAmount', 'updatedAt'
         ]);
       allow delete: if isVerifiedUser() && isValidId(accountId) && isAdmin();
     }
@@ -486,6 +507,7 @@ service cloud.firestore {
         incoming().status == 'pending' &&
         incoming().adminNote == '' &&
         (!('friendRequestSent' in incoming()) || incoming().friendRequestSent == false) &&
+        (!('friendRequestUpdated' in incoming()) || incoming().friendRequestUpdated == false) &&
         (!('friendMissingReported' in incoming()) || incoming().friendMissingReported == false) &&
         (!('friendRequestLevel' in incoming()) || incoming().friendRequestLevel == '') &&
         (!('friendMissingNote' in incoming()) || incoming().friendMissingNote == '') &&
@@ -494,6 +516,8 @@ service cloud.firestore {
         (!('listingPhotoUrl' in incoming()) || incoming().listingPhotoUrl == '') &&
         (!('itemsListed' in incoming()) || incoming().itemsListed == false) &&
         (!('listingDateText' in incoming()) || incoming().listingDateText == '') &&
+        (!('paymentConfirmedByAdmin' in incoming()) || incoming().paymentConfirmedByAdmin == false) &&
+        (!('emptyBarnStage' in incoming()) || incoming().emptyBarnStage == 'ordered') &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         (incoming().paymentMethod != 'wallet' || (
@@ -513,16 +537,17 @@ service cloud.firestore {
         incoming().customerEmail == existing().customerEmail &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
-          // Tier 1: Admin can update order status, admin notes, friend-request tracking, and listing photo/status
+          // Tier 1: Admin can update order status, admin notes, friend-request tracking, payment confirmation, and listing photo/status
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
-            'status', 'adminNote', 'friendRequestSent', 'friendRequestLevel',
+            'status', 'adminNote', 'friendRequestSent', 'friendRequestLevel', 'friendRequestUpdated',
             'friendMissingReported', 'friendMissingNote',
             'itemMissingReported', 'itemMissingNote',
-            'listingPhotoUrl', 'itemsListed', 'listingDateText', 'updatedAt'
+            'listingPhotoUrl', 'itemsListed', 'listingDateText', 'paymentConfirmedByAdmin', 'emptyBarnStage', 'updatedAt'
           ])) ||
-          // Tier 2: Owner can cancel a pending order (terminal states locked)
+          // Tier 2: Owner can cancel a pending non-deposit order (terminal states & paid deposit orders locked)
           (existing().userId == request.auth.uid &&
             existing().status == 'pending' &&
+            existing().get('isEmptyBarnOrder', false) == false &&
             incoming().status == 'cancelled' &&
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
           // Tier 3: Owner can report missing friend request or missing listed items
@@ -550,6 +575,7 @@ service cloud.firestore {
         incoming().status == 'pending' &&
         incoming().friendRequestSent == false &&
         incoming().friendRequestLevel == '' &&
+        (!('friendRequestUpdated' in incoming()) || incoming().friendRequestUpdated == false) &&
         incoming().friendMissingReported == false &&
         incoming().friendMissingNote == '' &&
         (!('itemMissingReported' in incoming()) || incoming().itemMissingReported == false) &&
@@ -557,6 +583,8 @@ service cloud.firestore {
         (!('listingPhotoUrl' in incoming()) || incoming().listingPhotoUrl == '') &&
         (!('itemsListed' in incoming()) || incoming().itemsListed == false) &&
         (!('listingDateText' in incoming()) || incoming().listingDateText == '') &&
+        (!('paymentConfirmedByAdmin' in incoming()) || incoming().paymentConfirmedByAdmin == false) &&
+        (!('emptyBarnStage' in incoming()) || incoming().emptyBarnStage == 'ordered') &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isVerifiedUser() &&
@@ -566,16 +594,17 @@ service cloud.firestore {
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
-          // Tier 1: Admin can sync status, friend-request tracking, and listing photo/status
+          // Tier 1: Admin can sync status, friend-request tracking, payment confirmation, and listing photo/status
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
-            'status', 'friendRequestSent', 'friendRequestLevel',
+            'status', 'friendRequestSent', 'friendRequestLevel', 'friendRequestUpdated',
             'friendMissingReported', 'friendMissingNote',
             'itemMissingReported', 'itemMissingNote',
-            'listingPhotoUrl', 'itemsListed', 'listingDateText', 'updatedAt'
+            'listingPhotoUrl', 'itemsListed', 'listingDateText', 'paymentConfirmedByAdmin', 'emptyBarnStage', 'updatedAt'
           ])) ||
-          // Tier 2: Owner can cancel pending status
+          // Tier 2: Owner can cancel pending non-deposit status
           (existing().userId == request.auth.uid &&
             existing().status == 'pending' &&
+            existing().get('isEmptyBarnOrder', false) == false &&
             incoming().status == 'cancelled' &&
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
           // Tier 3: Owner can report missing friend request or missing listed items
@@ -741,7 +770,8 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'brand', 'zalo', 'hours', 'bankName', 'bankAccount', 'bankHolder', 'isOpen',
-          'announcementText', 'announcementEnabled', 'announcementColor', 'coinEnabled', 'seasonTheme', 'updatedAt'
+          'announcementText', 'announcementEnabled', 'announcementColor', 'coinEnabled',
+          'walletPaymentEnabled', 'minTopupAmount', 'seasonTheme', 'updatedAt'
         ]);
       allow delete: if false;
     }

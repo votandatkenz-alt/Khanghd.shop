@@ -15,16 +15,16 @@ import {
   X,
 } from 'lucide-react';
 import {
-  AFTER_22H_NOTICE,
-  BEFORE_22H_NOTICE,
   buildZaloHref,
   formatVND,
   getFriendRequestStatusText,
   getOrderStatusLabel,
+  getPackageScheduleNotices,
   getPaymentMethodLabel,
   getServiceListingStatusText,
   isAfter22hOrBefore7hVN,
   isOrderExpiringSoon,
+  isUpgradeOrderPaymentConfirmed,
   parseDateShort,
   getVietnamToday,
   SHOP_CONTACT,
@@ -269,7 +269,18 @@ export const OrderLookupModal: React.FC<OrderLookupModalProps> = ({
             </div>
           )}
 
-          {result && (
+          {result && (() => {
+            const isEmptyBarnLookup = Boolean(
+              result.isEmptyBarnOrder ||
+                result.itemsSummary?.startsWith('[ORDER ACC KHO TRỐNG]')
+            );
+            const isUpgradeLookup =
+              !isEmptyBarnLookup &&
+              (result.totalDays > 0 ||
+                Boolean(result.startDateText) ||
+                Boolean(result.farmTag) ||
+                Boolean(result.listingPhotoUrl));
+            return (
             <div className="space-y-3.5 rounded-2xl border border-[#E6DFD2] bg-white p-4 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EFEAE0] pb-3">
                 <div>
@@ -282,12 +293,23 @@ export const OrderLookupModal: React.FC<OrderLookupModalProps> = ({
                       ? 'bg-emerald-100 text-emerald-800'
                       : result.status === 'cancelled'
                       ? 'bg-red-100 text-red-700'
-                      : result.friendRequestSent
+                      : isUpgradeLookup && result.friendRequestSent
                       ? 'bg-blue-100 text-blue-800'
                       : 'bg-amber-100 text-amber-800'
                   }`}
                 >
-                  {result.friendRequestSent && result.status !== 'completed' && result.status !== 'cancelled'
+                  {isEmptyBarnLookup
+                    ? result.status === 'cancelled'
+                      ? 'Đã hủy'
+                      : result.status === 'completed' || result.emptyBarnStage === 'delivered'
+                      ? 'Đã giao acc'
+                      : result.emptyBarnStage === 'account_ready'
+                      ? 'Đã có acc'
+                      : 'Đang chờ có acc'
+                    : isUpgradeLookup &&
+                      result.friendRequestSent &&
+                      result.status !== 'completed' &&
+                      result.status !== 'cancelled'
                     ? getFriendRequestStatusText(result)
                     : getOrderStatusLabel(result.status)}
                 </span>
@@ -325,8 +347,62 @@ export const OrderLookupModal: React.FC<OrderLookupModalProps> = ({
                 </div>
               )}
 
-              {/* Visual Timeline */}
-              {result.status !== 'cancelled' && (
+              {/* Dedicated Empty Barn Deposit Order Tracking View */}
+              {isEmptyBarnLookup && (
+                <div className="space-y-3 rounded-xl border-2 border-[#F59E0B]/45 bg-[#FFFDF8] p-4 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="rounded bg-[#FEF3C7] px-2 py-0.5 text-[10px] font-extrabold text-[#92400E] uppercase">
+                      Order Acc Kho Trống
+                    </span>
+                    <span className="font-bold text-[#92400E]">
+                      {result.status === 'cancelled'
+                        ? 'Đã hủy'
+                        : result.status === 'completed' || result.emptyBarnStage === 'delivered'
+                        ? 'Đã giao acc'
+                        : result.emptyBarnStage === 'account_ready'
+                        ? 'Đã có acc — liên hệ Zalo/FB nhận acc'
+                        : 'Đang chờ có acc (2–3 ngày)'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 rounded-lg bg-[#FEF9EC] border border-[#F5D08A] p-2.5">
+                    <div>
+                      <p className="text-[#7A4F01]">Đã cọc</p>
+                      <p className="font-price font-extrabold text-[#1E6B43]">
+                        {formatVND(result.depositAmount ?? result.totalPrice)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[#7A4F01]">Còn lại khi nhận</p>
+                      <p className="font-price font-extrabold text-[#C2410C]">
+                        {formatVND(result.remainingAmount ?? 0)}
+                      </p>
+                    </div>
+                  </div>
+                  {result.status !== 'cancelled' && (
+                    result.status === 'completed' || result.emptyBarnStage === 'delivered' ? (
+                      <p className="rounded-lg bg-emerald-50 border border-emerald-300 px-3 py-2 font-bold text-emerald-900">
+                        Đã giao acc thành công!
+                      </p>
+                    ) : result.emptyBarnStage === 'account_ready' ? (
+                      <div className="space-y-1.5 rounded-lg bg-emerald-50 border border-emerald-400 px-3 py-2.5 text-emerald-950">
+                        <p className="font-extrabold">
+                          Đã có acc — liên hệ Zalo / Facebook nhận acc!
+                        </p>
+                        <p className="font-semibold text-amber-900">
+                          Lưu ý: Chuẩn bị sẵn Gmail để liên kết acc.
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 font-medium text-amber-950 leading-relaxed">
+                        Đã nhận đơn order acc kho trống. Thời gian có acc dự kiến 2–3 ngày hoặc sớm hơn. Vui lòng kiểm tra trạng thái đơn hàng để nhận acc.
+                      </p>
+                    )
+                  )}
+                </div>
+              )}
+
+              {/* Visual Timeline (Upgrade / Land orders only) */}
+              {isUpgradeLookup && result.status !== 'cancelled' && (
                 <div className="grid grid-cols-1 gap-2 rounded-xl bg-[#FAF7F2] p-3 sm:grid-cols-3">
                   <div className="flex items-start gap-2">
                     <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
@@ -380,20 +456,56 @@ export const OrderLookupModal: React.FC<OrderLookupModalProps> = ({
                 </div>
               )}
 
-              {/* Highlighted Status Banner */}
-              <div
-                className={`rounded-xl border px-3.5 py-2.5 text-xs font-bold ${
-                  result.status === 'cancelled'
-                    ? 'border-red-200 bg-red-50 text-red-700'
-                    : result.status === 'completed'
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                    : result.friendRequestSent
-                    ? 'border-blue-200 bg-blue-50 text-blue-900'
-                    : 'border-amber-200 bg-amber-50 text-amber-900'
-                }`}
-              >
-                Tình trạng hiện tại: {getFriendRequestStatusText(result)}
-              </div>
+              {/* Payment confirmation gate for contact / VietQR upgrade orders */}
+              {isUpgradeLookup && result.status !== 'cancelled' && !isUpgradeOrderPaymentConfirmed(result) && (
+                <div className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-950">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                  <div>
+                    <p>Chờ admin xác nhận đã thanh toán</p>
+                    <p className="mt-0.5 text-[11px] font-medium text-amber-800">
+                      Đơn sẽ được kích hoạt ngay sau khi quản trị viên xác nhận đã nhận thanh toán.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* New friend request notification shown ONLY when admin updates an existing level */}
+              {isUpgradeLookup &&
+                result.status !== 'cancelled' &&
+                result.status !== 'completed' &&
+                isUpgradeOrderPaymentConfirmed(result) &&
+                result.friendRequestUpdated && (
+                <div className="flex items-start gap-2 rounded-xl border border-blue-300 bg-blue-100/80 px-3.5 py-2.5 text-xs font-bold text-blue-950">
+                  <UserCheck className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
+                  <span>
+                    Shop gửi kết bạn mới
+                    {result.friendRequestLevel ? ` (Level ${result.friendRequestLevel})` : ''}!
+                    Bạn hãy chấp nhận lời mời mới trong game nhé.
+                  </span>
+                </div>
+              )}
+
+              {/* Highlighted Status Banner (Upgrade / Land orders only) */}
+              {isUpgradeLookup && (
+                <div
+                  className={`rounded-xl border px-3.5 py-2.5 text-xs font-bold ${
+                    result.status === 'cancelled'
+                      ? 'border-red-200 bg-red-50 text-red-700'
+                      : result.status === 'completed'
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                      : !isUpgradeOrderPaymentConfirmed(result)
+                      ? 'border-amber-300 bg-amber-50 text-amber-900'
+                      : result.friendRequestSent
+                      ? 'border-blue-200 bg-blue-50 text-blue-900'
+                      : 'border-amber-200 bg-amber-50 text-amber-900'
+                  }`}
+                >
+                  Tình trạng hiện tại:{' '}
+                  {result.status !== 'cancelled' && !isUpgradeOrderPaymentConfirmed(result)
+                    ? 'Chờ admin xác nhận đã thanh toán'
+                    : getFriendRequestStatusText(result)}
+                </div>
+              )}
 
               {/* Order Details */}
               <div className="space-y-2 text-xs text-[#38403A]">
@@ -435,11 +547,8 @@ export const OrderLookupModal: React.FC<OrderLookupModalProps> = ({
               </div>
 
               {/* Listing account photo & daily listing status (Upgrade/Land only) */}
-              {result.status !== 'cancelled' &&
-                (result.totalDays > 0 ||
-                  Boolean(result.startDateText) ||
-                  Boolean(result.farmTag) ||
-                  Boolean(result.listingPhotoUrl)) && (
+              {isUpgradeLookup &&
+                result.status !== 'cancelled' && (
                   <div
                     className={`rounded-xl border p-3 text-xs space-y-2 ${
                       result.itemsListed
@@ -466,7 +575,7 @@ export const OrderLookupModal: React.FC<OrderLookupModalProps> = ({
                     {result.listingPhotoUrl && (
                       <div className="space-y-1">
                         <p className="text-[11px] font-medium opacity-85">
-                          Ảnh acc treo đồ cố định (dùng đến khi hết gói):
+                          Ảnh acc treo đồ của đơn #{result.orderCode}:
                         </p>
                         <button
                           type="button"
@@ -485,60 +594,73 @@ export const OrderLookupModal: React.FC<OrderLookupModalProps> = ({
                   </div>
                 )}
 
-              <p className="rounded-lg bg-[#F5F1EA] px-3 py-2 text-[11px] font-semibold text-[#6B4A16]">
-                {BEFORE_22H_NOTICE}.
-              </p>
+              {isUpgradeLookup && (() => {
+                const notices = getPackageScheduleNotices(schedule?.totalDays ?? result.totalDays);
+                return (
+                  <>
+                    <p className="rounded-lg bg-[#F5F1EA] px-3 py-2 text-[11px] font-semibold text-[#6B4A16]">
+                      {notices.primary}
+                    </p>
+                    {isLateHours &&
+                      notices.late &&
+                      result.status !== 'cancelled' &&
+                      result.status !== 'completed' && (
+                        <p className="flex items-start gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-900">
+                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
+                          <span>{notices.late}</span>
+                        </p>
+                      )}
+                  </>
+                );
+              })()}
 
-              {isLateHours && result.status !== 'cancelled' && result.status !== 'completed' && (
-                <p className="flex items-start gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-900">
-                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
-                  <span>{AFTER_22H_NOTICE}</span>
-                </p>
-              )}
-
-              {/* Both error report buttons */}
+              {/* Support actions: Upgrade/Land gets report buttons + Zalo; Account orders get Zalo only */}
               {result.status !== 'cancelled' && result.status !== 'completed' && (
                 <div className="space-y-2 border-t border-[#EFEAE0] pt-3">
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {result.friendMissingReported ? (
-                      <div className="flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
-                        <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
-                        <span>Đã báo: Chưa thấy gửi kết bạn</span>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={handleReportMissing}
-                        disabled={reporting}
-                        className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-60 cursor-pointer"
-                      >
-                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                        {reporting ? 'Đang gửi...' : 'Chưa thấy gửi kết bạn'}
-                      </button>
-                    )}
+                  {isUpgradeLookup && (
+                    <>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {result.friendMissingReported ? (
+                          <div className="flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+                            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                            <span>Đã báo: Chưa thấy gửi kết bạn</span>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={handleReportMissing}
+                            disabled={reporting}
+                            className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-60 cursor-pointer"
+                          >
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                            {reporting ? 'Đang gửi...' : 'Chưa thấy gửi kết bạn'}
+                          </button>
+                        )}
 
-                    {result.itemMissingReported ? (
-                      <div className="flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
-                        <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
-                        <span>Đã báo: Chưa thấy treo đồ</span>
+                        {result.itemMissingReported ? (
+                          <div className="flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+                            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                            <span>Đã báo: Chưa thấy treo đồ</span>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={handleReportMissingItem}
+                            disabled={reportingItem}
+                            className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-orange-200 bg-orange-50 px-3 py-2.5 text-xs font-semibold text-orange-800 transition hover:bg-orange-100 disabled:opacity-60 cursor-pointer"
+                          >
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                            {reportingItem ? 'Đang gửi...' : 'Chưa thấy treo đồ'}
+                          </button>
+                        )}
                       </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={handleReportMissingItem}
-                        disabled={reportingItem}
-                        className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-orange-200 bg-orange-50 px-3 py-2.5 text-xs font-semibold text-orange-800 transition hover:bg-orange-100 disabled:opacity-60 cursor-pointer"
-                      >
-                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                        {reportingItem ? 'Đang gửi...' : 'Chưa thấy treo đồ'}
-                      </button>
-                    )}
-                  </div>
 
-                  {reportFeedback && (
-                    <p className="text-center text-[11px] font-semibold text-[#2E6B3E]">
-                      {reportFeedback}
-                    </p>
+                      {reportFeedback && (
+                        <p className="text-center text-[11px] font-semibold text-[#2E6B3E]">
+                          {reportFeedback}
+                        </p>
+                      )}
+                    </>
                   )}
 
                   <a
@@ -554,7 +676,8 @@ export const OrderLookupModal: React.FC<OrderLookupModalProps> = ({
                 </div>
               )}
             </div>
-          )}
+            );
+          })()}
 
           {!result && !error && !loading && (
             <div className="rounded-xl border border-dashed border-[#D8CFC0] bg-white/70 px-4 py-6 text-center text-xs text-[#6B746C]">

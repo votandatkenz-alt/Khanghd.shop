@@ -63,6 +63,39 @@ export async function fetchAccounts(): Promise<HayDayAccount[]> {
   }
 }
 
+export function subscribeMyOrders(
+  uid: string,
+  onData: (orders: OrderRecord[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const cleanUid = sanitizeId(uid);
+  const q = query(collection(db, 'orders'), where('userId', '==', cleanUid), limit(30));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<OrderRecord, 'id'>),
+      }));
+      items.sort((a, b) => {
+        const sa =
+          a.createdAt && typeof a.createdAt === 'object' && 'seconds' in a.createdAt
+            ? a.createdAt.seconds
+            : 0;
+        const sb =
+          b.createdAt && typeof b.createdAt === 'object' && 'seconds' in b.createdAt
+            ? b.createdAt.seconds
+            : 0;
+        return sb - sa;
+      });
+      onData(items);
+    },
+    (error) => {
+      onError?.(error instanceof Error ? error : new Error('Không thể theo dõi đơn hàng.'));
+    }
+  );
+}
+
 export async function fetchServicePackages(): Promise<ServicePackage[]> {
   const path = 'servicePackages';
   try {
@@ -81,6 +114,7 @@ export async function fetchServicePackages(): Promise<ServicePackage[]> {
 export async function seedCatalogToFirestore(): Promise<{ accounts: number; services: number }> {
   let existingAccountIds = new Set<string>();
   let existingServiceIds = new Set<string>();
+  const existingServiceCodes = new Set<string>();
   try {
     const [accSnap, svcSnap] = await Promise.all([
       getDocs(query(collection(db, 'accounts'), limit(100))),
@@ -88,6 +122,10 @@ export async function seedCatalogToFirestore(): Promise<{ accounts: number; serv
     ]);
     existingAccountIds = new Set(accSnap.docs.map((d) => d.id));
     existingServiceIds = new Set(svcSnap.docs.map((d) => d.id));
+    for (const d of svcSnap.docs) {
+      const code = String((d.data() as { code?: string }).code ?? '').trim().toUpperCase();
+      if (code) existingServiceCodes.add(code);
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'accounts');
   }
@@ -140,6 +178,10 @@ export async function seedCatalogToFirestore(): Promise<{ accounts: number; serv
   }
   for (const svc of TEMPLATE_SERVICES) {
     const docId = sanitizeId(svc.id);
+    const cleanSvcCode = sanitizeCode(svc.code).toUpperCase();
+    if (!existingServiceIds.has(docId) && existingServiceCodes.has(cleanSvcCode)) {
+      continue;
+    }
     const ref = doc(db, 'servicePackages', docId);
     const data = {
       code: sanitizeCode(svc.code),
@@ -209,6 +251,7 @@ export interface UpsertAccountInput {
   hasWarranty?: boolean;
   hasLockWarranty60?: boolean;
   hasLockWarranty58?: boolean;
+  depositAmount?: number;
 }
 
 export async function saveAccount(input: UpsertAccountInput): Promise<void> {
@@ -260,6 +303,7 @@ export async function saveAccount(input: UpsertAccountInput): Promise<void> {
     hasWarranty: input.hasWarranty !== false,
     hasLockWarranty60: Boolean(input.hasLockWarranty60),
     hasLockWarranty58: Boolean(input.hasLockWarranty58),
+    depositAmount: Math.max(0, Math.min(500_000_000, Math.round(input.depositAmount ?? 0))),
     updatedAt: serverTimestamp(),
   };
 
@@ -306,6 +350,7 @@ export async function updateAccountQuickFields(
     hasWarranty?: boolean;
     hasLockWarranty60?: boolean;
     hasLockWarranty58?: boolean;
+    depositAmount?: number;
   }
 ): Promise<void> {
   const cleanId = sanitizeId(id);
@@ -325,6 +370,9 @@ export async function updateAccountQuickFields(
   }
   if (typeof fields.hasLockWarranty58 === 'boolean') {
     patch.hasLockWarranty58 = fields.hasLockWarranty58;
+  }
+  if (typeof fields.depositAmount === 'number') {
+    patch.depositAmount = Math.max(0, Math.min(500_000_000, Math.round(fields.depositAmount)));
   }
   try {
     await updateDoc(doc(db, 'accounts', cleanId), patch);
@@ -560,6 +608,7 @@ export async function createOrder(input: CreateOrderInput): Promise<string> {
       status: 'pending',
       friendRequestSent: false,
       friendRequestLevel: '',
+      friendRequestUpdated: false,
       friendMissingReported: false,
       friendMissingNote: '',
       itemMissingReported: false,
@@ -567,6 +616,7 @@ export async function createOrder(input: CreateOrderInput): Promise<string> {
       listingPhotoUrl: '',
       itemsListed: false,
       listingDateText: '',
+      paymentConfirmedByAdmin: false,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -585,6 +635,7 @@ export async function createOrder(input: CreateOrderInput): Promise<string> {
         totalPrice: cleanTotal,
         friendRequestSent: false,
         friendRequestLevel: '',
+        friendRequestUpdated: false,
         friendMissingReported: false,
         friendMissingNote: '',
         itemMissingReported: false,
@@ -592,30 +643,35 @@ export async function createOrder(input: CreateOrderInput): Promise<string> {
         listingPhotoUrl: '',
         itemsListed: false,
         listingDateText: '',
+        paymentConfirmedByAdmin: false,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     } catch {
       // Lookup creation is non-blocking for order confirmation
     }
-    if (input.activeTagEntries && input.activeTagEntries.length > 0) {
-      for (const entry of input.activeTagEntries) {
+    const shouldLockFarmTagNow =
+      input.paymentMethod === 'wallet' && (input.orderType === 'service' || input.orderType === 'mixed');
+    if (shouldLockFarmTagNow) {
+      if (input.activeTagEntries && input.activeTagEntries.length > 0) {
+        for (const entry of input.activeTagEntries) {
+          await syncActiveFarmTagsForOrder({
+            farmTagCsv: entry.farmTag,
+            userId: user.uid,
+            orderCode: cleanOrderCode,
+            packageSummary: entry.packageTitle,
+            endDateText: entry.endDateText ?? input.endDateText,
+          });
+        }
+      } else if (cleanFarmTag) {
         await syncActiveFarmTagsForOrder({
-          farmTagCsv: entry.farmTag,
+          farmTagCsv: cleanFarmTag,
           userId: user.uid,
           orderCode: cleanOrderCode,
-          packageSummary: entry.packageTitle,
-          endDateText: entry.endDateText ?? input.endDateText,
+          packageSummary: cleanSummary,
+          endDateText: input.endDateText,
         });
       }
-    } else if (cleanFarmTag && (input.orderType === 'service' || input.orderType === 'mixed')) {
-      await syncActiveFarmTagsForOrder({
-        farmTagCsv: cleanFarmTag,
-        userId: user.uid,
-        orderCode: cleanOrderCode,
-        packageSummary: cleanSummary,
-        endDateText: input.endDateText,
-      });
     }
     return docRef.id;
   } catch (error) {
@@ -658,6 +714,66 @@ export async function fetchAllOrdersForAdmin(): Promise<OrderRecord[]> {
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export function subscribeAllOrdersForAdmin(
+  onData: (orders: OrderRecord[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(collection(db, 'orders'), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<OrderRecord, 'id'>),
+      }));
+      items.sort((a, b) => {
+        const sa = a.createdAt && typeof a.createdAt === 'object' && 'seconds' in a.createdAt ? a.createdAt.seconds : 0;
+        const sb = b.createdAt && typeof b.createdAt === 'object' && 'seconds' in b.createdAt ? b.createdAt.seconds : 0;
+        return sb - sa;
+      });
+      onData(items);
+    },
+    (err) => {
+      if (onError) onError(err);
+    }
+  );
+}
+
+export async function adminUpdateEmptyBarnOrderStage(
+  order: OrderRecord,
+  stage: 'ordered' | 'account_ready' | 'delivered',
+  adminNote?: string
+): Promise<OrderStatus> {
+  const cleanId = sanitizeId(order.id);
+  const cleanCode = sanitizeCode(order.orderCode);
+  const nextStatus: OrderStatus =
+    stage === 'delivered'
+      ? 'completed'
+      : stage === 'account_ready'
+      ? 'processing'
+      : 'pending';
+  const orderPatch: Record<string, unknown> = {
+    status: nextStatus,
+    emptyBarnStage: stage,
+    updatedAt: serverTimestamp(),
+  };
+  if (typeof adminNote === 'string') {
+    orderPatch.adminNote = adminNote.trim().slice(0, 400);
+  }
+  const lookupPatch = {
+    status: nextStatus,
+    emptyBarnStage: stage,
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await updateDoc(doc(db, 'orders', cleanId), orderPatch);
+    await updateDoc(doc(db, 'orderLookups', cleanCode), lookupPatch).catch(() => {});
+    return nextStatus;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `orders/${cleanId}`);
   }
 }
 
@@ -729,19 +845,71 @@ export async function lookupOrderByCode(rawCode: string): Promise<OrderLookupRec
   }
 }
 
+export async function adminDeleteOrder(
+  orderId: string,
+  orderCode?: string,
+  farmTag?: string
+): Promise<void> {
+  const cleanId = sanitizeId(orderId);
+  try {
+    await deleteDoc(doc(db, 'orders', cleanId));
+    if (orderCode) {
+      const cleanCode = sanitizeCode(orderCode);
+      await deleteDoc(doc(db, 'orderLookups', cleanCode)).catch(() => {});
+    }
+    if (farmTag) {
+      await releaseActiveFarmTagsCsv(farmTag);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `orders/${cleanId}`);
+  }
+}
+
+export async function adminConfirmServiceOrderPayment(order: OrderRecord): Promise<void> {
+  const cleanId = sanitizeId(order.id);
+  const cleanCode = sanitizeCode(order.orderCode);
+  const nextStatus: OrderStatus = order.status === 'pending' ? 'processing' : order.status;
+  const patch = {
+    status: nextStatus,
+    paymentConfirmedByAdmin: true,
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await updateDoc(doc(db, 'orders', cleanId), patch);
+    await updateDoc(doc(db, 'orderLookups', cleanCode), patch).catch(() => {});
+    if (order.farmTag && (order.orderType === 'service' || order.orderType === 'mixed')) {
+      await syncActiveFarmTagsForOrder({
+        farmTagCsv: order.farmTag,
+        userId: order.userId,
+        orderCode: cleanCode,
+        packageSummary: order.itemsSummary,
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `orders/${cleanId}`);
+  }
+}
+
 export async function adminConfirmFriendRequestSent(
   order: OrderRecord,
-  levelText: string
+  levelText: string,
+  isEdit?: boolean
 ): Promise<void> {
   const cleanId = sanitizeId(order.id);
   const cleanLevel = levelText.trim().slice(0, 40);
   const nextStatus: OrderStatus = order.status === 'pending' ? 'processing' : order.status;
   const cleanCode = sanitizeCode(order.orderCode);
+  const prevLevel = (order.friendRequestLevel ?? '').trim();
+  const shouldFlagUpdated =
+    typeof isEdit === 'boolean'
+      ? isEdit
+      : Boolean(order.friendRequestSent && prevLevel && prevLevel !== cleanLevel);
   try {
     await updateDoc(doc(db, 'orders', cleanId), {
       status: nextStatus,
       friendRequestSent: true,
       friendRequestLevel: cleanLevel,
+      friendRequestUpdated: shouldFlagUpdated,
       friendMissingReported: false,
       friendMissingNote: '',
       updatedAt: serverTimestamp(),
@@ -750,6 +918,7 @@ export async function adminConfirmFriendRequestSent(
       status: nextStatus,
       friendRequestSent: true,
       friendRequestLevel: cleanLevel,
+      friendRequestUpdated: shouldFlagUpdated,
       friendMissingReported: false,
       friendMissingNote: '',
       updatedAt: serverTimestamp(),
@@ -757,6 +926,59 @@ export async function adminConfirmFriendRequestSent(
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `orders/${cleanId}`);
   }
+}
+
+export async function adminApplyFixedFriendLevelToCustomer(
+  orders: OrderRecord[],
+  levelText: string,
+  isEdit: boolean,
+  onlyUnset?: boolean
+): Promise<number> {
+  const cleanLevel = levelText.trim().slice(0, 40);
+  const targets = orders.filter((o) => {
+    if (
+      o.status === 'cancelled' ||
+      o.status === 'completed' ||
+      (o.orderType !== 'service' && o.orderType !== 'mixed')
+    ) {
+      return false;
+    }
+    if (onlyUnset) {
+      return !o.friendRequestSent || !(o.friendRequestLevel ?? '').trim();
+    }
+    return true;
+  });
+  if (targets.length === 0) return 0;
+
+  let updated = 0;
+  for (const order of targets) {
+    const cleanId = sanitizeId(order.id);
+    const cleanCode = sanitizeCode(order.orderCode);
+    const prevLevel = (order.friendRequestLevel ?? '').trim();
+    const hadFixedLevel = Boolean(order.friendRequestSent && prevLevel);
+    if (hadFixedLevel && prevLevel === cleanLevel) {
+      continue;
+    }
+    const shouldFlagUpdated = Boolean(isEdit && hadFixedLevel && prevLevel !== cleanLevel);
+    const nextStatus: OrderStatus = order.status === 'pending' ? 'processing' : order.status;
+    const patch = {
+      status: nextStatus,
+      friendRequestSent: true,
+      friendRequestLevel: cleanLevel,
+      friendRequestUpdated: shouldFlagUpdated,
+      friendMissingReported: false,
+      friendMissingNote: '',
+      updatedAt: serverTimestamp(),
+    };
+    try {
+      await updateDoc(doc(db, 'orders', cleanId), patch);
+      await updateDoc(doc(db, 'orderLookups', cleanCode), patch).catch(() => {});
+      updated += 1;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `orders/${cleanId}`);
+    }
+  }
+  return updated;
 }
 
 export async function reportFriendRequestMissing(params: {
@@ -960,6 +1182,12 @@ export async function fetchShopSettings(): Promise<ShopSettings | null> {
         typeof data.announcementEnabled === 'boolean' ? data.announcementEnabled : true,
       announcementColor,
       coinEnabled: typeof data.coinEnabled === 'boolean' ? data.coinEnabled : true,
+      walletPaymentEnabled:
+        typeof data.walletPaymentEnabled === 'boolean' ? data.walletPaymentEnabled : true,
+      minTopupAmount:
+        typeof data.minTopupAmount === 'number' && data.minTopupAmount >= 1000
+          ? Math.min(10_000_000, Math.round(data.minTopupAmount))
+          : 2000,
       seasonTheme,
     };
   } catch (error) {
@@ -979,6 +1207,10 @@ export async function saveShopSettings(settings: ShopSettings): Promise<void> {
     settings.seasonTheme && validSeasons.includes(settings.seasonTheme)
       ? settings.seasonTheme
       : 'default';
+  const cleanMinTopup = Math.max(
+    1000,
+    Math.min(10_000_000, Math.round(settings.minTopupAmount ?? 2000))
+  );
   try {
     await setDoc(doc(db, 'settings', 'shop'), {
       brand: settings.brand.trim().slice(0, 60) || 'Shop Khang Hayday',
@@ -992,6 +1224,8 @@ export async function saveShopSettings(settings: ShopSettings): Promise<void> {
       announcementEnabled: settings.announcementEnabled !== false,
       announcementColor: color,
       coinEnabled: settings.coinEnabled !== false,
+      walletPaymentEnabled: settings.walletPaymentEnabled !== false,
+      minTopupAmount: cleanMinTopup,
       seasonTheme,
       updatedAt: serverTimestamp(),
     });
@@ -1116,7 +1350,7 @@ export async function createTopupRequest(input: {
     throw new Error('Vui lòng đăng nhập trước khi tạo lệnh nạp tiền.');
   }
   await ensureWallet();
-  const cleanAmount = Math.max(2_000, Math.min(50_000_000, Math.round(input.amount)));
+  const cleanAmount = Math.max(1_000, Math.min(50_000_000, Math.round(input.amount)));
   const cleanCode = sanitizeCode(input.topupCode);
   const transferContent = cleanCode.replace(/-/g, ' ').slice(0, 60);
   const path = 'topups';
@@ -1244,6 +1478,7 @@ export async function createOrderWithWallet(
         status: 'pending',
         friendRequestSent: false,
         friendRequestLevel: '',
+        friendRequestUpdated: false,
         friendMissingReported: false,
         friendMissingNote: '',
         itemMissingReported: false,
@@ -1251,6 +1486,7 @@ export async function createOrderWithWallet(
         listingPhotoUrl: '',
         itemsListed: false,
         listingDateText: '',
+        paymentConfirmedByAdmin: false,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -1290,6 +1526,7 @@ export async function createOrderWithWallet(
         totalPrice: cleanTotal,
         friendRequestSent: false,
         friendRequestLevel: '',
+        friendRequestUpdated: false,
         friendMissingReported: false,
         friendMissingNote: '',
         itemMissingReported: false,
@@ -1297,6 +1534,7 @@ export async function createOrderWithWallet(
         listingPhotoUrl: '',
         itemsListed: false,
         listingDateText: '',
+        paymentConfirmedByAdmin: false,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -1330,6 +1568,153 @@ export async function createOrderWithWallet(
     return { orderId: orderRef.id, newBalance };
   } catch (error) {
     if (error instanceof Error && (error.message.includes('Số dư ví') || error.message.includes('kích hoạt ví'))) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.WRITE, 'orders');
+  }
+}
+
+export async function createEmptyBarnDepositOrderWithWallet(input: {
+  orderCode: string;
+  accountCode: string;
+  accountTitle: string;
+  fullPrice: number;
+  depositAmount: number;
+  zaloPhone: string;
+  customerName: string;
+  note?: string;
+}): Promise<{ orderId: string; orderCode: string; newBalance: number }> {
+  const user = auth.currentUser;
+  if (!user || !user.email) {
+    throw new Error('Vui lòng đăng nhập để đặt cọc bằng ví số dư.');
+  }
+  const cleanUid = sanitizeId(user.uid);
+  const walletRef = doc(db, 'wallets', cleanUid);
+  const orderRef = doc(collection(db, 'orders'));
+  const txRef = doc(collection(db, 'walletTransactions'));
+  const cleanOrderCode = sanitizeCode(input.orderCode);
+  const cleanFullPrice = Math.max(1000, Math.min(500_000_000, Math.round(input.fullPrice)));
+  const cleanDeposit = Math.max(1000, Math.min(cleanFullPrice, Math.round(input.depositAmount)));
+  const cleanRemaining = Math.max(0, cleanFullPrice - cleanDeposit);
+  const cleanZalo = input.zaloPhone.trim().slice(0, 30);
+  if (!cleanZalo) {
+    throw new Error('Vui lòng nhập số điện thoại Zalo để shop liên hệ khi có acc.');
+  }
+  const cleanSummary = `[ORDER ACC KHO TRỐNG] ${input.accountCode.trim()} · ${input.accountTitle.trim()}`.slice(0, 600);
+  const cleanNote = (input.note ?? '').trim().slice(0, 400);
+
+  try {
+    const newBalance = await runTransaction(db, async (tx) => {
+      const walletSnap = await tx.get(walletRef);
+      if (!walletSnap.exists()) {
+        throw new Error('Bạn chưa kích hoạt ví tài khoản. Vui lòng mở mục Ví để nạp tiền trước.');
+      }
+      const wallet = walletSnap.data() as WalletProfile;
+      if (wallet.balance < cleanDeposit) {
+        throw new Error('Số dư ví không đủ để đặt cọc. Vui lòng nạp thêm tiền vào ví.');
+      }
+      const nextBalance = wallet.balance - cleanDeposit;
+      const nextSpent = wallet.totalSpent + cleanDeposit;
+
+      tx.set(orderRef, {
+        orderCode: cleanOrderCode,
+        userId: user.uid,
+        customerEmail: user.email!.slice(0, 160),
+        customerName:
+          input.customerName.trim().slice(0, 80) || user.displayName?.slice(0, 80) || 'Khách hàng',
+        contactPhone: cleanZalo,
+        zaloPhone: cleanZalo,
+        orderType: 'account',
+        farmTag: '',
+        itemsSummary: cleanSummary,
+        itemCount: 1,
+        totalPrice: cleanDeposit,
+        depositAmount: cleanDeposit,
+        remainingAmount: cleanRemaining,
+        isEmptyBarnOrder: true,
+        emptyBarnStage: 'ordered',
+        paymentMethod: 'wallet',
+        note: cleanNote,
+        adminNote: '',
+        status: 'pending',
+        friendRequestSent: false,
+        friendRequestLevel: '',
+        friendRequestUpdated: false,
+        friendMissingReported: false,
+        friendMissingNote: '',
+        itemMissingReported: false,
+        itemMissingNote: '',
+        listingPhotoUrl: '',
+        itemsListed: false,
+        listingDateText: '',
+        paymentConfirmedByAdmin: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      tx.update(walletRef, {
+        balance: nextBalance,
+        totalSpent: nextSpent,
+        lastOrderId: orderRef.id,
+        updatedAt: serverTimestamp(),
+      });
+
+      tx.set(txRef, {
+        userId: user.uid,
+        type: 'purchase',
+        amount: cleanDeposit,
+        balanceAfter: nextBalance,
+        refCode: cleanOrderCode,
+        note: `Đặt cọc order acc kho trống #${cleanOrderCode}`.slice(0, 200),
+        createdAt: serverTimestamp(),
+      });
+
+      return nextBalance;
+    });
+
+    // Write PII-free lookup record (never expose zaloPhone publicly)
+    try {
+      await setDoc(doc(db, 'orderLookups', cleanOrderCode), {
+        orderCode: cleanOrderCode,
+        userId: user.uid,
+        status: 'pending',
+        itemsSummary: cleanSummary,
+        farmTag: '',
+        startDateText: '',
+        endDateText: '',
+        totalDays: 0,
+        paymentMethod: 'wallet',
+        totalPrice: cleanDeposit,
+        isEmptyBarnOrder: true,
+        depositAmount: cleanDeposit,
+        remainingAmount: cleanRemaining,
+        emptyBarnStage: 'ordered',
+        friendRequestSent: false,
+        friendRequestLevel: '',
+        friendRequestUpdated: false,
+        friendMissingReported: false,
+        friendMissingNote: '',
+        itemMissingReported: false,
+        itemMissingNote: '',
+        listingPhotoUrl: '',
+        itemsListed: false,
+        listingDateText: '',
+        paymentConfirmedByAdmin: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch {
+      // Non-blocking lookup record creation
+    }
+
+    return { orderId: orderRef.id, orderCode: cleanOrderCode, newBalance };
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.message.includes('Số dư ví') ||
+        error.message.includes('kích hoạt ví') ||
+        error.message.includes('Zalo'))
+    ) {
       throw error;
     }
     handleFirestoreError(error, OperationType.WRITE, 'orders');

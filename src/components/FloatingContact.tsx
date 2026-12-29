@@ -326,7 +326,7 @@ export function FloatingContact({
                 </span>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-semibold text-[#18241C] leading-tight">Facebook</p>
-                  <p className="text-xs text-[#526056] truncate mt-0.5">Nguyễn Khang</p>
+                  <p className="text-xs text-[#526056] truncate mt-0.5">Nhắn trực tiếp với shop</p>
                 </div>
                 <ExternalLink className="w-4 h-4 text-[#526056] shrink-0" />
               </a>
@@ -642,20 +642,36 @@ export function FloatingContact({
         </div>
       )}
 
-      <button
-        type="button"
-        aria-label={open ? 'Đóng bong bóng chat' : 'Mở bong bóng chat trực tiếp, Zalo và Facebook'}
-        aria-expanded={open}
-        onClick={() => onOpenChange(!open)}
-        className="relative w-14 h-14 rounded-full bg-[#1E6B43] hover:bg-[#175535] text-white shadow-lg border-2 border-white flex items-center justify-center transition-transform duration-200 hover:scale-105 cursor-pointer"
-      >
-        {open ? <X className="w-6 h-6" /> : <MessageCircle className="w-6 h-6" />}
-        {!open && unreadCount > 0 && (
-          <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-[#B42318] text-white text-[10px] font-bold flex items-center justify-center border border-white tabular-nums">
-            {unreadCount > 9 ? '9+' : unreadCount}
-          </span>
+      <div className="relative">
+        {!open && (
+          <>
+            <span
+              aria-hidden="true"
+              className="chat-btn-ring pointer-events-none absolute inset-0 rounded-full bg-emerald-400/55"
+            />
+            <span
+              aria-hidden="true"
+              className="chat-btn-ring-delay pointer-events-none absolute inset-0 rounded-full bg-emerald-300/45"
+            />
+          </>
         )}
-      </button>
+        <button
+          type="button"
+          aria-label={open ? 'Đóng bong bóng chat' : 'Mở bong bóng chat trực tiếp, Zalo và Facebook'}
+          aria-expanded={open}
+          onClick={() => onOpenChange(!open)}
+          className={`relative w-14 h-14 rounded-full bg-gradient-to-br from-[#15803D] via-[#1E6B43] to-[#0D9488] hover:brightness-110 text-white shadow-lg border-2 border-white flex items-center justify-center transition-transform duration-200 hover:scale-105 cursor-pointer ${
+            !open ? 'chat-btn-pulse' : ''
+          }`}
+        >
+          {open ? <X className="w-6 h-6" /> : <MessageCircle className="w-6 h-6 animate-pulse" />}
+          {!open && unreadCount > 0 && (
+            <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-[#B42318] text-white text-[10px] font-bold flex items-center justify-center border border-white tabular-nums">
+              {unreadCount > 9 ? '9+' : unreadCount}
+            </span>
+          )}
+        </button>
+      </div>
     </div>
   );
 }

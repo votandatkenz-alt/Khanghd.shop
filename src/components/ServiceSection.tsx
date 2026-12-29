@@ -3,12 +3,12 @@ import { AlertTriangle, BookOpen, CalendarClock, Minus, Plus, RefreshCw, Shoppin
 import type { ServiceCategory, ServicePackage, SiteImageMap } from '../types/store';
 import { TEMPLATE_SERVICES } from '../data/catalog';
 import {
-  AFTER_22H_NOTICE,
   formatDateShort,
   formatVND,
   getDaysInVietnamMonth,
   getDiscountedPrice,
   getInclusiveEndDate,
+  getPackageScheduleNotices,
   getServiceCategoryLabel,
   getServiceDurationDays,
   getServiceImage,
@@ -93,11 +93,27 @@ export function ServiceSection({
   const isLateHours = useMemo(() => isAfter22hOrBefore7hVN(), []);
 
   const visibleTracks = useMemo(() => {
-    if (catFilter === 'all' || catFilter === 'food' || catFilter === 'combo_kho') {
-      return CORE_TRACKS;
-    }
-    return CORE_TRACKS.filter((track) => track.category === catFilter);
-  }, [catFilter]);
+    const filtered =
+      catFilter === 'all' || catFilter === 'food' || catFilter === 'combo_kho'
+        ? CORE_TRACKS
+        : CORE_TRACKS.filter((track) => track.category === catFilter);
+    return [...filtered].sort((a, b) => {
+      const maxDiscA = Math.max(
+        0,
+        ...services
+          .filter((s) => s.active && s.category === a.category)
+          .map((s) => Math.round(s.discountPercent ?? 0))
+      );
+      const maxDiscB = Math.max(
+        0,
+        ...services
+          .filter((s) => s.active && s.category === b.category)
+          .map((s) => Math.round(s.discountPercent ?? 0))
+      );
+      if ((maxDiscA > 0) !== (maxDiscB > 0)) return maxDiscB > 0 ? 1 : -1;
+      return maxDiscB - maxDiscA;
+    });
+  }, [catFilter, services]);
 
   const resolvePackage = (
     category: 'barn' | 'silo' | 'land',
@@ -155,56 +171,6 @@ export function ServiceSection({
             Nâng Kho - Mở Đất
           </h2>
         </div>
-        <p className="text-sm text-[#526056] max-w-md">
-          {UPGRADE_SERVICE_NOTICE}. Chọn trực tiếp gói 1 ngày, 15 ngày hoặc 30 ngày trên từng thẻ kèm ngày hết hạn tự động.
-        </p>
-      </div>
-
-      {/* Two visual highlight banners for the core service tracks */}
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-6 mb-6 sm:mb-8">
-        <button
-          type="button"
-          onClick={() => setCatFilter(catFilter === 'barn' ? 'all' : 'barn')}
-          className="group relative rounded-xl sm:rounded-2xl overflow-hidden border border-[#E2E6DF] aspect-[4/3] sm:aspect-[16/9] text-left cursor-pointer"
-        >
-          <SafeImage
-            src={getSiteImage('barnSilo', siteImages)}
-            alt="Vật liệu nâng kho Barn và Silo gồm bu-lông, ván gỗ, băng keo, đinh và ốc vít"
-            fallbackLabel="Dịch vụ nâng kho Barn & Silo"
-            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#18241C]/88 via-[#18241C]/35 to-transparent flex flex-col justify-end p-2.5 sm:p-6">
-            <p className="text-[10px] sm:text-xs text-white/85 mb-0.5 sm:mb-1 truncate">Barn · Silo</p>
-            <h3 className="font-display text-xs sm:text-xl font-bold text-white leading-tight">
-              Nâng kho Barn &amp; Silo
-            </h3>
-            <p className="text-[9px] sm:text-sm text-white/90 mt-0.5 sm:mt-1 font-mono tabular-nums truncate">
-              1n 3k · 15n 30k · 30n 50k
-            </p>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setCatFilter(catFilter === 'land' ? 'all' : 'land')}
-          className="group relative rounded-xl sm:rounded-2xl overflow-hidden border border-[#E2E6DF] aspect-[4/3] sm:aspect-[16/9] text-left cursor-pointer"
-        >
-          <SafeImage
-            src={getSiteImage('land', siteImages)}
-            alt="Vật liệu mở đất Hay Day gồm sổ đỏ, búa gỗ và cọc đất"
-            fallbackLabel="Dịch vụ mở rộng đất nông trại"
-            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#18241C]/88 via-[#18241C]/35 to-transparent flex flex-col justify-end p-2.5 sm:p-6">
-            <p className="text-[10px] sm:text-xs text-white/85 mb-0.5 sm:mb-1 truncate">Land (Mở đất)</p>
-            <h3 className="font-display text-xs sm:text-xl font-bold text-white leading-tight">
-              Mở rộng đất &amp; khu câu cá
-            </h3>
-            <p className="text-[9px] sm:text-sm text-white/90 mt-0.5 sm:mt-1 font-mono tabular-nums truncate">
-              1n 3k · 15n 40k · 30n 75k
-            </p>
-          </div>
-        </button>
       </div>
 
       {/* Policy + Schedule & Renewal notice bar */}
@@ -242,12 +208,18 @@ export function ServiceSection({
         </div>
       </div>
 
-      {isLateHours && (
-        <div className="mb-6 flex items-start gap-2.5 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-900">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
-          <span>{AFTER_22H_NOTICE}</span>
-        </div>
-      )}
+      {isLateHours && (() => {
+        const notice = getPackageScheduleNotices(15);
+        return (
+          <div className="mb-6 flex items-start gap-2.5 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-900">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+            <div className="space-y-0.5">
+              <p>{notice.primary}</p>
+              {notice.late && <p className="font-bold">{notice.late}</p>}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Category Filter Tabs */}
       <div className="flex items-center justify-between flex-wrap gap-3 mb-6">
@@ -465,6 +437,21 @@ export function ServiceSection({
                       Tính cả ngày đặt · Dương lịch VN (T{today.getUTCMonth() + 1} có{' '}
                       {getDaysInVietnamMonth(today)} ngày)
                     </p>
+                    {(() => {
+                      const notices = getPackageScheduleNotices(selectedDays);
+                      return (
+                        <div className="pt-1 border-t border-[#E2E6DF] space-y-0.5 text-[9px] sm:text-[10px]">
+                          <p className="text-[#9A660C] font-semibold leading-snug">
+                            {notices.primary}
+                          </p>
+                          {notices.late && (
+                            <p className="text-rose-700 font-semibold leading-snug">
+                              {notices.late}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   <div className="mt-auto">

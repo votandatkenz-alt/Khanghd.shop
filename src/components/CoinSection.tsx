@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { AlertTriangle, Coins, Minus, Power, ShoppingBag, Plus } from 'lucide-react';
 import { TEMPLATE_SERVICES } from '../data/catalog';
-import { COIN_TRADE_RULES, formatVND, getDiscountedPrice, getSiteImage } from '../lib/format';
+import { COIN_TRADE_RULES, formatVND, getDiscountedPrice, getSiteImage, sortByDiscountFirst } from '../lib/format';
 import type { ServicePackage, SiteImageMap } from '../types/store';
 import { SafeImage } from './SafeImage';
 
@@ -28,8 +28,17 @@ export function CoinSection({
 
   const coinPackages = useMemo(() => {
     const live = services.filter((s) => s.active && s.category === 'coin');
-    if (live.length > 0) return live.sort((a, b) => a.sortOrder - b.sortOrder);
-    return TEMPLATE_SERVICES.filter((s) => s.category === 'coin');
+    const source = live.length > 0 ? live : TEMPLATE_SERVICES.filter((s) => s.category === 'coin');
+    const sorted = [...source].sort((a, b) => a.sortOrder - b.sortOrder);
+    const seenCodes = new Set<string>();
+    const deduped: ServicePackage[] = [];
+    for (const pkg of sorted) {
+      const key = (pkg.code || pkg.title).trim().toUpperCase();
+      if (seenCodes.has(key)) continue;
+      seenCodes.add(key);
+      deduped.push(pkg);
+    }
+    return sortByDiscountFirst(deduped);
   }, [services]);
 
   const lowLevelPkgs = useMemo(
@@ -252,8 +261,12 @@ export function CoinSection({
             />
           ) : (
             <div className="p-6 text-center space-y-2">
-              <div className="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-[#F59E0B] to-[#EA580C] text-white flex items-center justify-center shadow-md">
-                <Coins className="w-9 h-9" />
+              <div className="w-16 h-16 mx-auto rounded-full bg-white ring-2 ring-amber-300 shadow-md overflow-hidden flex items-center justify-center">
+                <img
+                  src="/assets/aistudio/images_3977011b.jpg"
+                  alt="Coin (Xu) Hay Day"
+                  className="w-full h-full object-contain scale-105"
+                />
               </div>
               <p className="font-display text-xl font-bold text-[#78350F]">
                 Bơm Coin (Xu) Nhanh

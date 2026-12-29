@@ -18,11 +18,82 @@ export const EMPTY_WAREHOUSE_DEPOSIT = 100_000;
 export const VIETNAM_TIMEZONE = 'Asia/Ho_Chi_Minh';
 export const UPGRADE_SERVICE_NOTICE =
   'Hàng add cố định 1acc - Úp tay. Mua từ 7h sáng đến 22h tối cùng ngày';
-export const BEFORE_22H_NOTICE = 'Lưu ý: Vui lòng mua trước 22h tối cùng ngày';
-export const AFTER_22H_NOTICE =
-  'Sau 22:00 tối vui lòng 7:00 sáng hãy qua mua. Nếu mua trước 7:00 sáng shop sẽ không treo lại vì đơn được tính theo ngày.';
+export const BEFORE_22H_NOTICE =
+  'Lưu ý: Vui lòng mua trước 22h tối, đồ được treo lại sau 7:00 sáng mỗi ngày';
+export const AFTER_22H_NOTICE = 'Mua đồ sau 22:00 tối hôm sau sẽ không có đồ';
+export const ONE_DAY_BEFORE_22H_NOTICE = 'Lưu ý: Mua trước 22:00 tối cùng ngày.';
 export const ORDER_WAITING_FRIEND_TEXT = 'Chờ giao hàng - shop gửi kết bạn trong ngày';
+export const ORDER_WAITING_STATUS_LEVEL_TEXT =
+  'Shop sẽ thông báo level treo đồ ở mục trạng thái đơn hàng.';
 export const EXPIRING_SOON_DAYS = 2;
+
+export function getPackageScheduleNotices(totalDays?: number | null): {
+  primary: string;
+  late: string | null;
+} {
+  if (totalDays === 1) {
+    return {
+      primary: ONE_DAY_BEFORE_22H_NOTICE,
+      late: null,
+    };
+  }
+  return {
+    primary: BEFORE_22H_NOTICE,
+    late: AFTER_22H_NOTICE,
+  };
+}
+
+export function getShortUpgradeProductName(code: string, title?: string): string {
+  const c = (code ?? '').toUpperCase();
+  const t = (title ?? '').toLowerCase();
+  if (c.includes('COMBO') || (t.includes('barn') && t.includes('silo'))) return 'Barn & Silo';
+  if (c.includes('BARN') || t.includes('barn')) return 'Barn';
+  if (c.includes('SILO') || t.includes('silo')) return 'Silo';
+  if (c.includes('LAND') || c.includes('DAT') || t.includes('mở đất') || t.includes('mở rộng đất')) {
+    return 'Land';
+  }
+  return (title ?? code).trim() || code;
+}
+
+export function isUpgradeOrderPaymentConfirmed(order: {
+  paymentMethod?: PaymentMethod;
+  paymentConfirmedByAdmin?: boolean;
+}): boolean {
+  return order.paymentMethod === 'wallet' || Boolean(order.paymentConfirmedByAdmin);
+}
+
+export function getEmptyBarnDepositAmount(acc: {
+  price: number;
+  discountPercent?: number;
+  depositAmount?: number;
+}): number {
+  const finalPrice = getDiscountedPrice(acc.price, acc.discountPercent);
+  const raw = Math.round(Number(acc.depositAmount ?? 0));
+  if (raw >= 1000) {
+    return Math.min(finalPrice, raw);
+  }
+  return Math.min(finalPrice, EMPTY_WAREHOUSE_DEPOSIT);
+}
+
+export function getEmptyBarnStageLabel(
+  stage?: 'ordered' | 'account_ready' | 'delivered',
+  status?: OrderStatus
+): string {
+  if (status === 'cancelled') return 'Đã hủy';
+  if (status === 'completed' || stage === 'delivered') return 'Đã giao acc';
+  if (stage === 'account_ready') return 'Đã có acc — liên hệ Zalo/FB nhận acc';
+  return 'Đã nhận đơn order acc kho trống (2–3 ngày)';
+}
+
+export function sortByDiscountFirst<T extends { discountPercent?: number }>(list: T[]): T[] {
+  return [...list].sort((a, b) => {
+    const da = Math.max(0, Math.round(a.discountPercent ?? 0));
+    const db = Math.max(0, Math.round(b.discountPercent ?? 0));
+    if ((da > 0) !== (db > 0)) return db > 0 ? 1 : -1;
+    if (da > 0 && db > 0 && db !== da) return db - da;
+    return 0;
+  });
+}
 
 export const SEASON_THEMES: Record<
   SeasonTheme,
@@ -141,6 +212,8 @@ export const SHOP_CONTACT = {
   announcementEnabled: true,
   announcementColor: 'sunset' as AnnouncementColor,
   coinEnabled: true,
+  walletPaymentEnabled: true,
+  minTopupAmount: 2000,
   seasonTheme: 'default' as SeasonTheme,
 };
 
@@ -428,12 +501,34 @@ export function buildFormattedOrderMessage(params: {
   fullTotal: number;
   hasDeposit: boolean;
   paymentMethodLabel: string;
+  isConciseUpgrade?: boolean;
+  paymentStatusText?: string;
   farmTag?: string;
   planScheduleText?: string | null;
   friendNotice?: string | null;
   userNote?: string;
   transferMemo?: string;
 }): string {
+  if (params.isConciseUpgrade) {
+    const lines = [
+      `[${params.orderLabel}] #${params.orderCode}`,
+      `Khách hàng: ${params.customerName}`,
+      `Sản phẩm: ${params.itemsSummary}`,
+    ];
+    if (params.farmTag) {
+      lines.push(`Mã #tag: ${params.farmTag}`);
+    }
+    if (params.planScheduleText) {
+      lines.push(`Lịch gói: ${params.planScheduleText}`);
+    }
+    lines.push(`Thanh toán: ${params.paymentStatusText || params.paymentMethodLabel}`);
+    if (params.transferMemo) {
+      lines.push(`Nội dung CK: ${params.transferMemo}`);
+    }
+    lines.push(`Chờ giao hàng: ${ORDER_WAITING_STATUS_LEVEL_TEXT}`);
+    return lines.join('\n');
+  }
+
   const cleanPhone = params.contactPhone.trim();
   const lines = [
     `[${params.orderLabel}] #${params.orderCode}`,

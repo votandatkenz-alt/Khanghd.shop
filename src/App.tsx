@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ClipboardList, Search } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Bell, ClipboardList, Home, Search, Tag, X } from 'lucide-react';
 import { AccountDetailModal } from './components/AccountDetailModal';
 import { AccountSection } from './components/AccountSection';
 import { AdminPanel } from './components/AdminPanel';
@@ -7,18 +7,20 @@ import { AuthModal } from './components/AuthModal';
 import { CartDrawer } from './components/CartDrawer';
 import { CoinSection } from './components/CoinSection';
 import { DirectContactModal, type DirectContactItem } from './components/DirectContactModal';
+import { EmptyBarnDepositModal } from './components/EmptyBarnDepositModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FloatingContact } from './components/FloatingContact';
-import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { HeroSection } from './components/HeroSection';
 import { OrderLookupModal } from './components/OrderLookupModal';
 import { OrdersPanel } from './components/OrdersPanel';
+import { SafeImage } from './components/SafeImage';
 import { ServiceSection } from './components/ServiceSection';
 import { FoodAndMaterialsSections } from './components/FoodAndMaterialsSections';
 import { SeasonalOverlay } from './components/SeasonalOverlay';
 import { UpgradeGuideModal, UPGRADE_GUIDE_STORAGE_KEY } from './components/UpgradeGuideModal';
 import { WalletModal } from './components/WalletModal';
+import { WelcomeNoticeModal } from './components/WelcomeNoticeModal';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeLanguageProvider, useThemeLanguage } from './contexts/ThemeLanguageContext';
 import { TEMPLATE_ACCOUNTS, TEMPLATE_SERVICES } from './data/catalog';
@@ -30,22 +32,30 @@ import {
   fetchShopSettings,
   fetchSiteImages,
   saveShopSettings,
+  subscribeAllChatThreadsForAdmin,
+  subscribeAllOrdersForAdmin,
+  subscribeMyOrders,
 } from './lib/firestoreStore';
 import {
   addDays,
-  ADMIN_EMAIL,
   DEFAULT_ANNOUNCEMENT_TEXT,
   extractOrderSchedule,
+  formatNumber,
+  getAccountImage,
   getDiscountedPrice,
+  getOrderStatusLabel,
   getServiceCategoryLabel,
   getServiceDurationDays,
+  getServiceImage,
   getTierLabel,
   getVietnamToday,
   isDirectContactServiceCategory,
   isOrderExpiringSoon,
+  isUpgradeOrderPaymentConfirmed,
   resolveAccountWarranty,
   SHOP_CONTACT,
   toVietnamDateKey,
+  formatVND,
 } from './lib/format';
 import type {
   AnnouncementColor,
@@ -82,6 +92,9 @@ function Storefront() {
   const [wallet, setWallet] = useState<WalletProfile | null>(null);
   const [myOrders, setMyOrders] = useState<OrderRecord[]>([]);
   const [directContactItem, setDirectContactItem] = useState<DirectContactItem | null>(null);
+  const [depositAccount, setDepositAccount] = useState<HayDayAccount | null>(null);
+  const [adminPendingOrderCount, setAdminPendingOrderCount] = useState(0);
+  const [adminUnreadChatCount, setAdminUnreadChatCount] = useState(0);
   const [lookupOpen, setLookupOpen] = useState(false);
   const [lookupInitialCode, setLookupInitialCode] = useState('');
   const [upgradeGuideOpen, setUpgradeGuideOpen] = useState(false);
@@ -95,6 +108,11 @@ function Storefront() {
   const [chatOpen, setChatOpen] = useState(false);
   const [chatInitialTab, setChatInitialTab] = useState<'chat' | 'links'>('chat');
   const [toast, setToast] = useState<string | null>(null);
+  const [orderAlerts, setOrderAlerts] = useState<
+    Array<{ id: string; orderCode: string; message: string }>
+  >([]);
+  const [dismissedExpiryAlert, setDismissedExpiryAlert] = useState(false);
+  const prevOrdersRef = useRef<Map<string, OrderRecord> | null>(null);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -144,6 +162,14 @@ function Storefront() {
           announcementColor: liveSettings.announcementColor ?? 'sunset',
           coinEnabled:
             typeof liveSettings.coinEnabled === 'boolean' ? liveSettings.coinEnabled : true,
+          walletPaymentEnabled:
+            typeof liveSettings.walletPaymentEnabled === 'boolean'
+              ? liveSettings.walletPaymentEnabled
+              : true,
+          minTopupAmount:
+            typeof liveSettings.minTopupAmount === 'number' && liveSettings.minTopupAmount >= 1000
+              ? liveSettings.minTopupAmount
+              : 2000,
           seasonTheme: liveSettings.seasonTheme ?? 'default',
         });
       }
@@ -221,6 +247,7 @@ function Storefront() {
     if (!user || !user.emailVerified) {
       setWallet(null);
       setMyOrders([]);
+      prevOrdersRef.current = null;
       return;
     }
     let active = true;
@@ -231,24 +258,176 @@ function Storefront() {
       .catch(() => {
         if (active) setWallet(null);
       });
-    fetchMyOrders(user.uid)
-      .then((orders) => {
-        if (active) setMyOrders(orders);
-      })
-      .catch(() => {
+    const unsubOrders = subscribeMyOrders(
+      user.uid,
+      (orders) => {
+        if (!active) return;
+        const prevMap = prevOrdersRef.current;
+        if (prevMap) {
+          const newAlerts: Array<{ id: string; orderCode: string; message: string }> = [];
+          for (const o of orders) {
+            const prev = prevMap.get(o.id);
+            if (!prev) continue;
+            const changes: string[] = [];
+            if (prev.status !== o.status) {
+              changes.push(
+                o.isEmptyBarnOrder && o.status === 'completed'
+                  ? 'Đã giao acc!'
+                  : `Trạng thái: ${getOrderStatusLabel(o.status)}`
+              );
+            }
+            if (o.isEmptyBarnOrder && prev.emptyBarnStage !== o.emptyBarnStage) {
+              if (o.emptyBarnStage === 'account_ready') {
+                changes.push('Đã có acc! Liên hệ Zalo/FB nhận acc (chuẩn bị sẵn Gmail).');
+              } else if (o.emptyBarnStage === 'delivered' && prev.status === o.status) {
+                changes.push('Đã giao acc!');
+              }
+            }
+            if (!prev.paymentConfirmedByAdmin && o.paymentConfirmedByAdmin) {
+              changes.push('Admin đã xác nhận thanh toán!');
+            }
+            if (
+              !o.isEmptyBarnOrder &&
+              (prev.friendRequestLevel !== o.friendRequestLevel ||
+                (!prev.friendRequestSent && o.friendRequestSent) ||
+                (!prev.friendRequestUpdated && o.friendRequestUpdated))
+            ) {
+              changes.push(
+                o.friendRequestUpdated
+                  ? `Shop gửi kết bạn mới${o.friendRequestLevel ? ` (Lv${o.friendRequestLevel})` : ''}!`
+                  : `Shop đã gửi kết bạn${o.friendRequestLevel ? ` (Lv${o.friendRequestLevel})` : ''}!`
+              );
+            }
+            if (!o.isEmptyBarnOrder && !prev.itemsListed && o.itemsListed) {
+              changes.push(
+                o.listingDateText
+                  ? `Đã treo đồ ngày ${o.listingDateText}!`
+                  : 'Shop đã treo đồ xong!'
+              );
+            }
+            if (changes.length > 0) {
+              newAlerts.push({
+                id: `${o.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                orderCode: o.orderCode,
+                message: changes.join(' · '),
+              });
+            }
+          }
+          if (newAlerts.length > 0) {
+            setOrderAlerts((curr) => [...newAlerts, ...curr].slice(0, 3));
+          }
+        }
+        const nextMap = new Map<string, OrderRecord>();
+        for (const o of orders) nextMap.set(o.id, o);
+        prevOrdersRef.current = nextMap;
+        setMyOrders(orders);
+      },
+      () => {
         if (active) setMyOrders([]);
-      });
+      }
+    );
     return () => {
       active = false;
+      unsubOrders();
     };
   }, [authReady, user]);
 
+  // Live red notification badge for admin (orders needing action + unread customer messages)
+  useEffect(() => {
+    if (!authReady || !isAdmin) {
+      setAdminPendingOrderCount(0);
+      setAdminUnreadChatCount(0);
+      return;
+    }
+    const unsubAdminOrders = subscribeAllOrdersForAdmin(
+      (list) => {
+        const count = list.filter((o) => {
+          if (o.status === 'cancelled') return false;
+          if (o.status === 'completed') return false;
+          if (o.isEmptyBarnOrder) return true;
+          if (o.status === 'pending') return true;
+          if (o.friendMissingReported || o.itemMissingReported) return true;
+          if (
+            (o.orderType === 'service' || o.orderType === 'mixed') &&
+            !isUpgradeOrderPaymentConfirmed(o)
+          ) {
+            return true;
+          }
+          return false;
+        }).length;
+        setAdminPendingOrderCount(count);
+      },
+      () => {
+        // Silent while initializing
+      }
+    );
+    const unsubAdminChats = subscribeAllChatThreadsForAdmin(
+      (threads) => {
+        const total = threads.reduce((sum, th) => sum + (th.unreadForAdmin || 0), 0);
+        setAdminUnreadChatCount(total);
+      },
+      () => {
+        // Silent while initializing
+      }
+    );
+    return () => {
+      unsubAdminOrders();
+      unsubAdminChats();
+    };
+  }, [authReady, isAdmin]);
+
   const expiringOrders = useMemo(() => {
     return myOrders
-      .filter((order) => order.status !== 'cancelled')
+      .filter((order) => order.status !== 'cancelled' && isUpgradeOrderPaymentConfirmed(order))
       .map((order) => ({ order, schedule: extractOrderSchedule(order) }))
       .filter((entry) => isOrderExpiringSoon(entry.schedule));
   }, [myOrders]);
+
+  const discountedHighlights = useMemo(() => {
+    const accDeals = accounts
+      .filter((a) => a.status === 'available' && (a.discountPercent ?? 0) > 0)
+      .map((a) => ({
+        key: `acc-${a.id}`,
+        code: a.code,
+        title: a.title,
+        subtitle: `LV ${a.level} · Barn ${formatNumber(a.barn)} / Silo ${formatNumber(a.silo)}`,
+        categoryLabel: getTierLabel(a.tier),
+        image: getAccountImage(a.imageKey, a.imageUrls?.[0] || a.imageUrl, siteImages),
+        discount: Math.round(a.discountPercent ?? 0),
+        originalPrice: a.price,
+        price: getDiscountedPrice(a.price, a.discountPercent),
+        section: 'accounts' as const,
+        account: a,
+      }));
+    const seenSvcCodes = new Set<string>();
+    const svcDeals = services
+      .filter((s) => {
+        if (!s.active || s.inStock === false || (s.discountPercent ?? 0) <= 0) return false;
+        const codeKey = (s.code || s.title).trim().toUpperCase();
+        if (seenSvcCodes.has(codeKey)) return false;
+        seenSvcCodes.add(codeKey);
+        return true;
+      })
+      .map((s) => ({
+        key: `svc-${s.id}`,
+        code: s.code,
+        title: s.title,
+        subtitle: s.unitLabel || s.etaText || s.description,
+        categoryLabel: getServiceCategoryLabel(s.category),
+        image: getServiceImage(s.category, siteImages, s),
+        discount: Math.round(s.discountPercent ?? 0),
+        originalPrice: s.price,
+        price: getDiscountedPrice(s.price, s.discountPercent),
+        section:
+          s.category === 'food'
+            ? ('food-section' as const)
+            : s.category === 'coin'
+            ? ('coin-section' as const)
+            : ('services' as const),
+        account: null as HayDayAccount | null,
+      }));
+    return [...accDeals, ...svcDeals].sort((a, b) => b.discount - a.discount).slice(0, 8);
+  }, [accounts, services, siteImages]);
 
   const handleToggleShopOpen = async () => {
     if (!isAdmin) return;
@@ -313,18 +492,6 @@ function Storefront() {
     }
   };
 
-  const handleAdminAccess = () => {
-    if (isAdmin) {
-      setAdminOpen(true);
-      return;
-    }
-    if (user && user.emailVerified && user.email?.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
-      showToast('Tài khoản hiện tại không có quyền quản trị shop');
-      return;
-    }
-    setAuthOpen(true);
-  };
-
   const availableAccountCount = useMemo(
     () => accounts.filter((a) => a.status === 'available').length,
     [accounts]
@@ -339,6 +506,10 @@ function Storefront() {
     }
     const stock = account.stockCount ?? 1;
     if (account.status !== 'available' || stock <= 0) return;
+    if (account.tier === 'kho_trong') {
+      setDepositAccount(account);
+      return;
+    }
     const finalPrice = getDiscountedPrice(account.price, account.discountPercent);
     const warranty = resolveAccountWarranty(account);
     setDirectContactItem({
@@ -348,9 +519,7 @@ function Storefront() {
       price: finalPrice,
       detailLine: `LV ${account.level} · Barn ${account.barn} / Silo ${account.silo} · ${warranty.lockLabel}`,
       extraNote:
-        account.tier === 'kho_trong'
-          ? 'Acc kho trống liên hệ trực tiếp Zalo / Facebook để kiểm tra kho và đặt hàng.'
-          : 'Không cần thanh toán trên web, shop tư vấn và bàn giao qua Zalo / Facebook.',
+        'Không cần thanh toán trên web, shop tư vấn và bàn giao qua Zalo / Facebook.',
     });
   };
 
@@ -511,8 +680,10 @@ function Storefront() {
         brand={shopSettings.brand}
         cartCount={cartCount}
         isAdmin={isAdmin}
+        adminBadgeCount={adminPendingOrderCount + adminUnreadChatCount}
         isSignedIn={Boolean(user)}
         walletBalance={wallet?.balance ?? 0}
+        showBackHome={pageTab !== 'all'}
         onOpenCart={() => setCartOpen(true)}
         onOpenOrders={() => {
           setOrdersInitialTab('all');
@@ -530,7 +701,6 @@ function Storefront() {
       <main className="flex-1 w-full max-w-full min-w-0">
         <HeroSection
           shopSettings={shopSettings}
-          siteImages={siteImages}
           availableAccountCount={availableAccountCount}
           isAdmin={isAdmin}
           togglingStatus={togglingShopStatus}
@@ -634,6 +804,16 @@ function Storefront() {
               <ClipboardList className="w-3.5 h-3.5 shrink-0" />
               <span>{t('Đơn hàng của tôi', 'My Orders')}</span>
             </button>
+            {pageTab !== 'all' && (
+              <button
+                type="button"
+                onClick={() => scrollToSection('top')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-bold rounded-xl border border-[#1E6B43]/30 bg-white text-[#145333] hover:bg-[#E8F3EC] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Home className="w-3.5 h-3.5 shrink-0" />
+                <span>{t('Quay lại trang chủ', 'Back to Home')}</span>
+              </button>
+            )}
           </div>
 
           {pageTab === 'acc_kho' && (
@@ -724,6 +904,72 @@ function Storefront() {
           </div>
         )}
 
+        {/* Highlighted discounted items with image and full info */}
+        {discountedHighlights.length > 0 && (
+          <div className="max-w-6xl mx-auto px-3 sm:px-6 pt-4">
+            <div className="discount-highlights-frame rounded-3xl overflow-hidden border border-[#F59E0B]/45 bg-gradient-to-br from-[#FFF7ED] via-[#FFFBEB] to-[#ECFDF5] shadow-[0_14px_34px_-22px_rgba(234,88,12,0.45)]">
+              <div className="h-1.5 w-full bg-gradient-to-r from-[#E11D48] via-[#F59E0B] to-[#0D9488]" />
+              <div className="px-4 sm:px-6 py-4 sm:py-5">
+                <div className="flex items-center justify-between gap-2 mb-3.5">
+                  <div className="flex items-center gap-2.5 text-sm sm:text-base font-extrabold text-[#18241C]">
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-[#E11D48] to-[#EA580C] text-white shadow-sm shrink-0">
+                      <Tag className="w-4 h-4" />
+                    </span>
+                    <span className="tracking-tight">Đang giảm giá nổi bật</span>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+                  {discountedHighlights.map((deal) => (
+                    <button
+                      key={deal.key}
+                      type="button"
+                      onClick={() => {
+                        if (deal.account) {
+                          setSelectedAccount(deal.account);
+                        } else {
+                          scrollToSection(deal.section);
+                        }
+                      }}
+                      className="group text-left rounded-2xl bg-white border border-[#FED7AA] hover:border-[#EA580C] overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 shadow-[0_6px_18px_-14px_rgba(24,36,28,0.45)] hover:shadow-md cursor-pointer"
+                    >
+                      <div className="relative aspect-[16/10] w-full bg-[#EFF2EC] overflow-hidden">
+                        <SafeImage
+                          src={deal.image}
+                          alt={deal.title}
+                          fallbackLabel={deal.code}
+                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+                        />
+                        <span className="absolute top-2 right-2 rounded-lg bg-gradient-to-r from-[#E11D48] to-[#EA580C] px-2 py-0.5 font-price text-[10px] sm:text-[11px] font-extrabold text-white shadow-sm">
+                          -{deal.discount}%
+                        </span>
+                      </div>
+                      <div className="p-2.5 sm:p-3 flex-1 flex flex-col gap-1 min-w-0">
+                        <p className="text-[10px] font-semibold text-[#526056] truncate">
+                          <span className="font-mono text-[#18241C]">{deal.code}</span> · {deal.categoryLabel}
+                        </p>
+                        <p className="text-xs sm:text-[13px] font-bold text-[#18241C] leading-snug line-clamp-2">
+                          {deal.title}
+                        </p>
+                        <p className="text-[11px] text-[#526056] line-clamp-1">
+                          {deal.subtitle}
+                        </p>
+                        <div className="mt-auto pt-1.5 flex flex-wrap items-baseline gap-x-1.5">
+                          <span className="font-price text-sm sm:text-[15px] font-extrabold text-[#E11D48] tabular-nums">
+                            {formatVND(deal.price)}
+                          </span>
+                          <span className="font-price text-[10px] sm:text-[11px] text-[#78857C] line-through tabular-nums">
+                            {formatVND(deal.originalPrice)}
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Expiring soon reminder banner (<= 2 days) */}
         {expiringOrders.length > 0 && (
           <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4">
@@ -758,6 +1004,7 @@ function Storefront() {
           <AccountSection
             accounts={accounts}
             siteImages={siteImages}
+            shopSettings={shopSettings}
             loading={loadingCatalog}
             sectionFilter={pageTab === 'acc_kho' ? accKhoSubTab : 'all'}
             onViewDetail={(acc) => setSelectedAccount(acc)}
@@ -808,22 +1055,16 @@ function Storefront() {
 
       </main>
 
-      <Footer
-        shopSettings={shopSettings}
-        isAdmin={isAdmin}
-        onNavigateSection={scrollToSection}
-        onOpenOrders={() => {
-          setOrdersInitialTab('all');
-          setOrdersOpen(true);
-        }}
-        onAdminAccess={() => void handleAdminAccess()}
-      />
-
       <AccountDetailModal
         account={selectedAccount}
         siteImages={siteImages}
+        shopSettings={shopSettings}
         onClose={() => setSelectedAccount(null)}
         onAddToCart={handleAddAccount}
+        onBackHome={() => {
+          setSelectedAccount(null);
+          scrollToSection('top');
+        }}
       />
 
       <CartDrawer
@@ -874,6 +1115,10 @@ function Storefront() {
           setChatOpen(true);
           showToast(`Đã mở tin nhắn hỗ trợ đơn nâng kho / mở đất #${code}`);
         }}
+        onBackHome={() => {
+          setCartOpen(false);
+          scrollToSection('top');
+        }}
       />
 
       <DirectContactModal
@@ -881,6 +1126,40 @@ function Storefront() {
         item={directContactItem}
         settings={shopSettings}
         onClose={() => setDirectContactItem(null)}
+      />
+
+      <EmptyBarnDepositModal
+        account={depositAccount}
+        siteImages={siteImages}
+        shopSettings={shopSettings}
+        walletBalance={wallet?.balance ?? 0}
+        walletDisplayName={wallet?.displayName || user?.displayName || ''}
+        onClose={() => setDepositAccount(null)}
+        onRequireSignIn={() => setAuthOpen(true)}
+        onOpenWallet={() => setWalletOpen(true)}
+        onWalletBalanceUpdated={(nextBalance) =>
+          setWallet((prev) => (prev ? { ...prev, balance: nextBalance } : prev))
+        }
+        onOrderCreated={(code) => {
+          showToast(`Đã nhận đơn order acc kho trống #${code}`);
+          if (user) {
+            fetchMyOrders(user.uid)
+              .then((orders) => setMyOrders(orders))
+              .catch(() => {});
+          }
+        }}
+        onOpenOrders={() => {
+          setOrdersInitialTab('all');
+          setOrdersOpen(true);
+        }}
+        onOpenLookup={(code) => {
+          setLookupInitialCode(code);
+          setLookupOpen(true);
+        }}
+        onBackHome={() => {
+          setDepositAccount(null);
+          scrollToSection('top');
+        }}
       />
 
       <OrderLookupModal
@@ -903,6 +1182,10 @@ function Storefront() {
         onWalletChange={setWallet}
         onClose={() => setWalletOpen(false)}
         onNotice={showToast}
+        onBackHome={() => {
+          setWalletOpen(false);
+          scrollToSection('top');
+        }}
       />
 
       <OrdersPanel
@@ -943,6 +1226,78 @@ function Storefront() {
       />
 
       <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} />
+
+      <WelcomeNoticeModal brandName={shopSettings.brand} />
+
+      {/* Floating live order update notifications & expiring package alert */}
+      {(orderAlerts.length > 0 || (expiringOrders.length > 0 && !dismissedExpiryAlert)) && (
+        <div className="fixed bottom-24 left-4 right-4 sm:right-auto sm:w-96 z-50 flex flex-col gap-2 pointer-events-none">
+          {orderAlerts.map((alert) => (
+            <div
+              key={alert.id}
+              role="status"
+              className="pointer-events-auto rounded-2xl bg-[#14532D] text-white border border-emerald-400/40 shadow-xl px-4 py-3 flex items-start gap-2.5"
+            >
+              <Bell className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5 animate-pulse" />
+              <button
+                type="button"
+                onClick={() => {
+                  setOrderAlerts((curr) => curr.filter((a) => a.id !== alert.id));
+                  setLookupInitialCode(alert.orderCode);
+                  setLookupOpen(true);
+                }}
+                className="flex-1 min-w-0 text-left cursor-pointer"
+              >
+                <p className="text-xs font-extrabold">
+                  Cập nhật đơn #{alert.orderCode}
+                </p>
+                <p className="text-[11px] text-emerald-100 mt-0.5 leading-snug">
+                  {alert.message} · Bấm để xem
+                </p>
+              </button>
+              <button
+                type="button"
+                aria-label="Đóng thông báo đơn"
+                onClick={() =>
+                  setOrderAlerts((curr) => curr.filter((a) => a.id !== alert.id))
+                }
+                className="text-white/75 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          ))}
+
+          {expiringOrders.length > 0 && !dismissedExpiryAlert && (
+            <div className="pointer-events-auto rounded-2xl bg-gradient-to-r from-[#EA580C] to-[#D97706] text-white border border-amber-200/50 shadow-xl px-4 py-3 flex items-start gap-2.5">
+              <Bell className="w-4 h-4 text-amber-100 shrink-0 mt-0.5" />
+              <button
+                type="button"
+                onClick={() => {
+                  setOrdersInitialTab('renewals');
+                  setOrdersOpen(true);
+                }}
+                className="flex-1 min-w-0 text-left cursor-pointer"
+              >
+                <p className="text-xs font-extrabold">
+                  Sắp hết gói ({expiringOrders.length} đơn còn ≤ 2 ngày)
+                </p>
+                <p className="text-[11px] text-amber-50 mt-0.5 leading-snug">
+                  Bấm để xem lịch &amp; gia hạn kịp thời.
+                </p>
+              </button>
+              <button
+                type="button"
+                aria-label="Ẩn nhắc hết gói"
+                onClick={() => setDismissedExpiryAlert(true)}
+                className="text-white/80 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {toast && (
         <div

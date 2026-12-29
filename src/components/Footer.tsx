@@ -22,7 +22,7 @@ export function Footer({
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-8 pb-8 border-b border-[#DCE7DF]">
           <div className="md:col-span-5">
-            <p className="font-display text-lg font-extrabold bg-gradient-to-r from-[#15803D] via-[#0D9488] to-[#D97706] bg-clip-text text-transparent mb-2">{shopSettings.brand}</p>
+            <p className="font-display text-xl font-black brand-shimmer mb-2 inline-block">{shopSettings.brand}</p>
             <p className="text-sm text-[#526056] leading-relaxed max-w-sm">
               Cung cấp tài khoản Hay Day sạch liên kết Supercell ID và dịch vụ nâng kho Barn, Silo, mở
               đất nông trại giao nhanh mỗi ngày.
@@ -93,7 +93,7 @@ export function Footer({
                   rel="noopener noreferrer"
                   className="font-medium text-[#18241C] hover:text-[#1E6B43] underline-offset-4 hover:underline"
                 >
-                  Nguyễn Khang
+                  Nhắn Facebook shop
                 </a>
               </p>
               <p>Khung giờ làm việc: {shopSettings.hours}</p>

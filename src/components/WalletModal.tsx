@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Check,
   Copy,
+  Home,
   Lock,
   LogOut,
   Pencil,
@@ -38,6 +39,7 @@ interface WalletModalProps {
   onWalletChange: (wallet: WalletProfile | null) => void;
   onClose: () => void;
   onNotice?: (message: string) => void;
+  onBackHome?: () => void;
 }
 
 const PRESET_AMOUNTS = [50_000, 100_000, 200_000, 500_000, 1_000_000];
@@ -49,6 +51,7 @@ export function WalletModal({
   onWalletChange,
   onClose,
   onNotice,
+  onBackHome,
 }: WalletModalProps) {
   const { user, authReady, logout } = useAuth();
   const [tab, setTab] = useState<'deposit' | 'topups' | 'history'>('deposit');
@@ -115,9 +118,10 @@ export function WalletModal({
       setError('Shop đang tạm nghỉ (OFF) — tạm ngừng nạp tiền mới. Bạn vẫn xem được số dư và đơn đã mua.');
       return;
     }
+    const minTopupAmount = Math.max(1000, Math.round(shopSettings.minTopupAmount ?? 2000));
     const cleanAmount = Math.round(amount);
-    if (Number.isNaN(cleanAmount) || cleanAmount < 2_000) {
-      setError('Số tiền nạp tối thiểu là 2.000đ.');
+    if (Number.isNaN(cleanAmount) || cleanAmount < minTopupAmount) {
+      setError(`Số tiền nạp tối thiểu là ${formatVND(minTopupAmount)}.`);
       return;
     }
     if (cleanAmount > 50_000_000) {
@@ -201,7 +205,18 @@ export function WalletModal({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                if (onBackHome) onBackHome();
+                else onClose();
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-[#145333] bg-[#E8F3EC] border border-[#1E6B43]/25 rounded-lg hover:bg-[#d8ebdf] transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Home className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">Trang chủ</span>
+            </button>
             {user && (
               <>
                 <button
@@ -482,7 +497,7 @@ export function WalletModal({
                       </span>
                       <input
                         type="number"
-                        min={2000}
+                        min={Math.max(1000, Math.round(shopSettings.minTopupAmount ?? 2000))}
                         max={50000000}
                         step={1000}
                         value={amount}
@@ -490,7 +505,7 @@ export function WalletModal({
                         className="w-full px-3.5 py-2.5 font-mono text-base font-semibold tabular-nums bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
                       />
                       <span className="block text-[11px] text-[#526056] mt-1">
-                        Tối thiểu 2.000đ · Hệ thống sẽ tạo mã QR {bankName} để bạn quét chuyển khoản nhanh.
+                        Tối thiểu {formatVND(Math.max(1000, Math.round(shopSettings.minTopupAmount ?? 2000)))} · Hệ thống sẽ tạo mã QR {bankName} để bạn quét chuyển khoản nhanh.
                       </span>
                     </label>
 

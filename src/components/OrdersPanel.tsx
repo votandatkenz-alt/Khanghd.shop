@@ -19,17 +19,20 @@ import {
   reportItemMissing,
 } from '../lib/firestoreStore';
 import {
-  AFTER_22H_NOTICE,
   extractOrderSchedule,
   formatDateShort,
   formatTimestamp,
   formatVND,
+  getEmptyBarnStageLabel,
   getFriendRequestStatusText,
   getOrderStatusLabel,
+  getPackageScheduleNotices,
   getPaymentMethodLabel,
   getServiceListingStatusText,
   isAfter22hOrBefore7hVN,
   isOrderExpiringSoon,
+  isUpgradeOrderPaymentConfirmed,
+  SHOP_CONTACT,
 } from '../lib/format';
 import type { OrderRecord } from '../types/store';
 import { SafeImage } from './SafeImage';
@@ -300,7 +303,150 @@ export function OrdersPanel({
                   : expiringSoon
                   ? 'bg-orange-500'
                   : 'bg-[#1E6B43]';
+                const isEmptyBarn = Boolean(
+                  order.isEmptyBarnOrder ||
+                    order.itemsSummary.startsWith('[ORDER ACC KHO TRỐNG]')
+                );
+                const isUpgradeOrder =
+                  !isEmptyBarn && (order.orderType === 'service' || order.orderType === 'mixed');
+                const awaitingPaymentConfirm =
+                  isUpgradeOrder &&
+                  order.status !== 'cancelled' &&
+                  !isUpgradeOrderPaymentConfirmed(order);
                 const friendStatusText = getFriendRequestStatusText(order);
+
+                if (isEmptyBarn) {
+                  const stage = order.status === 'completed' ? 'delivered' : order.emptyBarnStage ?? 'ordered';
+                  const zaloLink = `https://zalo.me/${SHOP_CONTACT.zalo.replace(/\D/g, '')}`;
+                  return (
+                    <li
+                      key={order.id}
+                      className="border-2 border-[#F59E0B]/40 rounded-xl p-5 bg-[#FFFDF8]"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-[#7A4F01]">
+                          <span className="rounded bg-[#FEF3C7] px-2 py-0.5 text-[10px] font-extrabold text-[#92400E] uppercase">
+                            Order Kho Trống
+                          </span>
+                          <span className="font-mono font-semibold text-[#18241C]">#{order.orderCode}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{formatTimestamp(order.createdAt)}</span>
+                        </div>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                            order.status === 'completed' || stage === 'delivered'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : stage === 'account_ready'
+                              ? 'bg-amber-200 text-amber-950'
+                              : order.status === 'cancelled'
+                              ? 'bg-gray-100 text-gray-600'
+                              : 'bg-blue-100 text-blue-900'
+                          }`}
+                        >
+                          {getEmptyBarnStageLabel(stage, order.status)}
+                        </span>
+                      </div>
+
+                      <p className="text-sm font-bold text-[#18241C] mb-2 leading-relaxed">
+                        {order.itemsSummary}
+                      </p>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 rounded-xl bg-[#FEF9EC] border border-[#F5D08A] p-3 text-xs mb-3">
+                        <div>
+                          <p className="text-[#7A4F01]">Đã cọc (ví)</p>
+                          <p className="font-price font-extrabold text-[#1E6B43]">
+                            {formatVND(order.depositAmount ?? order.totalPrice)}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[#7A4F01]">Còn lại khi nhận acc</p>
+                          <p className="font-price font-extrabold text-[#C2410C]">
+                            {formatVND(order.remainingAmount ?? 0)}
+                          </p>
+                        </div>
+                        {(order.zaloPhone || order.contactPhone) && (
+                          <div className="col-span-2 sm:col-span-1">
+                            <p className="text-[#7A4F01]">SĐT Zalo</p>
+                            <p className="font-mono font-bold text-[#18241C]">
+                              {order.zaloPhone || order.contactPhone}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+
+                      {order.status !== 'cancelled' && (
+                        <>
+                          {stage === 'account_ready' ? (
+                            <div className="mb-3 rounded-xl border-2 border-emerald-400 bg-emerald-50 p-3.5 text-xs space-y-2">
+                              <p className="font-extrabold text-emerald-950 text-sm">
+                                Đã có acc — liên hệ Zalo / Facebook nhận acc!
+                              </p>
+                              <p className="font-semibold text-amber-900 bg-amber-100/80 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                                Lưu ý: Chuẩn bị sẵn Gmail để liên kết acc.
+                              </p>
+                              <div className="flex flex-wrap gap-2 pt-0.5">
+                                <a
+                                  href={zaloLink}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="px-3 py-1.5 rounded-lg bg-[#0068FF] text-white font-bold hover:opacity-90"
+                                >
+                                  Nhắn Zalo nhận acc
+                                </a>
+                                <a
+                                  href={SHOP_CONTACT.facebook}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="px-3 py-1.5 rounded-lg bg-[#1877F2] text-white font-bold hover:opacity-90"
+                                >
+                                  Nhắn Facebook
+                                </a>
+                              </div>
+                            </div>
+                          ) : stage === 'delivered' ? (
+                            <div className="mb-3 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-900">
+                              Đã giao acc thành công. Cảm ơn bạn đã ủng hộ shop!
+                            </div>
+                          ) : (
+                            <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50/90 px-3.5 py-2.5 text-xs text-amber-950 space-y-1">
+                              <p className="font-bold">
+                                Đã nhận đơn order acc kho trống. Thời gian có acc dự kiến 2–3 ngày hoặc sớm hơn.
+                              </p>
+                              <p>
+                                Vui lòng kiểm tra trạng thái đơn hàng để nhận acc. Khi có acc, shop sẽ thông báo tại đây và liên hệ qua Zalo của bạn.
+                              </p>
+                            </div>
+                          )}
+                        </>
+                      )}
+
+                      {order.adminNote && (
+                        <p className="text-xs text-[#1E6B43] bg-[#E8F3EC] rounded-lg px-3 py-2 mb-3">
+                          Phản hồi từ shop: {order.adminNote}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#F5D08A]/70">
+                        <span className="text-[11px] font-semibold text-rose-700">
+                          Đã cọc không hoàn tiền
+                        </span>
+                        {onOpenLookup && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              onOpenLookup(order.orderCode);
+                            }}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#1D4E89] bg-[#EFF6FF] border border-[#BFDBFE] rounded-lg hover:bg-[#DBEAFE] transition-colors cursor-pointer"
+                          >
+                            <Search className="w-3.5 h-3.5" />
+                            <span>Tra cứu</span>
+                          </button>
+                        )}
+                      </div>
+                    </li>
+                  );
+                }
 
                 return (
                   <li key={order.id} className="border border-[#E2E6DF] rounded-xl p-5 bg-[#F7F8F5]/50">
@@ -402,8 +548,35 @@ export function OrdersPanel({
                       </div>
                     )}
 
-                    {order.status !== 'cancelled' && order.status !== 'completed' && (
+                    {awaitingPaymentConfirm && (
+                      <div className="mb-3 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-950 flex items-start gap-2">
+                        <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                        <div>
+                          <p>Chờ admin xác nhận đã thanh toán</p>
+                          <p className="text-[11px] font-medium text-amber-800 mt-0.5">
+                            Đơn Nâng kho - Mở đất chỉ chính thức kích hoạt sau khi admin xác nhận thanh toán.
+                          </p>
+                        </div>
+                      </div>
+                    )}
+
+                    {isUpgradeOrder &&
+                      order.status !== 'cancelled' &&
+                      order.status !== 'completed' &&
+                      !awaitingPaymentConfirm && (
                       <div className="mb-3 space-y-2.5">
+                        {order.friendRequestUpdated && (
+                          <div className="rounded-xl border border-blue-300 bg-blue-100/80 px-3 py-2 text-xs font-bold text-blue-950 flex items-start gap-2">
+                            <UserCheck className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
+                            <span>
+                              Shop gửi kết bạn mới
+                              {order.friendRequestLevel
+                                ? ` (Level ${order.friendRequestLevel})`
+                                : ''}
+                              ! Bạn hãy vào game chấp nhận kết bạn mới để qua mua nhé.
+                            </span>
+                          </div>
+                        )}
                         <div
                           className={`text-xs rounded-lg px-3 py-2 leading-relaxed border flex items-start gap-2 ${
                             order.friendRequestSent
@@ -450,7 +623,7 @@ export function OrdersPanel({
                             {order.listingPhotoUrl && (
                               <div className="space-y-1">
                                 <p className="text-[11px] font-medium opacity-85">
-                                  Ảnh acc treo đồ cố định (dùng đến khi hết gói):
+                                  Ảnh acc treo đồ của đơn #{order.orderCode}:
                                 </p>
                                 <button
                                   type="button"
@@ -469,12 +642,22 @@ export function OrdersPanel({
                           </div>
                         )}
 
-                        {isLateHours && (
-                          <div className="flex items-start gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-900">
-                            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
-                            <span>{AFTER_22H_NOTICE}</span>
-                          </div>
-                        )}
+                        {(() => {
+                          const notices = getPackageScheduleNotices(schedule?.totalDays);
+                          return (
+                            <>
+                              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900">
+                                {notices.primary}
+                              </p>
+                              {isLateHours && notices.late && (
+                                <div className="flex items-start gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-900">
+                                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
+                                  <span>{notices.late}</span>
+                                </div>
+                              )}
+                            </>
+                          );
+                        })()}
 
                         {/* Two error report buttons */}
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

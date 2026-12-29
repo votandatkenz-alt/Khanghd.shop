@@ -124,6 +124,9 @@
         "hasLockWarranty58": {
           "type": "boolean"
         },
+        "depositAmount": {
+          "type": "integer"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -299,6 +302,9 @@
           "type": "string",
           "maxLength": 40
         },
+        "friendRequestUpdated": {
+          "type": "boolean"
+        },
         "friendMissingReported": {
           "type": "boolean"
         },
@@ -323,6 +329,26 @@
         "listingDateText": {
           "type": "string",
           "maxLength": 20
+        },
+        "paymentConfirmedByAdmin": {
+          "type": "boolean"
+        },
+        "isEmptyBarnOrder": {
+          "type": "boolean"
+        },
+        "depositAmount": {
+          "type": "integer"
+        },
+        "remainingAmount": {
+          "type": "integer"
+        },
+        "zaloPhone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "emptyBarnStage": {
+          "type": "string",
+          "enum": ["ordered", "account_ready", "delivered"]
         },
         "createdAt": {
           "type": "string",
@@ -404,6 +430,9 @@
           "type": "string",
           "maxLength": 40
         },
+        "friendRequestUpdated": {
+          "type": "boolean"
+        },
         "friendMissingReported": {
           "type": "boolean"
         },
@@ -428,6 +457,22 @@
         "listingDateText": {
           "type": "string",
           "maxLength": 20
+        },
+        "paymentConfirmedByAdmin": {
+          "type": "boolean"
+        },
+        "isEmptyBarnOrder": {
+          "type": "boolean"
+        },
+        "depositAmount": {
+          "type": "integer"
+        },
+        "remainingAmount": {
+          "type": "integer"
+        },
+        "emptyBarnStage": {
+          "type": "string",
+          "enum": ["ordered", "account_ready", "delivered"]
         },
         "createdAt": {
           "type": "string",
@@ -672,6 +717,12 @@
         },
         "coinEnabled": {
           "type": "boolean"
+        },
+        "walletPaymentEnabled": {
+          "type": "boolean"
+        },
+        "minTopupAmount": {
+          "type": "integer"
         },
         "seasonTheme": {
           "type": "string",

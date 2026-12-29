@@ -3,15 +3,12 @@ import { ArrowDownRight, Calculator, Check, Megaphone, Pencil, Power, X } from '
 import {
   ANNOUNCEMENT_THEMES,
   DEFAULT_ANNOUNCEMENT_TEXT,
-  getSiteImage,
 } from '../lib/format';
-import type { AnnouncementColor, ShopSettings, SiteImageMap } from '../types/store';
+import type { AnnouncementColor, ShopSettings } from '../types/store';
 import { useThemeLanguage } from '../contexts/ThemeLanguageContext';
-import { SafeImage } from './SafeImage';
 
 interface HeroSectionProps {
   shopSettings: ShopSettings;
-  siteImages: SiteImageMap;
   availableAccountCount: number;
   isAdmin: boolean;
   togglingStatus: boolean;
@@ -30,7 +27,6 @@ const COLOR_OPTIONS: AnnouncementColor[] = ['sunset', 'amber', 'emerald', 'ocean
 
 export function HeroSection({
   shopSettings,
-  siteImages,
   availableAccountCount,
   isAdmin,
   togglingStatus,
@@ -78,8 +74,8 @@ export function HeroSection({
   return (
     <section id="top" className="max-w-6xl mx-auto px-3 sm:px-6 pt-6 pb-10 sm:pt-12 sm:pb-16">
       <div className="rounded-3xl overflow-hidden bg-gradient-to-br from-[#FFFBEB] via-[#F2FBF5] to-[#ECFEFF] border border-[#E2E6DF] p-4 sm:p-8 shadow-[0_14px_40px_-28px_rgba(24,36,28,0.45)]">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-stretch">
-          <div className="lg:col-span-5 flex flex-col justify-between py-1 min-w-0">
+        <div className="flex flex-col">
+          <div className="flex flex-col justify-between py-1 min-w-0">
             <div>
               {/* Prominent Shop Status & Operating Hours Strip */}
               <div
@@ -131,13 +127,6 @@ export function HeroSection({
                   )}
                 </div>
               </div>
-
-              <h1 className="font-display text-[clamp(1.75rem,2.9vw,2.5rem)] leading-[1.15] font-bold tracking-tight text-[#18241C] text-balance mb-4">
-                {t(
-                  'Shop Acc Kho Hayday (Acc Bot). Dịch Vụ Nâng Kho - Mở Đất. Vật Phẩm - Food - Nguyên Liệu',
-                  'Hay Day Storage Accounts, Barn/Silo/Land Upgrades, Food & Materials Shop'
-                )}
-              </h1>
 
               {/* Colorful Admin-Editable Scrolling Announcement Marquee */}
               {editing && isAdmin ? (
@@ -293,17 +282,6 @@ export function HeroSection({
                 <Calculator className="w-4 h-4 shrink-0" />
                 <span>Tính vật liệu nâng kho</span>
               </button>
-            </div>
-          </div>
-
-          <div className="lg:col-span-7">
-            <div className="h-full rounded-2xl overflow-hidden border-2 border-white shadow-[0_12px_30px_-18px_rgba(24,36,28,0.4)] bg-white aspect-[16/10] lg:aspect-auto lg:min-h-[380px]">
-              <SafeImage
-                src={getSiteImage('hero', siteImages)}
-                alt="Nông trại Hay Day xanh mát với kho đỏ, tháp chứa nông sản và cánh đồng lúa chín"
-                fallbackLabel="Shop Khang Hayday — Tài khoản & Vật liệu Hay Day"
-                className="w-full h-full object-cover"
-              />
             </div>
           </div>
         </div>

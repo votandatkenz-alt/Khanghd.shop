@@ -6,6 +6,7 @@ import {
   getDiscountedPrice,
   getServiceImage,
   getSiteImage,
+  sortByDiscountFirst,
   stripAdminImageNote,
 } from '../lib/format';
 import { MaterialCalculator } from './MaterialCalculator';
@@ -29,7 +30,7 @@ export function FoodAndMaterialsSections({
   const [qtyMap, setQtyMap] = useState<Record<string, number>>({});
 
   const foodPackages = useMemo(
-    () => services.filter((s) => s.active && s.category === 'food'),
+    () => sortByDiscountFirst(services.filter((s) => s.active && s.category === 'food')),
     [services]
   );
 

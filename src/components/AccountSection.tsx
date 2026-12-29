@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Images, ShieldCheck, ShieldOff, ShoppingBag } from 'lucide-react';
-import type { HayDayAccount, SiteImageMap } from '../types/store';
+import { ChevronLeft, ChevronRight, Images, MessageCircle, ShieldCheck, ShieldOff, ShoppingBag } from 'lucide-react';
+import type { HayDayAccount, ShopSettings, SiteImageMap } from '../types/store';
 import {
+  buildZaloHref,
   DEFAULT_FARM_INFO_LINES,
   formatDiamondsDisplay,
   formatNumber,
@@ -10,13 +11,24 @@ import {
   getAccountImages,
   getAccountStatusLabel,
   getDiscountedPrice,
+  getEmptyBarnDepositAmount,
   resolveAccountWarranty,
+  SHOP_CONTACT,
+  sortByDiscountFirst,
 } from '../lib/format';
+import {
+  HayDayBarnIcon,
+  HayDayCoinIcon,
+  HayDayDiamondIcon,
+  HayDayLevelStar,
+  HayDaySiloIcon,
+} from './HayDayIcons';
 import { SafeImage } from './SafeImage';
 
 interface AccountSectionProps {
   accounts: HayDayAccount[];
   siteImages: SiteImageMap;
+  shopSettings?: ShopSettings;
   loading: boolean;
   sectionFilter?: 'all' | 'kho_co_do' | 'kho_trong';
   onViewDetail: (account: HayDayAccount) => void;
@@ -34,6 +46,7 @@ function getWarehouseLabel(acc: HayDayAccount): string {
 export function AccountSection({
   accounts,
   siteImages,
+  shopSettings,
   loading,
   sectionFilter = 'all',
   onViewDetail,
@@ -42,7 +55,7 @@ export function AccountSection({
   const [cardImgIdxMap, setCardImgIdxMap] = useState<Record<string, number>>({});
 
   const sortedAccounts = useMemo(
-    () => [...accounts].sort((a, b) => a.level - b.level),
+    () => sortByDiscountFirst([...accounts].sort((a, b) => a.level - b.level)),
     [accounts]
   );
 
@@ -176,29 +189,44 @@ export function AccountSection({
             </button>
           </h3>
 
-          {/* Compact tabular specs row */}
-          <div className="grid grid-cols-2 gap-x-1.5 sm:gap-x-4 gap-y-1 sm:gap-y-2.5 p-2 sm:p-3 rounded-lg sm:rounded-xl bg-gradient-to-br from-[#F7FBF8] to-[#FFFDF5] border border-[#E6EFE8] text-[10px] sm:text-xs mb-2 sm:mb-3">
-            <div className="min-w-0">
-              <p className="text-[#526056] text-[9px] sm:text-xs mb-0.5">Level</p>
-              <p className="font-mono font-bold text-[#15803D] tabular-nums">{acc.level}</p>
+          {/* Compact Hay Day styled spec table */}
+          <div className="grid grid-cols-2 gap-x-1.5 sm:gap-x-3 gap-y-1.5 sm:gap-y-2 p-2 sm:p-3 rounded-lg sm:rounded-xl bg-gradient-to-br from-[#F7FBF8] to-[#FFFDF5] border border-[#E6EFE8] text-[10px] sm:text-xs mb-2 sm:mb-3">
+            <div className="min-w-0 flex items-center gap-1.5 sm:gap-2">
+              <HayDayLevelStar level={acc.level} className="w-6 h-6 sm:w-7 sm:h-7" />
+              <div className="min-w-0 leading-tight">
+                <p className="text-[#526056] text-[9px] sm:text-[10px]">Level</p>
+                <p className="font-mono font-bold text-[#1D4ED8] tabular-nums">LV {acc.level}</p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <p className="text-[#526056] text-[9px] sm:text-xs mb-0.5">Barn / Silo</p>
-              <p className="font-mono font-semibold text-[#18241C] tabular-nums truncate">
-                {formatNumber(acc.barn)}/{formatNumber(acc.silo)}
-              </p>
+            <div className="min-w-0 flex items-center gap-1.5">
+              <div className="flex items-center -space-x-1 shrink-0">
+                <HayDayBarnIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <HayDaySiloIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              </div>
+              <div className="min-w-0 leading-tight">
+                <p className="text-[#526056] text-[9px] sm:text-[10px]">Barn / Silo</p>
+                <p className="font-mono font-semibold text-[#18241C] tabular-nums truncate">
+                  {formatNumber(acc.barn)}/{formatNumber(acc.silo)}
+                </p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <p className="text-[#526056] text-[9px] sm:text-xs mb-0.5">Coin</p>
-              <p className="font-mono font-bold text-[#D97706] tabular-nums">
-                {formatShortCoins(acc.coins)}
-              </p>
+            <div className="min-w-0 flex items-center gap-1.5">
+              <HayDayCoinIcon className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+              <div className="min-w-0 leading-tight">
+                <p className="text-[#526056] text-[9px] sm:text-[10px]">Coin</p>
+                <p className="font-mono font-bold text-[#D97706] tabular-nums truncate">
+                  {formatShortCoins(acc.coins)}
+                </p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <p className="text-[#526056] text-[9px] sm:text-xs mb-0.5">KC</p>
-              <p className="font-mono font-bold text-[#0284C7] tabular-nums truncate">
-                {formatDiamondsDisplay(acc.diamonds, acc.diamondsRandom)}
-              </p>
+            <div className="min-w-0 flex items-center gap-1.5">
+              <HayDayDiamondIcon className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+              <div className="min-w-0 leading-tight">
+                <p className="text-[#526056] text-[9px] sm:text-[10px]">KC</p>
+                <p className="font-mono font-bold text-[#9333EA] tabular-nums truncate">
+                  {formatDiamondsDisplay(acc.diamonds, acc.diamondsRandom)}
+                </p>
+              </div>
             </div>
             <div className="col-span-2 flex items-center justify-between gap-1.5 pt-1 border-t border-[#EFF2EC]">
               <span className="text-[#526056] shrink-0">Kho:</span>
@@ -249,7 +277,9 @@ export function AccountSection({
                       )}
                       <span className="truncate">{warranty.lockLabel}</span>
                     </p>
-                    <p className="hidden sm:block leading-snug text-[#526056]">{warranty.items[1]}</p>
+                    <p className="text-[9px] sm:text-[11px] leading-snug text-[#526056]">
+                      {warranty.items[1]}
+                    </p>
                   </>
                 ) : (
                   <>
@@ -264,7 +294,7 @@ export function AccountSection({
                 )}
                 {isEmptyWarehouse(acc) && (
                   <p className="leading-snug font-semibold text-[#9A660C] pt-1 border-t border-[#E2E6DF] text-[9px] sm:text-[11px]">
-                    Order 2-3 ngày · Cọc 100k
+                    Order 2–3 ngày · Cọc {formatVND(getEmptyBarnDepositAmount(acc))}
                   </p>
                 )}
               </div>
@@ -308,10 +338,32 @@ export function AccountSection({
                 }`}
               >
                 <ShoppingBag className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                <span>{isAvailable ? 'Mua' : 'Hết'}</span>
+                <span>{isAvailable ? (isEmptyWarehouse(acc) ? 'Đặt cọc' : 'Mua') : 'Hết'}</span>
               </button>
             </div>
           </div>
+          {isEmptyWarehouse(acc) && (
+            <div className="mt-2 pt-2 border-t border-[#EFF2EC] flex flex-wrap items-center gap-1.5">
+              <a
+                href={buildZaloHref(shopSettings?.zalo || SHOP_CONTACT.zalo)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-[#0068FF] text-white text-[10px] sm:text-[11px] font-bold hover:opacity-90 transition-opacity whitespace-nowrap"
+              >
+                <MessageCircle className="w-3 h-3 shrink-0" />
+                <span>Liên hệ Zalo</span>
+              </a>
+              <a
+                href={SHOP_CONTACT.facebook}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-[#1877F2] text-white text-[10px] sm:text-[11px] font-bold hover:opacity-90 transition-opacity whitespace-nowrap"
+              >
+                <MessageCircle className="w-3 h-3 shrink-0" />
+                <span>Facebook</span>
+              </a>
+            </div>
+          )}
         </div>
       </article>
     );
@@ -378,7 +430,7 @@ export function AccountSection({
                     <div>
                       <h3 className="font-display text-xl font-bold text-[#92400E]">Acc kho trống</h3>
                       <p className="text-xs font-semibold text-[#B45309] mt-0.5">
-                        Acc order 2-3 ngày có acc · Cọc trước 100.000đ khi đặt hàng
+                        Acc order 2–3 ngày có acc · Thanh toán cọc trực tiếp bằng ví số dư
                       </p>
                     </div>
                   </div>

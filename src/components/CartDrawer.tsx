@@ -6,6 +6,7 @@ import {
   Check,
   Copy,
   ExternalLink,
+  Home,
   MessageCircle,
   Minus,
   Plus,
@@ -23,22 +24,23 @@ import {
   linkOrderToChat,
 } from '../lib/firestoreStore';
 import {
-  AFTER_22H_NOTICE,
-  BEFORE_22H_NOTICE,
   buildFormattedOrderMessage,
+  buildVietQrUrl,
   buildZaloHref,
   formatDateShort,
   formatVND,
   generateOrderCode,
   getAccountImage,
   getInclusiveEndDate,
+  getPackageScheduleNotices,
   getPaymentMethodLabel,
   getServiceDurationDays,
   getServiceImage,
+  getShortUpgradeProductName,
   getUpgradeFriendNotice,
   isAfter22hOrBefore7hVN,
   normalizeFarmTag,
-  ORDER_WAITING_FRIEND_TEXT,
+  ORDER_WAITING_STATUS_LEVEL_TEXT,
   parseVietnamDateInput,
   SHOP_CONTACT,
   toFarmTagKey,
@@ -71,6 +73,7 @@ interface CartDrawerProps {
   onOrderCreated: (orderCode: string) => void;
   onOpenLookup: (orderCode: string) => void;
   onOpenChatAfterOrder?: (orderCode: string, orderKind: 'kho_co_do' | 'kho_trong' | 'service') => void;
+  onBackHome?: () => void;
 }
 
 interface ReceiptState {
@@ -104,12 +107,14 @@ export function CartDrawer({
   onOrderCreated,
   onOpenLookup,
   onOpenChatAfterOrder,
+  onBackHome,
 }: CartDrawerProps) {
   const { user } = useAuth();
 
   const [step, setStep] = useState<'cart' | 'checkout' | 'receipt'>('cart');
   const [farmTag, setFarmTag] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<'wallet' | 'contact'>('contact');
+  const walletPaymentAllowed = shopSettings.walletPaymentEnabled !== false;
+  const [paymentMethod, setPaymentMethod] = useState<'wallet' | 'vietqr' | 'contact'>('vietqr');
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<ReceiptState | null>(null);
@@ -128,6 +133,12 @@ export function CartDrawer({
       setFarmTag(normalizeFarmTag(prefillFarmTag));
     }
   }, [prefillFarmTag, farmTag]);
+
+  useEffect(() => {
+    if (!walletPaymentAllowed && paymentMethod === 'wallet') {
+      setPaymentMethod('vietqr');
+    }
+  }, [walletPaymentAllowed, paymentMethod]);
 
   useEffect(() => {
     if (!open && step === 'receipt') {
@@ -312,13 +323,19 @@ export function CartDrawer({
       }
     }
 
-    if (paymentMethod === 'wallet' && walletBalance < fullTotal) {
-      setFormError(
-        `Số dư ví chưa đủ (${formatVND(walletBalance)}). Bạn cần nạp thêm ${formatVND(
-          fullTotal - walletBalance
-        )} hoặc chọn Liên hệ Zalo / Facebook để mua.`
-      );
-      return;
+    if (paymentMethod === 'wallet') {
+      if (!walletPaymentAllowed) {
+        setFormError('Thanh toán bằng số dư ví hiện đang tạm tắt. Vui lòng chọn Chuyển khoản trực tiếp hoặc Zalo / Facebook.');
+        return;
+      }
+      if (walletBalance < fullTotal) {
+        setFormError(
+          `Số dư ví chưa đủ (${formatVND(walletBalance)}). Bạn cần nạp thêm ${formatVND(
+            fullTotal - walletBalance
+          )} hoặc chọn Chuyển khoản QR trực tiếp.`
+        );
+        return;
+      }
     }
 
     const orderCode = generateOrderCode();
@@ -349,11 +366,21 @@ export function CartDrawer({
           .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
       : [];
 
+    const scheduleNotice = getPackageScheduleNotices(primaryPlan?.totalDays);
     const autoScheduleNote = primaryPlan
       ? `[Lịch: ${primaryPlan.totalDays} ngày | ${startDateText} → ${endDateText}${
           planRenewalOf ? ` | Gia hạn #${planRenewalOf}` : ''
-        }] ${BEFORE_22H_NOTICE}`
-      : BEFORE_22H_NOTICE;
+        }] ${scheduleNotice.primary}`
+      : scheduleNotice.primary;
+
+    const conciseItemsSummary = items
+      .map((i) => {
+        const shortName = getShortUpgradeProductName(i.code, i.title);
+        const days = i.durationDays ?? getServiceDurationDays(i.code, i.unitLabel);
+        const durationText = days ? `${days} ngày` : i.unitLabel;
+        return `${shortName} · ${durationText} x${i.quantity}`;
+      })
+      .join(' | ');
 
     setSubmitting(true);
     try {
@@ -379,31 +406,40 @@ export function CartDrawer({
       } else {
         await createOrder({
           ...orderPayload,
-          paymentMethod: 'contact',
+          paymentMethod,
         });
       }
 
       const friendNotice = getUpgradeFriendNotice({ hasBarnOrSilo, hasLand });
+      const paymentStatusText =
+        paymentMethod === 'wallet'
+          ? 'Đã thanh toán bằng ví số dư'
+          : paymentMethod === 'vietqr'
+          ? 'Chuyển khoản QR trực tiếp · Chờ admin xác nhận đã thanh toán'
+          : 'Chờ admin xác nhận đã thanh toán (Zalo / Facebook)';
+      const transferMemo = paymentMethod === 'vietqr' ? orderCode.replace(/-/g, ' ') : undefined;
       const formattedMessage = buildFormattedOrderMessage({
         orderCode,
         orderLabel: 'ĐƠN NÂNG KHO - MỞ ĐẤT',
         customerName: resolvedCustomerName,
         contactPhone: '',
-        itemsSummary,
+        itemsSummary: conciseItemsSummary,
         amountDueNow: fullTotal,
         fullTotal,
         hasDeposit: false,
         paymentMethodLabel: getPaymentMethodLabel(paymentMethod),
+        isConciseUpgrade: true,
+        paymentStatusText,
         farmTag: combinedTags || undefined,
         planScheduleText,
-        friendNotice: `${ORDER_WAITING_FRIEND_TEXT}${friendNotice ? ` · ${friendNotice}` : ''}`,
+        transferMemo,
       });
 
       try {
         await linkOrderToChat({
           orderCode,
           orderKind: 'service',
-          itemsSummary,
+          itemsSummary: conciseItemsSummary,
           amountDueNow: fullTotal,
           fullTotal,
           hasDeposit: false,
@@ -415,7 +451,7 @@ export function CartDrawer({
         // Non-blocking
       }
 
-      if (paymentMethod === 'contact') {
+      if (paymentMethod !== 'wallet') {
         try {
           await navigator.clipboard.writeText(formattedMessage);
         } catch {
@@ -429,7 +465,7 @@ export function CartDrawer({
         planScheduleText,
         planRenewalOf,
         paymentMethod,
-        itemsSummary,
+        itemsSummary: conciseItemsSummary,
         farmTag: combinedTags,
         formattedMessage,
         friendNotice,
@@ -462,22 +498,35 @@ export function CartDrawer({
         className="w-full max-w-md bg-white h-full border-l border-[#E2E6DF] flex flex-col"
       >
         {/* Header */}
-        <div className="px-6 py-4 border-b border-[#E2E6DF] flex items-center justify-between gap-4">
-          <h2 className="font-display text-lg font-bold text-[#18241C]">
+        <div className="px-5 py-4 border-b border-[#E2E6DF] flex items-center justify-between gap-2">
+          <h2 className="font-display text-base sm:text-lg font-bold text-[#18241C] truncate">
             {step === 'cart'
               ? `Gói Nâng kho - Mở đất (${totalCount})`
               : step === 'checkout'
               ? 'Xác nhận mã đơn hàng'
               : 'Đã tạo mã đơn hàng'}
           </h2>
-          <button
-            type="button"
-            aria-label="Đóng giỏ hàng"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-[#526056] hover:bg-[#EFF2EC] hover:text-[#18241C] cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                if (onBackHome) onBackHome();
+                else onClose();
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#E8F3EC] border border-[#1E6B43]/25 text-xs font-bold text-[#145333] hover:bg-[#d8ebdf] transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Home className="w-3.5 h-3.5 shrink-0" />
+              <span>Trang chủ</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Đóng giỏ hàng"
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-[#526056] hover:bg-[#EFF2EC] hover:text-[#18241C] cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Body */}
@@ -509,7 +558,9 @@ export function CartDrawer({
                   #{receipt.orderCode}
                 </p>
                 <div className="rounded-lg bg-white/80 border border-[#1E6B43]/15 px-3 py-2 text-xs font-bold text-[#145333]">
-                  Tình trạng: {ORDER_WAITING_FRIEND_TEXT}
+                  {receipt.paymentMethod === 'wallet'
+                    ? ORDER_WAITING_STATUS_LEVEL_TEXT
+                    : 'Chờ admin xác nhận đã thanh toán'}
                 </div>
                 {receipt.friendNotice && (
                   <p className="text-xs text-[#145333] leading-relaxed">{receipt.friendNotice}</p>
@@ -546,27 +597,102 @@ export function CartDrawer({
                 <div className="flex items-start justify-between gap-3">
                   <span className="text-[#526056] shrink-0">Thanh toán</span>
                   <span className="text-right font-semibold text-[#18241C]">
-                    {getPaymentMethodLabel(receipt.paymentMethod)} ·{' '}
+                    {receipt.paymentMethod === 'wallet'
+                      ? 'Đã thanh toán bằng ví số dư'
+                      : `${getPaymentMethodLabel(receipt.paymentMethod)}`} ·{' '}
                     <span className="font-price font-bold text-[#C2410C]">
                       {formatVND(receipt.totalPrice)}
                     </span>
                   </span>
                 </div>
-                <p className="rounded-lg bg-[#FEF6E7] border border-[#F5D08A] px-3 py-2 text-[11px] font-bold text-[#7A4F01]">
-                  {BEFORE_22H_NOTICE}.
-                </p>
-                {isLateHours && (
-                  <p className="flex items-start gap-1.5 rounded-lg bg-rose-50 border border-rose-300 px-3 py-2 text-[11px] font-semibold text-rose-900">
-                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
-                    <span>{AFTER_22H_NOTICE}</span>
-                  </p>
-                )}
+                {(() => {
+                  const daysMatch = receipt.planScheduleText?.match(/\((\d+)\s*ngày\)/i);
+                  const daysNum = daysMatch ? Number(daysMatch[1]) : 15;
+                  const notices = getPackageScheduleNotices(daysNum);
+                  return (
+                    <>
+                      <p className="rounded-lg bg-[#FEF6E7] border border-[#F5D08A] px-3 py-2 text-[11px] font-bold text-[#7A4F01]">
+                        {notices.primary}
+                      </p>
+                      {notices.late && isLateHours && (
+                        <p className="flex items-start gap-1.5 rounded-lg bg-rose-50 border border-rose-300 px-3 py-2 text-[11px] font-semibold text-rose-900">
+                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
+                          <span>{notices.late}</span>
+                        </p>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
 
               {receipt.paymentMethod === 'wallet' ? (
                 <div className="p-3.5 bg-[#E8F3EC]/70 border border-[#1E6B43]/20 rounded-xl text-xs text-[#18241C] leading-relaxed">
                   Đã trừ <span className="font-mono font-bold">{formatVND(receipt.totalPrice)}</span>{' '}
-                  từ số dư ví tài khoản. Shop sẽ gửi kết bạn trong ngày để bạn qua mua vật liệu.
+                  từ số dư ví tài khoản. {ORDER_WAITING_STATUS_LEVEL_TEXT}
+                </div>
+              ) : receipt.paymentMethod === 'vietqr' ? (
+                <div className="p-4 rounded-xl bg-[#F7F8F5] border border-[#E2E6DF] space-y-3 text-xs">
+                  <p className="font-bold text-[#18241C]">
+                    Quét mã QR thanh toán trực tiếp cho đơn #{receipt.orderCode}
+                  </p>
+                  <div className="qr-keep-white bg-white p-3 rounded-xl border border-[#E2E6DF] flex items-center justify-center">
+                    <SafeImage
+                      src={buildVietQrUrl({
+                        bankAccount: shopSettings.bankAccount || SHOP_CONTACT.bankAccount,
+                        amount: receipt.totalPrice,
+                        addInfo: receipt.orderCode.replace(/-/g, ' '),
+                        accountName: shopSettings.bankHolder || SHOP_CONTACT.bankHolder,
+                      })}
+                      alt={`Mã VietQR thanh toán đơn #${receipt.orderCode}`}
+                      fallbackLabel="Không tải được mã QR"
+                      className="w-full max-w-[200px] aspect-square object-contain"
+                    />
+                  </div>
+                  <div className="space-y-1.5 bg-white border border-[#E2E6DF] rounded-lg p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#526056]">Ngân hàng:</span>
+                      <span className="font-semibold text-[#18241C]">{shopSettings.bankName}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#526056]">Chủ TK:</span>
+                      <span className="font-semibold text-[#18241C]">{shopSettings.bankHolder}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#526056]">Nội dung CK:</span>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopy(receipt.orderCode.replace(/-/g, ' '), 'qr-memo')}
+                        className="inline-flex items-center gap-1 font-mono font-bold text-[#1E6B43] cursor-pointer"
+                      >
+                        <span>{receipt.orderCode.replace(/-/g, ' ')}</span>
+                        {copiedField === 'qr-memo' ? (
+                          <Check className="w-3.5 h-3.5" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                  <p className="text-[11px] font-medium text-[#9A660C] bg-[#FEF6E7] border border-[#F5D08A] rounded-lg px-3 py-2 leading-relaxed">
+                    Sau khi chuyển khoản, đơn sẽ hiển thị <strong>Chờ admin xác nhận đã thanh toán</strong>. Sau khi admin xác nhận, gói sẽ chính thức kích hoạt trên web.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopy(receipt.formattedMessage, 'order-msg')}
+                    className="w-full py-2 px-3 rounded-lg bg-white border border-[#E2E6DF] font-semibold text-[#18241C] hover:bg-[#EFF2EC] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    {copiedField === 'order-msg' ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-[#1E6B43]" />
+                        <span>Đã copy thông tin đơn</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copy đơn gửi Zalo / Facebook</span>
+                      </>
+                    )}
+                  </button>
                 </div>
               ) : (
                 <div className="p-4 rounded-xl bg-[#F7F8F5] border border-[#E2E6DF] space-y-3 text-xs">
@@ -646,10 +772,14 @@ export function CartDrawer({
                 )}
                 <button
                   type="button"
-                  onClick={onClose}
-                  className="w-full py-2.5 text-sm font-semibold text-[#18241C] bg-[#EFF2EC] rounded-xl hover:bg-[#E2E6DF] transition-colors cursor-pointer"
+                  onClick={() => {
+                    if (onBackHome) onBackHome();
+                    else onClose();
+                  }}
+                  className="w-full py-2.5 text-sm font-bold text-[#145333] bg-[#E8F3EC] border border-[#1E6B43]/25 rounded-xl hover:bg-[#d8ebdf] transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  Tiếp tục xem cửa hàng
+                  <Home className="w-4 h-4 shrink-0" />
+                  <span>Quay lại trang chủ</span>
                 </button>
               </div>
             </div>
@@ -831,15 +961,22 @@ export function CartDrawer({
                     Lịch: {planScheduleText}
                   </p>
                 )}
-                <p className="text-[11px] font-bold text-[#7A4F01] bg-[#FEF6E7] border border-[#F5D08A] rounded-lg px-2.5 py-1.5">
-                  {BEFORE_22H_NOTICE}.
-                </p>
-                {hasUpgradeOrLand && isLateHours && (
-                  <p className="flex items-start gap-1.5 text-[11px] font-semibold text-rose-900 bg-rose-50 border border-rose-300 rounded-lg px-2.5 py-2">
-                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
-                    <span>{AFTER_22H_NOTICE}</span>
-                  </p>
-                )}
+                {(() => {
+                  const notices = getPackageScheduleNotices(primaryPlan?.totalDays);
+                  return (
+                    <>
+                      <p className="text-[11px] font-bold text-[#7A4F01] bg-[#FEF6E7] border border-[#F5D08A] rounded-lg px-2.5 py-1.5">
+                        {notices.primary}
+                      </p>
+                      {hasUpgradeOrLand && notices.late && isLateHours && (
+                        <p className="flex items-start gap-1.5 text-[11px] font-semibold text-rose-900 bg-rose-50 border border-rose-300 rounded-lg px-2.5 py-2">
+                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
+                          <span>{notices.late}</span>
+                        </p>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
 
               {conflictList.length > 0 && (
@@ -921,7 +1058,7 @@ export function CartDrawer({
                 <div className="space-y-2">
                   <label
                     className={`flex items-start gap-2.5 px-3.5 py-3 rounded-xl border text-sm transition-colors cursor-pointer ${
-                      paymentMethod === 'wallet'
+                      paymentMethod === 'vietqr'
                         ? 'border-[#1E6B43] bg-[#E8F3EC]/65 text-[#18241C] font-semibold'
                         : 'border-[#E2E6DF] bg-white text-[#526056]'
                     }`}
@@ -929,47 +1066,78 @@ export function CartDrawer({
                     <input
                       type="radio"
                       name="paymentMethod"
-                      value="wallet"
-                      checked={paymentMethod === 'wallet'}
-                      onChange={() => setPaymentMethod('wallet')}
+                      value="vietqr"
+                      checked={paymentMethod === 'vietqr'}
+                      onChange={() => setPaymentMethod('vietqr')}
                       className="accent-[#1E6B43] mt-0.5"
                     />
                     <div className="flex-1 min-w-0">
-                      <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm">
-                        <Wallet className="w-4 h-4 text-[#1E6B43]" />
-                        <span>Trừ số dư ví tài khoản ({formatVND(walletBalance)})</span>
+                      <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold">
+                        <span>Thanh toán trực tiếp bằng mã QR ({shopSettings.bankName})</span>
                       </span>
-                      {paymentMethod === 'wallet' && (
-                        <div className="mt-1.5 text-[11px] font-medium">
-                          {walletBalance >= fullTotal ? (
-                            <span className="text-[#145333]">
-                              Đủ số dư! Còn lại sau đơn:{' '}
-                              <strong className="font-mono">{formatVND(walletBalance - fullTotal)}</strong>
-                            </span>
-                          ) : (
-                            <div className="flex flex-wrap items-center gap-2 text-[#B42318]">
-                              <span>
-                                Thiếu{' '}
-                                <strong className="font-mono">
-                                  {formatVND(fullTotal - walletBalance)}
-                                </strong>
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onClose();
-                                  onOpenWallet();
-                                }}
-                                className="font-bold text-[#1E6B43] underline cursor-pointer"
-                              >
-                                Nạp thêm ví
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )}
+                      <p className="text-[11px] font-normal text-[#526056] mt-0.5">
+                        Mua luôn không cần nạp ví trước. Quét QR theo đúng mã đơn, admin xác nhận là kích hoạt ngay.
+                      </p>
                     </div>
                   </label>
+
+                  {walletPaymentAllowed ? (
+                    <label
+                      className={`flex items-start gap-2.5 px-3.5 py-3 rounded-xl border text-sm transition-colors cursor-pointer ${
+                        paymentMethod === 'wallet'
+                          ? 'border-[#1E6B43] bg-[#E8F3EC]/65 text-[#18241C] font-semibold'
+                          : 'border-[#E2E6DF] bg-white text-[#526056]'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="paymentMethod"
+                        value="wallet"
+                        checked={paymentMethod === 'wallet'}
+                        onChange={() => setPaymentMethod('wallet')}
+                        className="accent-[#1E6B43] mt-0.5"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm">
+                          <Wallet className="w-4 h-4 text-[#1E6B43]" />
+                          <span>Trừ số dư ví tài khoản ({formatVND(walletBalance)})</span>
+                        </span>
+                        {paymentMethod === 'wallet' && (
+                          <div className="mt-1.5 text-[11px] font-medium">
+                            {walletBalance >= fullTotal ? (
+                              <span className="text-[#145333]">
+                                Đủ số dư! Còn lại sau đơn:{' '}
+                                <strong className="font-mono">{formatVND(walletBalance - fullTotal)}</strong>
+                              </span>
+                            ) : (
+                              <div className="flex flex-wrap items-center gap-2 text-[#B42318]">
+                                <span>
+                                  Thiếu{' '}
+                                  <strong className="font-mono">
+                                    {formatVND(fullTotal - walletBalance)}
+                                  </strong>
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onClose();
+                                    onOpenWallet();
+                                  }}
+                                  className="font-bold text-[#1E6B43] underline cursor-pointer"
+                                >
+                                  Nạp thêm ví
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </label>
+                  ) : (
+                    <div className="rounded-xl border border-[#E2E6DF] bg-[#F7F8F5] px-3.5 py-2.5 text-[11px] text-[#526056]">
+                      Thanh toán bằng số dư ví hiện đang tạm tắt bởi quản trị viên.
+                    </div>
+                  )}
 
                   <label
                     className={`flex items-start gap-2.5 px-3.5 py-3 rounded-xl border text-sm transition-colors cursor-pointer ${
@@ -992,7 +1160,7 @@ export function CartDrawer({
                         <span>Liên hệ Zalo / Facebook để mua</span>
                       </span>
                       <p className="text-[11px] font-normal text-[#526056] mt-0.5">
-                        Hệ thống tạo mã đơn hàng và mở lựa chọn Zalo / Facebook để bạn gửi shop.
+                        Hệ thống tạo mã đơn ở trạng thái chờ admin xác nhận đã thanh toán.
                       </p>
                     </div>
                   </label>

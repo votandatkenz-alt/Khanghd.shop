@@ -22,6 +22,7 @@ export type SiteImageKey =
 export type SeasonTheme = 'default' | 'winter' | 'spring' | 'summer' | 'autumn';
 export type OrderType = 'account' | 'service' | 'mixed';
 export type OrderStatus = 'pending' | 'processing' | 'completed' | 'cancelled';
+export type EmptyBarnOrderStage = 'ordered' | 'account_ready' | 'delivered';
 export type PaymentMethod = 'vietqr' | 'sepay' | 'momo' | 'contact' | 'wallet';
 export type TopupStatus = 'pending' | 'approved' | 'rejected';
 export type WalletTxType = 'deposit' | 'purchase' | 'refund' | 'adjust';
@@ -59,6 +60,7 @@ export interface HayDayAccount {
   hasWarranty?: boolean;
   hasLockWarranty60?: boolean;
   hasLockWarranty58?: boolean;
+  depositAmount?: number;
   createdAt?: unknown;
   updatedAt?: unknown;
   source?: 'firestore' | 'template';
@@ -120,6 +122,7 @@ export interface OrderRecord {
   status: OrderStatus;
   friendRequestSent?: boolean;
   friendRequestLevel?: string;
+  friendRequestUpdated?: boolean;
   friendMissingReported?: boolean;
   friendMissingNote?: string;
   itemMissingReported?: boolean;
@@ -127,6 +130,12 @@ export interface OrderRecord {
   listingPhotoUrl?: string;
   itemsListed?: boolean;
   listingDateText?: string;
+  paymentConfirmedByAdmin?: boolean;
+  isEmptyBarnOrder?: boolean;
+  depositAmount?: number;
+  remainingAmount?: number;
+  zaloPhone?: string;
+  emptyBarnStage?: EmptyBarnOrderStage;
   createdAt?: { seconds: number; nanoseconds: number } | Date | null;
   updatedAt?: { seconds: number; nanoseconds: number } | Date | null;
 }
@@ -144,6 +153,7 @@ export interface OrderLookupRecord {
   totalPrice: number;
   friendRequestSent: boolean;
   friendRequestLevel: string;
+  friendRequestUpdated?: boolean;
   friendMissingReported: boolean;
   friendMissingNote: string;
   itemMissingReported?: boolean;
@@ -151,6 +161,11 @@ export interface OrderLookupRecord {
   listingPhotoUrl?: string;
   itemsListed?: boolean;
   listingDateText?: string;
+  paymentConfirmedByAdmin?: boolean;
+  isEmptyBarnOrder?: boolean;
+  depositAmount?: number;
+  remainingAmount?: number;
+  emptyBarnStage?: EmptyBarnOrderStage;
   createdAt?: { seconds: number; nanoseconds: number } | Date | null;
   updatedAt?: { seconds: number; nanoseconds: number } | Date | null;
 }
@@ -221,6 +236,8 @@ export interface ShopSettings {
   announcementEnabled?: boolean;
   announcementColor?: AnnouncementColor;
   coinEnabled?: boolean;
+  walletPaymentEnabled?: boolean;
+  minTopupAmount?: number;
   seasonTheme?: SeasonTheme;
 }
 
