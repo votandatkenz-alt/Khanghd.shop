@@ -1464,12 +1464,6 @@ export function AdminPanel({
                         label: `Tin nhắn (${chatThreads.length})`,
                         badge: unreadChatCount,
                       },
-                      {
-                        value: 'topups',
-                        label: `Nạp tiền & Ví (${topups.length})`,
-                        badge: pendingTopupCount,
-                      },
-                      { value: 'sepay', label: 'SePay', badge: 0 },
                     ],
                   },
                   {

@@ -33,21 +33,21 @@ const LEFT_CLASSES = [
 ];
 
 const DURATION_CLASSES = [
-  '[animation-duration:24s]',
-  '[animation-duration:28s]',
-  '[animation-duration:32s]',
-  '[animation-duration:36s]',
-  '[animation-duration:30s]',
-  '[animation-duration:26s]',
+  'seasonal-dur-0',
+  'seasonal-dur-1',
+  'seasonal-dur-2',
+  'seasonal-dur-3',
+  'seasonal-dur-4',
+  'seasonal-dur-5',
 ];
 
 const DELAY_CLASSES = [
-  '[animation-delay:0s]',
-  '[animation-delay:-5s]',
-  '[animation-delay:-10s]',
-  '[animation-delay:-15s]',
-  '[animation-delay:-20s]',
-  '[animation-delay:-25s]',
+  'seasonal-delay-0',
+  'seasonal-delay-1',
+  'seasonal-delay-2',
+  'seasonal-delay-3',
+  'seasonal-delay-4',
+  'seasonal-delay-5',
 ];
 
 const THEME_CONFIG: Record<

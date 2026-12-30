@@ -2,7 +2,7 @@
 
 @theme {
   --font-display: "Bricolage Grotesque", system-ui, sans-serif;
-  --font-sans: "Manrope", system-ui, sans-serif;
+  --font-sans: "Be Vietnam Pro", "Manrope", system-ui, sans-serif;
   --font-mono: "Be Vietnam Pro", "Manrope", system-ui, sans-serif;
   --font-price: "Be Vietnam Pro", "Manrope", system-ui, sans-serif;
 }
@@ -67,13 +67,7 @@
   display: inline-flex;
   align-items: center;
   width: max-content;
-  animation: marquee-scroll 44s linear infinite;
-}
-
-@media (min-width: 768px) {
-  .animate-marquee {
-    animation-duration: 56s;
-  }
+  animation: marquee-scroll 34s linear infinite;
 }
 
 .marquee-wrapper:hover .animate-marquee {
@@ -128,6 +122,20 @@
   animation-timing-function: ease-in-out;
   animation-iteration-count: infinite;
 }
+
+.seasonal-dur-0 { animation-duration: 14s; }
+.seasonal-dur-1 { animation-duration: 16s; }
+.seasonal-dur-2 { animation-duration: 18s; }
+.seasonal-dur-3 { animation-duration: 20s; }
+.seasonal-dur-4 { animation-duration: 17s; }
+.seasonal-dur-5 { animation-duration: 15s; }
+
+.seasonal-delay-0 { animation-delay: 0s; }
+.seasonal-delay-1 { animation-delay: -3s; }
+.seasonal-delay-2 { animation-delay: -6s; }
+.seasonal-delay-3 { animation-delay: -9s; }
+.seasonal-delay-4 { animation-delay: -12s; }
+.seasonal-delay-5 { animation-delay: -15s; }
 
 @keyframes brand-gradient-shift {
   0% {
@@ -204,26 +212,21 @@ html.dark .brand-shimmer {
 }
 
 .chat-btn-pulse {
-  animation: chat-blink-glow 1.9s ease-in-out infinite;
+  animation: chat-blink-glow 2.2s ease-in-out infinite;
 }
 
 .chat-btn-ring {
-  animation: chat-ring-pulse 1.9s cubic-bezier(0.22, 0.61, 0.36, 1) infinite;
+  animation: chat-ring-pulse 2.2s cubic-bezier(0.22, 0.61, 0.36, 1) infinite;
 }
 
 .chat-btn-ring-delay {
-  animation: chat-ring-pulse 1.9s cubic-bezier(0.22, 0.61, 0.36, 1) 0.65s infinite;
+  animation: chat-ring-pulse 2.2s cubic-bezier(0.22, 0.61, 0.36, 1) 0.75s infinite;
 }
 
+/* Keep scroll calm without collapsing infinite CSS animations to 0.01ms strobe on Windows PC */
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
-  }
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
   }
 }
 
@@ -433,6 +436,7 @@ html.dark .text-\[\#6B746C\],
 html.dark .text-\[\#78857C\],
 html.dark .text-\[\#7A827B\],
 html.dark .text-\[\#8E958E\],
+html.dark .text-\[\#6B5E4A\],
 html.dark .text-\[\#A0A7A1\],
 html.dark .text-slate-700 {
   color: #d4d4d8 !important;
@@ -543,6 +547,7 @@ html.dark .border-\[\#CDE0D3\],
 html.dark .border-\[\#EFF2EC\],
 html.dark .border-\[\#E6EFE8\],
 html.dark .border-\[\#E6DFD2\],
+html.dark .border-\[\#EAE3D5\],
 html.dark .border-\[\#EFEAE0\],
 html.dark .border-\[\#D1D5DB\],
 html.dark .border-\[\#FED7AA\],

@@ -47,6 +47,7 @@ import type {
 } from '../types/store';
 import { sanitizeCode, sanitizeId, toFarmTagKey } from './format';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
+import { createSupabaseOrder, lookupOrderOnSupabase } from './supabaseClient';
 
 export async function fetchAccounts(): Promise<HayDayAccount[]> {
   const path = 'accounts';
@@ -975,6 +976,37 @@ export async function adminCreateExternalOrder(
       });
     }
 
+    // Also mirror the external guest order into Supabase (non-blocking)
+    try {
+      const idToken = await user.getIdToken();
+      await createSupabaseOrder(idToken, {
+        id: docRef.id,
+        orderCode: cleanOrderCode,
+        userId: user.uid,
+        customerEmail: user.email.toLowerCase(),
+        customerName: cleanCustomer,
+        contactPhone: cleanPhone,
+        zaloPhone: cleanPhone,
+        orderType: input.orderType,
+        farmTag: cleanFarmTag,
+        itemsSummary: cleanSummary,
+        itemCount: 1,
+        totalPrice: cleanTotal,
+        paymentMethod: 'contact',
+        note: 'Đơn khách mua bên ngoài (admin tự tạo để tra cứu trên web)',
+        adminNote: cleanNote,
+        status: input.status,
+        sourceType: 'guest_external',
+        createdByAdmin: true,
+        paymentConfirmedByAdmin: input.paymentConfirmedByAdmin,
+        startDateText: cleanStart,
+        endDateText: cleanEnd,
+        totalDays: cleanDays,
+      });
+    } catch {
+      // Non-blocking when Supabase env is not yet configured in preview
+    }
+
     return { orderId: docRef.id, orderCode: cleanOrderCode };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, 'orders');
@@ -1006,6 +1038,10 @@ export async function lookupOrderByCodeOrFarmTag(
   const tagKey = toFarmTagKey(rawInput);
 
   if (cleanCode.length < 4 && tagKey.length < 4) return null;
+
+  // 0) Query Supabase first (primary store for new registered & admin external orders)
+  const supabaseFound = await lookupOrderOnSupabase(rawInput).catch(() => null);
+  if (supabaseFound) return supabaseFound;
 
   // 1) Direct lookup by exact orderCode (also matches orders where orderCode === #tag)
   if (cleanCode.length >= 4) {

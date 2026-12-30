@@ -42,6 +42,7 @@ interface OrderLookupModalProps {
   open: boolean;
   initialCode?: string;
   user: User | null;
+  customerUserId?: string | null;
   settings: ShopSettings;
   onClose: () => void;
   onRequireSignIn?: () => void;
@@ -83,6 +84,7 @@ export const OrderLookupModal: React.FC<OrderLookupModalProps> = ({
   open,
   initialCode = '',
   user,
+  customerUserId = null,
   settings,
   onClose,
   onRequireSignIn,
@@ -139,7 +141,10 @@ export const OrderLookupModal: React.FC<OrderLookupModalProps> = ({
 
   const schedule = result ? buildLookupSchedule(result) : null;
   const expiringSoon = isOrderExpiringSoon(schedule);
-  const isOwner = Boolean(user && result && user.uid === result.userId);
+  const isOwner = Boolean(
+    result &&
+      ((user && user.uid === result.userId) || (customerUserId && customerUserId === result.userId))
+  );
   const isLateHours = isAfter22hOrBefore7hVN();
   const zaloHref = buildZaloHref(settings.zalo || SHOP_CONTACT.zalo);
 

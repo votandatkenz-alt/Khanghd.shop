@@ -18,8 +18,9 @@ import { useAuth } from '../contexts/AuthContext';
 import {
   checkActiveFarmTag,
   createOrder,
-  lookupOrderByCode,
+  lookupOrderByCodeOrFarmTag,
 } from '../lib/firestoreStore';
+import { createSupabaseOrder } from '../lib/supabaseClient';
 import {
   buildZaloHref,
   formatDateShort,
@@ -82,50 +83,32 @@ function buildCartSummaryMessage(params: {
   note?: string;
   defaultTag?: string;
 }): string {
-  const header = params.orderCode
-    ? `[ĐƠN HÀNG KHANG HAYDAY] #${params.orderCode}`
-    : '[ĐƠN HÀNG KHANG HAYDAY]';
-  const lines: string[] = [header];
+  const titlePart = params.orderCode
+    ? `Đơn #${params.orderCode}`
+    : 'Đơn Khang Hayday';
+  const lines: string[] = [titlePart];
 
-  if (params.customerName) {
-    lines.push(`Khách hàng: ${params.customerName}`);
-  }
-  if (params.zaloPhone) {
-    lines.push(`SĐT Zalo: ${params.zaloPhone}`);
-  }
-  if (params.farmTag) {
-    lines.push(`Mã #tag trang trại: ${params.farmTag}`);
-  }
+  if (params.farmTag) lines.push(`Tag: ${params.farmTag}`);
+  if (params.zaloPhone) lines.push(`Zalo: ${params.zaloPhone}`);
 
-  lines.push('Danh sách sản phẩm:');
   for (const item of params.items) {
     const itemTag = normalizeFarmTag(item.farmTag || '') || params.defaultTag || '';
     const tagPart =
       item.kind === 'service' && itemTag && params.farmTag?.includes(',')
-        ? ` [${itemTag}]`
+        ? ` (${itemTag})`
         : '';
-    const lineTotal = item.price * item.quantity;
-    if (item.kind === 'account') {
-      lines.push(
-        `- [${item.code}] ${item.title}${
-          item.accountTier === 'kho_trong' ? ' (Order 2–3 ngày)' : ''
-        }: ${formatVND(lineTotal)}`
-      );
-    } else {
-      lines.push(
-        `- [${item.code}] ${item.title}${tagPart} x${item.quantity}: ${formatVND(lineTotal)}`
-      );
-    }
+    const shortTitle =
+      item.kind === 'service'
+        ? getShortUpgradeProductName(item.code, item.title)
+        : item.title;
+    const qtyPart = item.kind === 'service' && item.quantity > 1 ? ` x${item.quantity}` : '';
+    lines.push(`• ${item.code} ${shortTitle}${tagPart}${qtyPart} - ${formatVND(item.price * item.quantity)}`);
   }
 
-  if (params.planScheduleText) {
-    lines.push(`Lịch gói dự kiến: ${params.planScheduleText}`);
-  }
-  lines.push(`Tổng cộng: ${formatVND(params.totalPrice)}`);
-  if (params.note?.trim()) {
-    lines.push(`Ghi chú: ${params.note.trim()}`);
-  }
-  lines.push('Mình gửi đơn này để shop tư vấn và chốt qua Zalo / Facebook nhé!');
+  if (params.planScheduleText) lines.push(`Lịch: ${params.planScheduleText}`);
+  lines.push(`Tổng: ${formatVND(params.totalPrice)}`);
+  if (params.note?.trim()) lines.push(`Ghi chú: ${params.note.trim()}`);
+  lines.push('Nhờ shop xác nhận giúp nhé!');
   return lines.join('\n');
 }
 
@@ -144,7 +127,7 @@ export function CartDrawer({
   onOrderCreated,
   onOpenLookup,
 }: CartDrawerProps) {
-  const { user } = useAuth();
+  const { user, customerUser, customerToken, isAdmin } = useAuth();
 
   const [step, setStep] = useState<'cart' | 'checkout' | 'handoff'>('cart');
   const [farmTag, setFarmTag] = useState('');
@@ -158,7 +141,11 @@ export function CartDrawer({
   const [checkingTags, setCheckingTags] = useState(false);
 
   const resolvedCustomerName =
-    user?.displayName?.trim() || user?.email?.split('@')[0] || '';
+    customerUser?.displayName?.trim() ||
+    customerUser?.email?.split('@')[0] ||
+    user?.displayName?.trim() ||
+    user?.email?.split('@')[0] ||
+    '';
 
   useEffect(() => {
     if (prefillFarmTag && !farmTag) {
@@ -380,12 +367,13 @@ export function CartDrawer({
       .replace(/[^A-Z0-9]/g, '')
       .slice(0, 18);
 
-    // Save a trackable order record on Firestore when signed in & email-verified
-    if (user && user.emailVerified) {
+    // Save a trackable order ONLY when customer has a registered Supabase account (or Admin)
+    // Guests send the concise order message to Zalo/FB and track the code once Admin creates it.
+    if ((customerUser && customerToken) || (isAdmin && user)) {
       let candidateCode = generateOrderCode();
       if (hasUpgradeOrLand && cleanedTagCode.length >= 4) {
         try {
-          const existingLookup = await lookupOrderByCode(cleanedTagCode);
+          const existingLookup = await lookupOrderByCodeOrFarmTag(cleanedTagCode);
           if (!existingLookup) {
             candidateCode = cleanedTagCode;
           } else {
@@ -419,9 +407,10 @@ export function CartDrawer({
         .join(' | ')
         .slice(0, 600);
 
-      try {
-        const orderNote = note.trim() || 'Đặt qua Zalo / Facebook từ giỏ hàng website';
-        await createOrder({
+      const orderNote = note.trim() || 'Đặt qua Zalo / Facebook từ giỏ hàng website';
+
+      if (customerUser && customerToken) {
+        const res = await createSupabaseOrder(customerToken, {
           orderCode: candidateCode,
           customerName: resolvedCustomerName || 'Khách hàng',
           contactPhone: cleanZaloPhone,
@@ -437,11 +426,35 @@ export function CartDrawer({
           endDateText,
           totalDays: primaryPlan?.totalDays ?? 0,
         });
-        savedOrderCode = candidateCode;
-        savedOnWeb = true;
-        onOrderCreated(candidateCode);
-      } catch {
-        // Never block the customer from sending their summarized order to Zalo/Facebook
+        if (res.order) {
+          savedOrderCode = res.order.orderCode;
+          savedOnWeb = true;
+          onOrderCreated(res.order.orderCode);
+        }
+      } else if (isAdmin && user) {
+        try {
+          await createOrder({
+            orderCode: candidateCode,
+            customerName: resolvedCustomerName || 'Khách hàng',
+            contactPhone: cleanZaloPhone,
+            zaloPhone: cleanZaloPhone,
+            orderType,
+            farmTag: combinedTags,
+            itemsSummary,
+            itemCount: Math.min(50, Math.max(1, totalCount)),
+            totalPrice: fullTotal,
+            paymentMethod: 'contact',
+            note: orderNote.slice(0, 400),
+            startDateText,
+            endDateText,
+            totalDays: primaryPlan?.totalDays ?? 0,
+          });
+          savedOrderCode = candidateCode;
+          savedOnWeb = true;
+          onOrderCreated(candidateCode);
+        } catch {
+          // Never block sending the summarized order to Zalo/FB
+        }
       }
     }
 
@@ -516,11 +529,13 @@ export function CartDrawer({
               <div className="p-4 bg-[#E8F3EC] rounded-xl border border-[#1E6B43]/25 space-y-2">
                 <p className="text-xs font-bold text-[#145333]">
                   {handoff.savedOnWeb && handoff.orderCode
-                    ? `Đã lưu đơn #${handoff.orderCode} trên web · Sẵn sàng gửi shop`
-                    : 'Đã tóm tắt xong đơn hàng của bạn'}
+                    ? `Đã lưu đơn #${handoff.orderCode} trên Supabase · Sẵn sàng gửi shop`
+                    : 'Đã tóm tắt xong đơn (Chế độ khách)'}
                 </p>
                 <p className="text-xs text-[#18241C] leading-relaxed">
-                  Nội dung đơn hàng đã được <strong>tự động sao chép</strong>. Hãy bấm Zalo hoặc Facebook bên dưới rồi dán gửi shop để được tư vấn &amp; chốt đơn nhanh nhất.
+                  {handoff.savedOnWeb
+                    ? 'Tin nhắn đã được tự động sao chép. Bấm Zalo hoặc Facebook bên dưới rồi dán gửi shop.'
+                    : 'Tin nhắn đã được tự động sao chép. Sau khi gửi shop, admin sẽ tạo mã đơn / #tag để bạn tra cứu trên web.'}
                 </p>
               </div>
 

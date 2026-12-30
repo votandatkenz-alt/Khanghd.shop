@@ -63,7 +63,7 @@ import type {
 } from './types/store';
 
 function Storefront() {
-  const { user, authReady, isAdmin } = useAuth();
+  const { user, customerUser, authReady, isAdmin, isSignedIn, displayLabel } = useAuth();
   const { t } = useThemeLanguage();
 
   const [accounts, setAccounts] = useState<HayDayAccount[]>(TEMPLATE_ACCOUNTS);
@@ -564,7 +564,7 @@ function Storefront() {
 
   const handleRenewOrder = (order: OrderRecord) => {
     if (!shopSettings.isOpen) {
-      showToast('Shop đang tạm nghỉ (OFF) — tạm ngừng gia hạn và nạp tiền mới.');
+      showToast('Shop đang tạm nghỉ (OFF) — tạm ngừng gia hạn và nhận đơn mới.');
       return;
     }
     const schedule = extractOrderSchedule(order);
@@ -660,8 +660,8 @@ function Storefront() {
         cartCount={cartCount}
         isAdmin={isAdmin}
         adminBadgeCount={adminPendingOrderCount + adminUnreadChatCount}
-        isSignedIn={Boolean(user)}
-        userLabel={user?.displayName || user?.email?.split('@')[0] || undefined}
+        isSignedIn={isSignedIn}
+        userLabel={displayLabel}
         onOpenCart={() => setCartOpen(true)}
         onOpenOrders={() => {
           setOrdersInitialTab('all');
@@ -847,8 +847,8 @@ function Storefront() {
                 </p>
                 <p className="text-xs text-[#912018] mt-0.5 leading-relaxed">
                   {t(
-                    'Hiện tại tạm ngừng mua hàng và nạp tiền mới. Bạn vẫn có thể xem lại hoặc tra cứu các đơn đã mua trước đó.',
-                    'New purchases and top-ups are paused. You can still view and track your previous orders.'
+                    'Hiện tại tạm ngừng nhận đơn mới. Bạn vẫn có thể xem lại hoặc tra cứu các đơn đã mua trước đó.',
+                    'New orders are paused. You can still view and track your previous orders.'
                   )}
                 </p>
               </div>
@@ -1073,6 +1073,7 @@ function Storefront() {
         open={lookupOpen}
         initialCode={lookupInitialCode}
         user={user}
+        customerUserId={customerUser?.id ?? null}
         settings={shopSettings}
         onClose={() => setLookupOpen(false)}
         onRequireSignIn={() => setAuthOpen(true)}

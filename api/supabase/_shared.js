@@ -1,6 +1,10 @@
+import crypto from 'node:crypto';
+import { ADMIN_EMAIL, isAdminToken, verifyBearerToken } from '../sepay/_shared.js';
+
 // Server-only Supabase REST helper (keeps SUPABASE_SERVICE_ROLE_KEY strictly on the server).
 
 const ALLOWED_SUPABASE_HOST_SUFFIX = '.supabase.co';
+const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
 
 export const ALLOWED_TABLES = {
   accounts: 'id',
@@ -8,10 +12,11 @@ export const ALLOWED_TABLES = {
   shop_settings: 'id',
   site_images: 'image_key',
   orders: 'id',
+  active_farm_tags: 'tag_key',
+  // Legacy tables kept optional only for cleanup/sync backwards compatibility
   wallets: 'uid',
   topup_requests: 'id',
   wallet_transactions: 'id',
-  active_farm_tags: 'tag_key',
   chat_threads: 'id',
   chat_messages: 'id',
 };
@@ -32,7 +37,10 @@ export function getSupabaseServerConfig() {
   }
 
   // Strictly allow only HTTPS *.supabase.co hosts to prevent SSRF
-  if (parsed.protocol !== 'https:' || !parsed.hostname.toLowerCase().endsWith(ALLOWED_SUPABASE_HOST_SUFFIX)) {
+  if (
+    parsed.protocol !== 'https:' ||
+    !parsed.hostname.toLowerCase().endsWith(ALLOWED_SUPABASE_HOST_SUFFIX)
+  ) {
     return { configured: false, baseUrl: '', host: '', serviceKey: '' };
   }
 
@@ -96,6 +104,221 @@ export async function supabaseRestFetch(pathWithQuery, options = {}) {
   }
 }
 
+// --- Password Hashing (scrypt + random salt) ---
+export function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(String(password), salt, 64).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+export function verifyPassword(password, storedHash) {
+  if (typeof storedHash !== 'string' || !storedHash.startsWith('scrypt$')) return false;
+  const parts = storedHash.split('$');
+  if (parts.length !== 3) return false;
+  const [, salt, expectedHex] = parts;
+  if (!salt || !expectedHex) return false;
+  try {
+    const actual = crypto.scryptSync(String(password), salt, 64);
+    const expected = Buffer.from(expectedHex, 'hex');
+    if (actual.length !== expected.length) return false;
+    return crypto.timingSafeEqual(actual, expected);
+  } catch {
+    return false;
+  }
+}
+
+// --- Stateless HMAC-SHA256 Customer Session Tokens ---
+function getSessionSigningSecret() {
+  const explicit = String(process.env.SUPABASE_SESSION_SECRET || '').trim();
+  if (explicit) return explicit;
+  const cfg = getSupabaseServerConfig();
+  if (cfg.serviceKey) {
+    return crypto
+      .createHash('sha256')
+      .update(`khang-hayday-session-v1:${cfg.serviceKey}`)
+      .digest('hex');
+  }
+  return crypto.randomBytes(32).toString('hex');
+}
+
+export function signCustomerSessionToken(user) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const payload = {
+    v: 1,
+    typ: 'supabase_customer',
+    uid: String(user.id),
+    email: String(user.email).toLowerCase(),
+    displayName: String(user.displayName || '').slice(0, 80),
+    role: user.role === 'admin' ? 'admin' : 'customer',
+    iat: nowSec,
+    exp: nowSec + SESSION_TTL_SECONDS,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSessionSigningSecret())
+    .update(encoded)
+    .digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+export function verifyCustomerSessionToken(rawToken) {
+  const token = String(rawToken || '').trim();
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+  if (!encoded || !sig) return null;
+
+  const expectedSig = crypto
+    .createHmac('sha256', getSessionSigningSecret())
+    .update(encoded)
+    .digest('base64url');
+  const a = Buffer.from(sig, 'utf8');
+  const b = Buffer.from(expectedSig, 'utf8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+
+  try {
+    const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    if (!payload || payload.typ !== 'supabase_customer' || typeof payload.uid !== 'string') {
+      return null;
+    }
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (typeof payload.exp !== 'number' || payload.exp <= nowSec) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+export async function authenticateRequest(req) {
+  const authHeader = String(req.headers.authorization || '');
+  if (!authHeader.startsWith('Bearer ')) {
+    return { kind: 'none' };
+  }
+  const token = authHeader.slice(7).trim();
+  if (!token) return { kind: 'none' };
+
+  // 1) Try custom Supabase customer session token first (2 segments)
+  if (token.split('.').length === 2) {
+    const decoded = verifyCustomerSessionToken(token);
+    if (!decoded) return { kind: 'invalid' };
+    try {
+      const resp = await supabaseRestFetch(
+        `/user_accounts?id=eq.${encodeURIComponent(decoded.uid)}&select=id,email,display_name,role&limit=1`,
+        { method: 'GET' }
+      );
+      if (!resp.ok) return { kind: 'invalid' };
+      const rows = await resp.json();
+      if (!Array.isArray(rows) || rows.length === 0) return { kind: 'invalid' };
+      const row = rows[0];
+      return {
+        kind: 'customer',
+        user: {
+          id: row.id,
+          email: row.email,
+          displayName: row.display_name || '',
+          role: row.role === 'admin' ? 'admin' : 'customer',
+        },
+        isAdmin: row.role === 'admin' || String(row.email || '').toLowerCase() === ADMIN_EMAIL.toLowerCase(),
+      };
+    } catch {
+      return { kind: 'invalid' };
+    }
+  }
+
+  // 2) Otherwise verify Firebase Admin / Auth JWT (3 segments)
+  const fbResult = await verifyBearerToken(req);
+  if (!fbResult.token) return { kind: 'invalid' };
+  return {
+    kind: 'firebase',
+    token: fbResult.token,
+    user: {
+      id: fbResult.token.uid,
+      email: String(fbResult.token.email || '').toLowerCase(),
+      displayName: String(fbResult.token.name || ''),
+      role: isAdminToken(fbResult.token) ? 'admin' : 'customer',
+    },
+    isAdmin: isAdminToken(fbResult.token),
+  };
+}
+
+export function mapDbOrderToClient(row) {
+  if (!row || typeof row !== 'object') return null;
+  return {
+    id: row.id,
+    orderCode: row.order_code,
+    userId: row.user_id,
+    customerEmail: row.customer_email || '',
+    customerName: row.customer_name || '',
+    contactPhone: row.contact_phone || '',
+    zaloPhone: row.zalo_phone || row.contact_phone || '',
+    orderType: row.order_type || 'service',
+    farmTag: row.farm_tag || '',
+    itemsSummary: row.items_summary || '',
+    itemCount: Number(row.item_count || 1),
+    totalPrice: Number(row.total_price || 0),
+    paymentMethod: row.payment_method || 'contact',
+    note: row.note || '',
+    adminNote: row.admin_note || '',
+    status: row.status || 'pending',
+    sourceType: row.source_type || 'registered',
+    createdByAdmin: Boolean(row.created_by_admin),
+    friendRequestSent: Boolean(row.friend_request_sent),
+    friendRequestLevel: row.friend_request_level || '',
+    friendRequestUpdated: Boolean(row.friend_request_updated),
+    friendMissingReported: Boolean(row.friend_missing_reported),
+    friendMissingNote: row.friend_missing_note || '',
+    itemMissingReported: Boolean(row.item_missing_reported),
+    itemMissingNote: row.item_missing_note || '',
+    listingPhotoUrl: row.listing_photo_url || '',
+    itemsListed: Boolean(row.items_listed),
+    listingDateText: row.listing_date_text || '',
+    paymentConfirmedByAdmin: Boolean(row.payment_confirmed_by_admin),
+    isEmptyBarnOrder: Boolean(row.is_empty_barn_order),
+    depositAmount: row.deposit_amount == null ? undefined : Number(row.deposit_amount),
+    remainingAmount: row.remaining_amount == null ? undefined : Number(row.remaining_amount),
+    emptyBarnStage: row.empty_barn_stage || undefined,
+    startDateText: row.start_date_text || '',
+    endDateText: row.end_date_text || '',
+    totalDays: Number(row.total_days || 0),
+    createdAt: row.created_at ? new Date(row.created_at).toISOString() : null,
+    updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : null,
+  };
+}
+
+export function mapDbOrderToPublicLookup(row) {
+  if (!row || typeof row !== 'object') return null;
+  // Strictly PII-free public order tracking payload (no email, no phone, no notes)
+  return {
+    orderCode: row.order_code,
+    userId: row.user_id,
+    status: row.status || 'pending',
+    itemsSummary: row.items_summary || '',
+    farmTag: row.farm_tag || '',
+    startDateText: row.start_date_text || '',
+    endDateText: row.end_date_text || '',
+    totalDays: Number(row.total_days || 0),
+    paymentMethod: row.payment_method || 'contact',
+    totalPrice: Number(row.total_price || 0),
+    friendRequestSent: Boolean(row.friend_request_sent),
+    friendRequestLevel: row.friend_request_level || '',
+    friendRequestUpdated: Boolean(row.friend_request_updated),
+    friendMissingReported: Boolean(row.friend_missing_reported),
+    friendMissingNote: row.friend_missing_note || '',
+    itemMissingReported: Boolean(row.item_missing_reported),
+    itemMissingNote: row.item_missing_note || '',
+    listingPhotoUrl: row.listing_photo_url || '',
+    itemsListed: Boolean(row.items_listed),
+    listingDateText: row.listing_date_text || '',
+    paymentConfirmedByAdmin: Boolean(row.payment_confirmed_by_admin),
+    isEmptyBarnOrder: Boolean(row.is_empty_barn_order),
+    depositAmount: row.deposit_amount == null ? undefined : Number(row.deposit_amount),
+    remainingAmount: row.remaining_amount == null ? undefined : Number(row.remaining_amount),
+    emptyBarnStage: row.empty_barn_stage || undefined,
+    createdAt: row.created_at ? new Date(row.created_at).toISOString() : null,
+    updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : null,
+  };
+}
+
 export async function readJsonBodyLarge(req, maxBytes = 2 * 1024 * 1024) {
   if (req.body && typeof req.body === 'object') {
     return req.body;
@@ -153,7 +376,11 @@ function asSafeUrl(value) {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
   if (!trimmed) return null;
-  if (/^https?:\/\//i.test(trimmed) || /^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(trimmed) || trimmed.startsWith('/')) {
+  if (
+    /^https?:\/\//i.test(trimmed) ||
+    /^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(trimmed) ||
+    trimmed.startsWith('/')
+  ) {
     return trimmed.slice(0, 600_000);
   }
   return null;
@@ -195,6 +422,22 @@ function asIso(value) {
 
 function asEnum(value, allowed, fallback) {
   return typeof value === 'string' && allowed.includes(value) ? value : fallback;
+}
+
+export function extractSafeErrorDetail(rawText) {
+  if (!rawText) return '';
+  try {
+    const parsed = JSON.parse(rawText);
+    const code = typeof parsed?.code === 'string' ? parsed.code.slice(0, 20) : '';
+    const msg = typeof parsed?.message === 'string' ? parsed.message.slice(0, 140) : '';
+    const combined = [code, msg].filter(Boolean).join(': ');
+    return combined.replace(/(sb_[a-z]+_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9._-]+)/g, '[redacted]');
+  } catch {
+    return String(rawText)
+      .replace(/\s+/g, ' ')
+      .slice(0, 140)
+      .replace(/(sb_[a-z]+_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9._-]+)/g, '[redacted]');
+  }
 }
 
 export function sanitizeRowForTable(table, raw) {
@@ -281,7 +524,7 @@ export function sanitizeRowForTable(table, raw) {
         announcement_enabled: asBool(raw.announcementEnabled, true),
         announcement_color: asStr(raw.announcementColor, 30, 'sunset'),
         coin_enabled: asBool(raw.coinEnabled, true),
-        wallet_payment_enabled: asBool(raw.walletPaymentEnabled, true),
+        wallet_payment_enabled: false,
         min_topup_amount: asBigInt(raw.minTopupAmount, 2000, 1000),
         season_theme: asStr(raw.seasonTheme, 30, 'default'),
         updated_at: asIso(raw.updatedAt),
@@ -301,7 +544,7 @@ export function sanitizeRowForTable(table, raw) {
 
     case 'orders': {
       const id = asStr(raw.id, 140).trim();
-      const orderCode = asStr(raw.orderCode, 60).trim();
+      const orderCode = asStr(raw.orderCode, 60).trim().toUpperCase().replace(/^#+/, '');
       const userId = asStr(raw.userId, 140).trim();
       if (!id || !orderCode || !userId) return null;
       const stage = ['ordered', 'account_ready', 'delivered'].includes(raw.emptyBarnStage)
@@ -311,7 +554,7 @@ export function sanitizeRowForTable(table, raw) {
         id,
         order_code: orderCode,
         user_id: userId,
-        customer_email: asStr(raw.customerEmail, 200),
+        customer_email: asStr(raw.customerEmail, 200).toLowerCase(),
         customer_name: asStr(raw.customerName, 160),
         contact_phone: asStr(raw.contactPhone, 60),
         order_type: asEnum(raw.orderType, ['account', 'service', 'mixed'], 'service'),
@@ -319,10 +562,12 @@ export function sanitizeRowForTable(table, raw) {
         items_summary: asStr(raw.itemsSummary, 1000),
         item_count: asInt(raw.itemCount, 1, 1, 1000),
         total_price: asBigInt(raw.totalPrice, 0, 0),
-        payment_method: asEnum(raw.paymentMethod, ['vietqr', 'sepay', 'momo', 'contact', 'wallet'], 'wallet'),
+        payment_method: asEnum(raw.paymentMethod, ['vietqr', 'sepay', 'momo', 'contact', 'wallet'], 'contact'),
         note: asStr(raw.note, 2000),
         admin_note: asStr(raw.adminNote, 2000),
         status: asEnum(raw.status, ['pending', 'processing', 'completed', 'cancelled'], 'pending'),
+        source_type: asEnum(raw.sourceType, ['registered', 'guest_external'], 'registered'),
+        created_by_admin: asBool(raw.createdByAdmin, false),
         friend_request_sent: asBool(raw.friendRequestSent, false),
         friend_request_level: asStr(raw.friendRequestLevel, 40),
         friend_request_updated: asBool(raw.friendRequestUpdated, false),

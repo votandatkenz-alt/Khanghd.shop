@@ -1,16 +1,29 @@
 import { useCallback, useState } from 'react';
-import { collection, getDocs, limit, query } from 'firebase/firestore';
-import { CheckCircle2, CloudUpload, Database, RefreshCw, AlertTriangle } from 'lucide-react';
+import { collection, deleteDoc, doc, getDocs, limit, query } from 'firebase/firestore';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  CloudUpload,
+  Database,
+  RefreshCw,
+  Trash2,
+  Users,
+} from 'lucide-react';
 import { auth, db } from '../lib/firebase';
+import { ADMIN_EMAIL } from '../lib/format';
 import {
   fetchAccounts,
   fetchAllOrdersForAdmin,
-  fetchAllTopupsForAdmin,
-  fetchAllWalletsForAdmin,
   fetchServicePackages,
   fetchShopSettings,
   fetchSiteImages,
 } from '../lib/firestoreStore';
+import {
+  adminDeleteSupabaseUser,
+  adminFetchSupabaseUsers,
+  adminResetSupabaseCustomers,
+  type SupabaseCustomerUser,
+} from '../lib/supabaseClient';
 
 interface HealthResult {
   configured: boolean;
@@ -47,7 +60,12 @@ async function postSyncBatch(token: string, table: string, rows: unknown[]): Pro
 export function AdminSupabaseCard() {
   const [checking, setChecking] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [loadingUsers, setLoadingUsers] = useState(false);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [confirmText, setConfirmText] = useState('');
   const [health, setHealth] = useState<HealthResult | null>(null);
+  const [sbUsers, setSbUsers] = useState<SupabaseCustomerUser[] | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -59,7 +77,6 @@ export function AdminSupabaseCard() {
     }
     setChecking(true);
     setErrorMsg(null);
-    setStatusMsg(null);
     try {
       const token = await user.getIdToken();
       const resp = await fetch('/api/supabase/health', {
@@ -86,6 +103,103 @@ export function AdminSupabaseCard() {
     }
   }, []);
 
+  const loadSupabaseUsers = useCallback(async () => {
+    const user = auth.currentUser;
+    if (!user) {
+      setErrorMsg('Vui lòng đăng nhập lại tài khoản quản trị.');
+      return;
+    }
+    setLoadingUsers(true);
+    setErrorMsg(null);
+    try {
+      const token = await user.getIdToken();
+      const res = await adminFetchSupabaseUsers(token);
+      if (res.error) {
+        setErrorMsg(res.error);
+      } else {
+        setSbUsers(res.accounts);
+      }
+    } finally {
+      setLoadingUsers(false);
+    }
+  }, []);
+
+  const handleDeleteUser = async (target: SupabaseCustomerUser) => {
+    if (target.role === 'admin' || target.email.toLowerCase() === ADMIN_EMAIL.toLowerCase()) {
+      setErrorMsg('Không thể xóa tài khoản quản trị viên (Admin).');
+      return;
+    }
+    const user = auth.currentUser;
+    if (!user) return;
+    setErrorMsg(null);
+    const token = await user.getIdToken();
+    const res = await adminDeleteSupabaseUser(token, target.id);
+    if (!res.ok) {
+      setErrorMsg(res.error || 'Không xóa được tài khoản.');
+      return;
+    }
+    setSbUsers((prev) => (prev ? prev.filter((u) => u.id !== target.id) : null));
+    setStatusMsg(`Đã xóa tài khoản khách ${target.email}.`);
+    await checkHealth();
+  };
+
+  const syncCleanDataToSupabase = async (token: string): Promise<string[]> => {
+    const [accounts, services, settings, siteImages, orders, lookupsSnap, tagsSnap] =
+      await Promise.all([
+        fetchAccounts(),
+        fetchServicePackages(),
+        fetchShopSettings(),
+        fetchSiteImages(),
+        fetchAllOrdersForAdmin(),
+        getDocs(query(collection(db, 'orderLookups'), limit(500))),
+        getDocs(query(collection(db, 'activeFarmTags'), limit(500))),
+      ]);
+
+    const lookupByCode = new Map<string, Record<string, unknown>>();
+    for (const d of lookupsSnap.docs) {
+      const data = d.data();
+      const code = String(data.orderCode || d.id).toUpperCase();
+      lookupByCode.set(code, data);
+    }
+
+    const mergedOrders = orders.map((o) => {
+      const lk = lookupByCode.get(o.orderCode.toUpperCase());
+      return {
+        ...o,
+        sourceType: o.note?.includes('bên ngoài') ? 'guest_external' : 'registered',
+        createdByAdmin: Boolean(o.note?.includes('bên ngoài')),
+        startDateText: typeof lk?.startDateText === 'string' ? lk.startDateText : '',
+        endDateText: typeof lk?.endDateText === 'string' ? lk.endDateText : '',
+        totalDays: typeof lk?.totalDays === 'number' ? lk.totalDays : 0,
+      };
+    });
+
+    const siteImageRows = Object.entries(siteImages)
+      .filter(([, url]) => typeof url === 'string' && url.trim().length > 0)
+      .map(([imageKey, imageUrl]) => ({ imageKey, imageUrl }));
+
+    const tagRows = tagsSnap.docs.map((d) => ({ tagKey: d.id, ...d.data() }));
+
+    const steps: Array<[string, string, unknown[]]> = [
+      ['accounts', 'Acc kho', accounts],
+      ['services', 'Gói dịch vụ', services],
+      ['shop_settings', 'Cài đặt shop', settings ? [{ ...settings, walletPaymentEnabled: false }] : []],
+      ['site_images', 'Ảnh giao diện', siteImageRows],
+      ['orders', 'Đơn hàng', mergedOrders],
+      ['active_farm_tags', 'Tag theo dõi', tagRows],
+    ];
+
+    const summaryParts: string[] = [];
+    for (const [table, label, rows] of steps) {
+      setStatusMsg(`Đang đồng bộ ${label} (${rows.length})...`);
+      const synced = await postSyncBatch(token, table, rows);
+      if (synced > 0) {
+        summaryParts.push(`${label}: ${synced}`);
+      }
+    }
+    return summaryParts;
+  };
+
   const runFullSync = async () => {
     const user = auth.currentUser;
     if (!user) {
@@ -94,130 +208,97 @@ export function AdminSupabaseCard() {
     }
     setSyncing(true);
     setErrorMsg(null);
-    setStatusMsg('Đang đọc dữ liệu từ Firestore...');
+    setStatusMsg('Đang đọc dữ liệu sạch từ Firestore...');
     try {
       const token = await user.getIdToken();
-
-      const [
-        accounts,
-        services,
-        settings,
-        siteImages,
-        orders,
-        wallets,
-        topups,
-        lookupsSnap,
-        txSnap,
-        tagsSnap,
-        threadsSnap,
-      ] = await Promise.all([
-        fetchAccounts(),
-        fetchServicePackages(),
-        fetchShopSettings(),
-        fetchSiteImages(),
-        fetchAllOrdersForAdmin(),
-        fetchAllWalletsForAdmin(),
-        fetchAllTopupsForAdmin(),
-        getDocs(query(collection(db, 'orderLookups'), limit(500))),
-        getDocs(query(collection(db, 'walletTransactions'), limit(500))),
-        getDocs(query(collection(db, 'activeFarmTags'), limit(500))),
-        getDocs(query(collection(db, 'chatThreads'), limit(200))),
-      ]);
-
-      const lookupByCode = new Map<string, Record<string, unknown>>();
-      for (const d of lookupsSnap.docs) {
-        const data = d.data();
-        const code = String(data.orderCode || d.id).toUpperCase();
-        lookupByCode.set(code, data);
-      }
-
-      const mergedOrders = orders.map((o) => {
-        const lk = lookupByCode.get(o.orderCode.toUpperCase());
-        return {
-          ...o,
-          startDateText: typeof lk?.startDateText === 'string' ? lk.startDateText : '',
-          endDateText: typeof lk?.endDateText === 'string' ? lk.endDateText : '',
-          totalDays: typeof lk?.totalDays === 'number' ? lk.totalDays : 0,
-        };
-      });
-
-      const siteImageRows = Object.entries(siteImages)
-        .filter(([, url]) => typeof url === 'string' && url.trim().length > 0)
-        .map(([imageKey, imageUrl]) => ({ imageKey, imageUrl }));
-
-      const txRows = txSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      const tagRows = tagsSnap.docs.map((d) => ({ tagKey: d.id, ...d.data() }));
-      const threadRows = threadsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-
-      const messageRows: Array<Record<string, unknown>> = [];
-      for (const th of threadsSnap.docs) {
-        const msgSnap = await getDocs(
-          query(collection(db, 'chatThreads', th.id, 'messages'), limit(200))
-        );
-        for (const m of msgSnap.docs) {
-          messageRows.push({ id: m.id, threadId: th.id, ...m.data() });
-        }
-      }
-
-      const steps: Array<[string, string, unknown[]]> = [
-        ['accounts', 'Tài khoản Hay Day', accounts],
-        ['services', 'Gói dịch vụ', services],
-        ['shop_settings', 'Cấu hình cửa hàng', settings ? [settings] : []],
-        ['site_images', 'Ảnh giao diện', siteImageRows],
-        ['orders', 'Đơn hàng', mergedOrders],
-        ['wallets', 'Ví khách hàng', wallets],
-        ['topup_requests', 'Yêu cầu nạp tiền', topups],
-        ['wallet_transactions', 'Lịch sử giao dịch ví', txRows],
-        ['active_farm_tags', 'Tag đang hoạt động', tagRows],
-        ['chat_threads', 'Hội thoại hỗ trợ', threadRows],
-        ['chat_messages', 'Tin nhắn hỗ trợ', messageRows],
-      ];
-
-      const summaryParts: string[] = [];
-      for (const [table, label, rows] of steps) {
-        setStatusMsg(`Đang đồng bộ ${label} (${rows.length})...`);
-        const synced = await postSyncBatch(token, table, rows);
-        if (synced > 0) {
-          summaryParts.push(`${label}: ${synced}`);
-        }
-      }
-
+      const summaryParts = await syncCleanDataToSupabase(token);
       setStatusMsg(
         summaryParts.length > 0
-          ? `Đồng bộ xong! ${summaryParts.join(' · ')}`
-          : 'Đồng bộ xong (chưa có dữ liệu mới để ghi).'
+          ? `Đồng bộ hoàn tất! ${summaryParts.join(' · ')}`
+          : 'Đồng bộ xong (chưa có dữ liệu mới).'
       );
       await checkHealth();
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Đồng bộ sang Supabase chưa thành công.'
-      );
+      setErrorMsg(err instanceof Error ? err.message : 'Đồng bộ sang Supabase chưa thành công.');
     } finally {
       setSyncing(false);
     }
   };
 
+  const runResetCustomersAndResync = async () => {
+    const user = auth.currentUser;
+    if (!user) {
+      setErrorMsg('Vui lòng đăng nhập lại tài khoản quản trị.');
+      return;
+    }
+    if (confirmText.trim().toUpperCase() !== 'XAC NHAN') {
+      setErrorMsg('Vui lòng nhập chính xác "XAC NHAN" để thực hiện xóa tài khoản khách.');
+      return;
+    }
+    setResetting(true);
+    setErrorMsg(null);
+    setStatusMsg('Đang xóa tài khoản khách trên Supabase (giữ nguyên Admin)...');
+    try {
+      const token = await user.getIdToken();
+
+      // 1) Reset customer accounts & legacy wallet/topup tables on Supabase
+      const resetRes = await adminResetSupabaseCustomers(token, 'XAC NHAN');
+      if (!resetRes.ok) {
+        throw new Error(resetRes.error || 'Không thể đặt lại tài khoản trên Supabase.');
+      }
+
+      // 2) Delete legacy non-admin wallet/topup docs from Firestore (keeping Admin doc if any)
+      setStatusMsg('Đang dọn dẹp dữ liệu ví / nạp tiền cũ trên Firestore...');
+      let cleanedFirestoreDocs = 0;
+      for (const colName of ['wallets', 'topupRequests', 'walletTransactions']) {
+        try {
+          const snap = await getDocs(query(collection(db, colName), limit(500)));
+          for (const d of snap.docs) {
+            const data = d.data() as { email?: string; customerEmail?: string };
+            const email = String(data.email || data.customerEmail || '').toLowerCase();
+            if (colName === 'wallets' && email === ADMIN_EMAIL.toLowerCase()) continue;
+            await deleteDoc(doc(db, colName, d.id));
+            cleanedFirestoreDocs += 1;
+          }
+        } catch {
+          // Non-blocking legacy cleanup
+        }
+      }
+
+      // 3) Re-sync clean catalog & orders to Supabase
+      const summaryParts = await syncCleanDataToSupabase(token);
+      setConfirmResetOpen(false);
+      setConfirmText('');
+      setStatusMsg(
+        `Đã đặt lại xong! Xóa ${resetRes.deletedCustomerAccounts ?? 0} tài khoản khách Supabase, dọn ${cleanedFirestoreDocs} bản ghi ví/nạp tiền cũ Firestore. Đồng bộ: ${summaryParts.join(' · ') || 'OK'}.`
+      );
+      await Promise.all([checkHealth(), loadSupabaseUsers()]);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Đặt lại đồng bộ thất bại.');
+    } finally {
+      setResetting(false);
+    }
+  };
+
   return (
-    <div className="mt-6 max-w-2xl rounded-xl border border-[#86EFAC] bg-[#F0FDF4]/60 p-4 sm:p-5 space-y-3">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="text-sm font-bold text-[#14532D] inline-flex items-center gap-1.5">
-            <Database className="w-4 h-4 text-[#16A34A]" />
-            <span>Đồng bộ dữ liệu sang Supabase</span>
-          </p>
-          <p className="text-xs text-[#526056] mt-0.5 leading-relaxed">
-            Sao lưu và đồng bộ an toàn toàn bộ acc, gói dịch vụ, đơn hàng, ví và tin nhắn từ
-            Firestore sang Supabase PostgreSQL (giữ nguyên đăng nhập Firebase Auth và không làm
-            mất dữ liệu cũ).
-          </p>
-        </div>
+    <div className="mt-6 max-w-2xl rounded-xl border border-[#86EFAC] bg-[#F0FDF4]/60 p-4 sm:p-5 space-y-4">
+      <div>
+        <p className="text-sm font-bold text-[#14532D] inline-flex items-center gap-1.5">
+          <Database className="w-4 h-4 text-[#16A34A]" />
+          <span>Supabase: Tài khoản &amp; Đơn hàng</span>
+        </p>
+        <p className="text-xs text-[#526056] mt-0.5 leading-relaxed">
+          Hệ thống đã bỏ tích hợp nạp tiền/ví. Tài khoản khách và đơn hàng mới được lưu trên
+          Supabase PostgreSQL; tài khoản Quản trị viên (<strong>{ADMIN_EMAIL}</strong>) luôn được
+          giữ nguyên.
+        </p>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={() => void checkHealth()}
-          disabled={checking || syncing}
+          disabled={checking || syncing || resetting}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#18241C] bg-white border border-[#E2E6DF] rounded-lg hover:bg-[#F7F8F5] disabled:opacity-60 cursor-pointer"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${checking ? 'animate-spin' : ''}`} />
@@ -227,13 +308,78 @@ export function AdminSupabaseCard() {
         <button
           type="button"
           onClick={() => void runFullSync()}
-          disabled={syncing || checking}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#1E6B43] rounded-lg hover:bg-[#175535] disabled:opacity-60 cursor-pointer"
+          disabled={syncing || checking || resetting}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#1E6B43] rounded-lg hover:bg-[#175535] disabled:opacity-60 cursor-pointer"
         >
           <CloudUpload className="w-3.5 h-3.5" />
-          <span>{syncing ? 'Đang đồng bộ...' : 'Đồng bộ toàn bộ sang Supabase'}</span>
+          <span>{syncing ? 'Đang đồng bộ...' : 'Đồng bộ Acc, Dịch vụ & Đơn'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void loadSupabaseUsers()}
+          disabled={loadingUsers || resetting}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#1D4E89] bg-white border border-[#BFDBFE] rounded-lg hover:bg-[#EFF6FF] disabled:opacity-60 cursor-pointer"
+        >
+          <Users className="w-3.5 h-3.5" />
+          <span>{loadingUsers ? 'Đang tải...' : 'Xem tài khoản khách'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setConfirmResetOpen((prev) => !prev);
+            setConfirmText('');
+            setErrorMsg(null);
+          }}
+          disabled={resetting || syncing}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#991B1B] bg-[#FEF2F2] border border-[#FCA5A5] rounded-lg hover:bg-[#FEE2E2] disabled:opacity-60 cursor-pointer"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+          <span>Xóa TK khách (giữ Admin) &amp; Đồng bộ lại</span>
         </button>
       </div>
+
+      {confirmResetOpen && (
+        <div className="rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] p-3.5 space-y-2.5 text-xs">
+          <p className="font-bold text-[#991B1B] flex items-start gap-1.5">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>
+              Thao tác này sẽ xóa toàn bộ tài khoản khách trên Supabase (chỉ giữ vai trò Admin{' '}
+              {ADMIN_EMAIL}), dọn dữ liệu ví/nạp tiền cũ và đồng bộ lại Acc, Dịch vụ &amp; Đơn hàng.
+            </span>
+          </p>
+          <p className="text-[#7F1D1D] leading-relaxed">
+            Lưu ý: Nếu muốn xóa luôn user khách cũ trong Firebase Auth, bạn vào{' '}
+            <strong>Firebase Console → Authentication → Users</strong> rồi xóa thủ công (chừa{' '}
+            {ADMIN_EMAIL}).
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={confirmText}
+              onChange={(e) => setConfirmText(e.target.value)}
+              placeholder='Nhập "XAC NHAN"'
+              className="px-3 py-1.5 rounded-lg bg-white border border-[#FCA5A5] font-mono text-xs text-[#18241C] focus:outline-none focus:border-[#DC2626]"
+            />
+            <button
+              type="button"
+              disabled={resetting || confirmText.trim().toUpperCase() !== 'XAC NHAN'}
+              onClick={() => void runResetCustomersAndResync()}
+              className="px-4 py-1.5 rounded-lg bg-[#DC2626] text-white font-bold hover:bg-[#B91C1C] disabled:opacity-50 cursor-pointer"
+            >
+              {resetting ? 'Đang xử lý...' : 'Xác nhận xóa & đồng bộ lại'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmResetOpen(false)}
+              className="px-3 py-1.5 rounded-lg bg-white border border-[#E2E6DF] text-[#526056] font-semibold cursor-pointer"
+            >
+              Hủy
+            </button>
+          </div>
+        </div>
+      )}
 
       {health && (
         <div
@@ -256,13 +402,52 @@ export function AdminSupabaseCard() {
           )}
           {health.reachable && (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 pt-1 text-[11px]">
-              <span>Acc: <strong>{health.counts.accounts ?? 0}</strong></span>
+              <span>Acc kho: <strong>{health.counts.accounts ?? 0}</strong></span>
               <span>Dịch vụ: <strong>{health.counts.services ?? 0}</strong></span>
               <span>Đơn hàng: <strong>{health.counts.orders ?? 0}</strong></span>
-              <span>Ví: <strong>{health.counts.wallets ?? 0}</strong></span>
-              <span>Nạp tiền: <strong>{health.counts.topup_requests ?? 0}</strong></span>
-              <span>Hội thoại: <strong>{health.counts.chat_threads ?? 0}</strong></span>
+              <span>Tài khoản: <strong>{health.counts.user_accounts ?? 0}</strong></span>
+              <span>Tag theo dõi: <strong>{health.counts.active_farm_tags ?? 0}</strong></span>
             </div>
+          )}
+        </div>
+      )}
+
+      {sbUsers && (
+        <div className="rounded-xl border border-[#DCE7DF] bg-white p-3 space-y-2 text-xs">
+          <p className="font-bold text-[#18241C]">
+            Danh sách tài khoản trên Supabase ({sbUsers.length})
+          </p>
+          {sbUsers.length === 0 ? (
+            <p className="text-[#526056]">Chưa có tài khoản nào.</p>
+          ) : (
+            <ul className="divide-y divide-[#EFF2EC] max-h-56 overflow-y-auto">
+              {sbUsers.map((u) => (
+                <li key={u.id} className="py-2 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-[#18241C] truncate">
+                      {u.displayName || '(Chưa đặt tên)'}{' '}
+                      <span
+                        className={`ml-1 text-[10px] font-bold ${
+                          u.role === 'admin' ? 'text-[#1E6B43]' : 'text-[#526056]'
+                        }`}
+                      >
+                        {u.role === 'admin' ? '· ADMIN' : '· Khách'}
+                      </span>
+                    </p>
+                    <p className="text-[11px] text-[#526056] truncate">{u.email}</p>
+                  </div>
+                  {u.role !== 'admin' && u.email.toLowerCase() !== ADMIN_EMAIL.toLowerCase() && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteUser(u)}
+                      className="px-2.5 py-1 rounded-md border border-[#FCA5A5] text-[#B42318] text-[11px] font-semibold hover:bg-[#FEF2F2] shrink-0 cursor-pointer"
+                    >
+                      Xóa
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       )}

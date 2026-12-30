@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { LogIn, Mail, RefreshCw, ShieldCheck, UserPlus, X } from 'lucide-react';
+import { LogIn, ShieldCheck, UserCheck, UserPlus, UserRound, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useThemeLanguage } from '../contexts/ThemeLanguageContext';
 
@@ -11,28 +11,30 @@ interface AuthPanelProps {
 export function AuthPanel({ onSuccess, compact = false }: AuthPanelProps) {
   const {
     user,
+    customerUser,
+    isAdmin,
     signingIn,
     authError,
     authNotice,
+    signInCustomer,
+    registerCustomer,
     signInWithEmail,
-    registerWithEmail,
-    sendVerificationEmail,
     sendResetPassword,
-    refreshAuthUser,
+    continueAsGuest,
     logout,
     clearAuthError,
     clearAuthNotice,
   } = useAuth();
   const { t } = useThemeLanguage();
 
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [mode, setMode] = useState<'login' | 'register' | 'admin'>('login');
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
 
-  if (user && user.emailVerified) {
+  if (isAdmin && user) {
     return (
       <div className="rounded-2xl border border-[#DCE7DF] bg-[#F4FBF6] p-5 text-center space-y-3">
         <div className="w-11 h-11 rounded-full bg-[#E8F3EC] text-[#1E6B43] flex items-center justify-center mx-auto">
@@ -40,15 +42,12 @@ export function AuthPanel({ onSuccess, compact = false }: AuthPanelProps) {
         </div>
         <div className="space-y-1">
           <h3 className="font-display text-base font-bold text-[#18241C]">
-            {user.displayName || user.email?.split('@')[0] || t('Tài khoản', 'Account')}
+            Quản trị viên (Admin)
           </h3>
           <p className="text-xs text-[#526056] break-all">{user.email}</p>
         </div>
         <p className="text-xs text-[#145333] leading-relaxed">
-          {t(
-            'Đã đăng nhập. Các đơn nâng kho / mở đất bạn tạo sẽ được lưu để theo dõi nhanh trong mục Đơn hàng của tôi.',
-            'Signed in. Your upgrade and land orders are saved for quick tracking under My Orders.'
-          )}
+          Bạn đang đăng nhập bằng quyền Quản trị viên. Có thể quản lý acc kho, đơn hàng khách và đồng bộ Supabase.
         </p>
         <div className="flex flex-wrap justify-center gap-2 pt-1">
           <button
@@ -67,47 +66,44 @@ export function AuthPanel({ onSuccess, compact = false }: AuthPanelProps) {
     );
   }
 
-  if (user && !user.emailVerified) {
+  if (customerUser) {
     return (
-      <div className="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-center space-y-3">
-        <div className="w-11 h-11 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
-          <Mail className="w-5 h-5" />
+      <div className="rounded-2xl border border-[#DCE7DF] bg-[#F4FBF6] p-5 text-center space-y-3">
+        <div className="w-11 h-11 rounded-full bg-[#E8F3EC] text-[#1E6B43] flex items-center justify-center mx-auto">
+          <UserCheck className="w-5 h-5" />
         </div>
-        <h3 className="font-display text-base font-bold text-amber-950">
-          {t('Xác minh email tài khoản', 'Verify your email')}
-        </h3>
-        <p className="text-xs text-amber-900 leading-relaxed">
-          {t(
-            `Chúng tôi đã gửi liên kết xác minh tới ${user.email}. Bấm vào liên kết đó rồi nhấn "Tôi đã xác minh" bên dưới để lưu và theo dõi đơn hàng trên web.`,
-            `We sent a verification link to ${user.email}. Open the link, then click "I have verified" below to save and track orders on the web.`
-          )}
+        <div className="space-y-1">
+          <h3 className="font-display text-base font-bold text-[#18241C]">
+            {customerUser.displayName || customerUser.email.split('@')[0]}
+          </h3>
+          <p className="text-xs text-[#526056] break-all">{customerUser.email}</p>
+        </div>
+        <p className="text-xs text-[#145333] leading-relaxed">
+          Tài khoản lưu trên Supabase. Mọi đơn hàng bạn đặt khi đang đăng nhập sẽ được lưu và theo dõi trong mục <strong>Đơn hàng của tôi</strong>.
         </p>
-        <div className="flex flex-wrap justify-center gap-2">
+        <div className="flex flex-wrap justify-center gap-2 pt-1">
           <button
             type="button"
-            disabled={signingIn}
-            onClick={() => void refreshAuthUser()}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1E6B43] text-white text-xs font-semibold hover:bg-[#175535] disabled:opacity-60 cursor-pointer"
+            onClick={() => {
+              void logout().then(() => {
+                if (onSuccess) onSuccess();
+              });
+            }}
+            className="px-4 py-2 rounded-lg border border-[#FCA5A5] bg-white text-[#B42318] text-xs font-semibold hover:bg-[#FEF2F2] cursor-pointer"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${signingIn ? 'animate-spin' : ''}`} />
-            <span>{t('Tôi đã xác minh', 'I have verified')}</span>
-          </button>
-          <button
-            type="button"
-            disabled={signingIn}
-            onClick={() => void sendVerificationEmail()}
-            className="px-4 py-2 rounded-lg border border-amber-400 bg-white text-amber-900 text-xs font-semibold hover:bg-amber-100 cursor-pointer"
-          >
-            {t('Gửi lại email', 'Resend email')}
+            {t('Đăng xuất', 'Sign out')}
           </button>
         </div>
-        {(localError || authError) && (
-          <p className="text-xs text-[#B42318] font-medium">{localError || authError}</p>
-        )}
-        {authNotice && <p className="text-xs text-[#1E6B43] font-medium">{authNotice}</p>}
       </div>
     );
   }
+
+  const switchMode = (next: 'login' | 'register' | 'admin') => {
+    setMode(next);
+    setLocalError(null);
+    clearAuthError();
+    clearAuthNotice();
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -128,11 +124,14 @@ export function AuthPanel({ onSuccess, compact = false }: AuthPanelProps) {
         setLocalError(t('Mật khẩu nhập lại chưa khớp.', 'Passwords do not match.'));
         return;
       }
-      const created = await registerWithEmail({ displayName, email, password });
-      if (created && created.emailVerified && onSuccess) onSuccess();
-    } else {
+      const created = await registerCustomer({ displayName, email, password });
+      if (created && onSuccess) onSuccess();
+    } else if (mode === 'admin') {
       const signed = await signInWithEmail(email, password);
-      if (signed && signed.emailVerified && onSuccess) onSuccess();
+      if (signed && onSuccess) onSuccess();
+    } else {
+      const signed = await signInCustomer(email, password);
+      if (signed && onSuccess) onSuccess();
     }
   };
 
@@ -140,60 +139,76 @@ export function AuthPanel({ onSuccess, compact = false }: AuthPanelProps) {
     <div className={compact ? 'space-y-4' : 'max-w-md mx-auto space-y-4'}>
       <div className="text-center space-y-1.5">
         <div className="w-11 h-11 rounded-2xl bg-[#E8F3EC] text-[#1E6B43] flex items-center justify-center mx-auto">
-          <ShieldCheck className="w-5 h-5" />
+          {mode === 'admin' ? <ShieldCheck className="w-5 h-5" /> : <UserRound className="w-5 h-5" />}
         </div>
         <h3 className="font-display text-lg font-bold text-[#18241C]">
           {mode === 'login'
-            ? t('Đăng nhập tài khoản', 'Sign in to your account')
-            : t('Đăng ký tài khoản mới', 'Create a new account')}
+            ? t('Đăng nhập khách hàng', 'Customer sign in')
+            : mode === 'register'
+            ? t('Tạo tài khoản mới', 'Create account')
+            : 'Đăng nhập Quản trị viên'}
         </h3>
-        <p className="text-xs text-[#526056]">
-          {t(
-            'Lưu lịch sử và theo dõi tiến độ đơn nâng kho - mở đất thuận tiện. Khách không đăng nhập vẫn tra cứu được đơn bằng nút Tra đơn hàng.',
-            'Save history and track upgrade orders easily. Guests can still look up orders via the Track Order button.'
-          )}
+        <p className="text-xs text-[#526056] leading-relaxed">
+          {mode === 'admin'
+            ? 'Chỉ dành cho email quản trị viên của shop.'
+            : 'Tạo tài khoản để lưu và theo dõi tất cả đơn hàng đã mua. Không muốn tạo? Chọn Chế độ khách bên dưới.'}
         </p>
       </div>
 
+      {/* Guest mode shortcut */}
+      <button
+        type="button"
+        onClick={() => {
+          continueAsGuest();
+          if (onSuccess) onSuccess();
+        }}
+        className="w-full py-2.5 px-3 rounded-xl border border-[#CBE0D1] bg-[#F4FBF6] text-[#145333] text-xs font-bold hover:bg-[#E8F3EC] transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+      >
+        <UserRound className="w-4 h-4 text-[#1E6B43]" />
+        <span>Tiếp tục với chế độ khách (không cần tài khoản)</span>
+      </button>
+
       {/* Mode toggle */}
-      <div className="grid grid-cols-2 p-1 rounded-xl bg-[#EFF2EC] gap-1">
+      <div className="grid grid-cols-3 p-1 rounded-xl bg-[#EFF2EC] gap-1">
         <button
           type="button"
-          onClick={() => {
-            setMode('login');
-            setLocalError(null);
-            clearAuthError();
-            clearAuthNotice();
-          }}
-          className={`inline-flex items-center justify-center gap-1.5 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+          onClick={() => switchMode('login')}
+          className={`inline-flex items-center justify-center gap-1 py-2 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
             mode === 'login'
               ? 'bg-white text-[#18241C] shadow-xs'
               : 'text-[#526056] hover:text-[#18241C]'
           }`}
         >
           <LogIn className="w-3.5 h-3.5" />
-          <span>{t('Đăng nhập', 'Sign in')}</span>
+          <span>Đăng nhập</span>
         </button>
         <button
           type="button"
-          onClick={() => {
-            setMode('register');
-            setLocalError(null);
-            clearAuthError();
-            clearAuthNotice();
-          }}
-          className={`inline-flex items-center justify-center gap-1.5 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+          onClick={() => switchMode('register')}
+          className={`inline-flex items-center justify-center gap-1 py-2 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
             mode === 'register'
               ? 'bg-white text-[#18241C] shadow-xs'
               : 'text-[#526056] hover:text-[#18241C]'
           }`}
         >
           <UserPlus className="w-3.5 h-3.5" />
-          <span>{t('Đăng ký', 'Register')}</span>
+          <span>Tạo TK</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => switchMode('admin')}
+          className={`inline-flex items-center justify-center gap-1 py-2 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+            mode === 'admin'
+              ? 'bg-white text-[#1E6B43] shadow-xs'
+              : 'text-[#526056] hover:text-[#18241C]'
+          }`}
+        >
+          <ShieldCheck className="w-3.5 h-3.5" />
+          <span>Admin</span>
         </button>
       </div>
 
-      {/* Email / Password Form */}
+      {/* Form */}
       <form onSubmit={handleSubmit} className="space-y-3 text-left">
         {mode === 'register' && (
           <label className="block">
@@ -206,7 +221,7 @@ export function AuthPanel({ onSuccess, compact = false }: AuthPanelProps) {
               maxLength={80}
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              placeholder={t('Ví dụ: Minh Hayday', 'e.g. Alex Farm')}
+              placeholder="Ví dụ: Minh Hayday"
               className="w-full px-3 py-2 text-sm bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
             />
           </label>
@@ -220,7 +235,7 @@ export function AuthPanel({ onSuccess, compact = false }: AuthPanelProps) {
             maxLength={160}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@gmail.com"
+            placeholder={mode === 'admin' ? 'Email quản trị viên' : 'you@gmail.com'}
             className="w-full px-3 py-2 text-sm bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
           />
         </label>
@@ -230,13 +245,13 @@ export function AuthPanel({ onSuccess, compact = false }: AuthPanelProps) {
             <span className="text-xs font-semibold text-[#18241C]">
               {t('Mật khẩu', 'Password')}
             </span>
-            {mode === 'login' && (
+            {mode === 'admin' && (
               <button
                 type="button"
                 onClick={() => void sendResetPassword(email)}
                 className="text-[11px] font-semibold text-[#1E6B43] hover:underline cursor-pointer"
               >
-                {t('Quên mật khẩu?', 'Forgot password?')}
+                Quên mật khẩu?
               </button>
             )}
           </div>
@@ -287,9 +302,17 @@ export function AuthPanel({ onSuccess, compact = false }: AuthPanelProps) {
           {signingIn
             ? t('Đang xử lý...', 'Processing...')
             : mode === 'login'
-            ? t('Đăng nhập', 'Sign in')
-            : t('Tạo tài khoản', 'Create account')}
+            ? 'Đăng nhập'
+            : mode === 'register'
+            ? 'Tạo tài khoản'
+            : 'Đăng nhập Admin'}
         </button>
+
+        {mode !== 'admin' && (
+          <p className="text-[11px] text-center text-[#526056] leading-relaxed">
+            Khách không có tài khoản vẫn xem dịch vụ, mua qua Zalo/FB và tra cứu mã đơn do admin tạo bằng nút <strong>Tra đơn hàng</strong>.
+          </p>
+        )}
       </form>
     </div>
   );

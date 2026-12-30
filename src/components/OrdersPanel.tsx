@@ -20,6 +20,10 @@ import {
   reportItemMissing,
 } from '../lib/firestoreStore';
 import {
+  fetchSupabaseCustomerOrders,
+  updateSupabaseOrder,
+} from '../lib/supabaseClient';
+import {
   extractOrderSchedule,
   formatDateShort,
   formatTimestamp,
@@ -55,7 +59,9 @@ export function OrdersPanel({
   onRenewOrder,
   onOpenLookup,
 }: OrdersPanelProps) {
-  const { user, authReady, isAdmin, logout } = useAuth();
+  const { user, customerUser, customerToken, authReady, isAdmin, logout } = useAuth();
+  const activeSignedIn = Boolean((isAdmin && user) || (customerUser && customerToken));
+  const activeEmail = isAdmin ? user?.email : customerUser?.email;
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [activeTab, setActiveTab] = useState<'all' | 'renewals'>(initialTab);
   const [loading, setLoading] = useState(false);
@@ -77,7 +83,20 @@ export function OrdersPanel({
   }, [open, initialTab]);
 
   const loadOrders = useCallback(async () => {
-    if (!user) return;
+    if (customerUser && customerToken) {
+      setLoading(true);
+      setError(null);
+      try {
+        const data = await fetchSupabaseCustomerOrders(customerToken);
+        setOrders(data);
+      } catch {
+        setError('Không thể tải danh sách đơn hàng từ Supabase. Bạn hãy thử làm mới.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+    if (!user || !isAdmin) return;
     setLoading(true);
     setError(null);
     try {
@@ -88,13 +107,15 @@ export function OrdersPanel({
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [user, customerUser, customerToken, isAdmin]);
 
   useEffect(() => {
-    if (open && authReady && user) {
+    if (open && authReady && activeSignedIn) {
       void loadOrders();
+    } else if (!activeSignedIn) {
+      setOrders([]);
     }
-  }, [open, authReady, user, loadOrders]);
+  }, [open, authReady, activeSignedIn, loadOrders]);
 
   const renewalOrders = useMemo(
     () =>
@@ -148,7 +169,15 @@ export function OrdersPanel({
   const handleCancel = async (order: OrderRecord) => {
     setCancellingId(order.id);
     try {
-      await cancelMyOrder(order.id, order.orderCode, order.farmTag);
+      if (customerToken) {
+        const res = await updateSupabaseOrder(customerToken, {
+          orderCode: order.orderCode,
+          status: 'cancelled',
+        });
+        if (res.error) throw new Error(res.error);
+      } else {
+        await cancelMyOrder(order.id, order.orderCode, order.farmTag);
+      }
       setOrders((prev) => prev.map((o) => (o.id === order.id ? { ...o, status: 'cancelled' } : o)));
     } catch {
       setError('Không thể huỷ đơn lúc này.');
@@ -161,11 +190,20 @@ export function OrdersPanel({
     setReportingId(order.id);
     setError(null);
     try {
-      await reportFriendRequestMissing({
-        orderCode: order.orderCode,
-        orderId: order.id,
-        note: 'Chưa thấy gửi kết bạn',
-      });
+      if (customerToken) {
+        const res = await updateSupabaseOrder(customerToken, {
+          orderCode: order.orderCode,
+          friendMissingReported: true,
+          friendMissingNote: 'Chưa thấy gửi kết bạn',
+        });
+        if (res.error) throw new Error(res.error);
+      } else {
+        await reportFriendRequestMissing({
+          orderCode: order.orderCode,
+          orderId: order.id,
+          note: 'Chưa thấy gửi kết bạn',
+        });
+      }
       setOrders((prev) =>
         prev.map((o) =>
           o.id === order.id
@@ -188,11 +226,20 @@ export function OrdersPanel({
     setReportingItemId(order.id);
     setError(null);
     try {
-      await reportItemMissing({
-        orderCode: order.orderCode,
-        orderId: order.id,
-        note: 'Chưa thấy treo đồ',
-      });
+      if (customerToken) {
+        const res = await updateSupabaseOrder(customerToken, {
+          orderCode: order.orderCode,
+          itemMissingReported: true,
+          itemMissingNote: 'Chưa thấy treo đồ',
+        });
+        if (res.error) throw new Error(res.error);
+      } else {
+        await reportItemMissing({
+          orderCode: order.orderCode,
+          orderId: order.id,
+          note: 'Chưa thấy treo đồ',
+        });
+      }
       setOrders((prev) =>
         prev.map((o) =>
           o.id === order.id
@@ -228,10 +275,10 @@ export function OrdersPanel({
             <h2 className="font-display text-lg font-bold text-[#18241C]">
               Đơn hàng &amp; Gia hạn gói
             </h2>
-            {user && <p className="text-xs text-[#526056]">{user.email}</p>}
+            {activeSignedIn && <p className="text-xs text-[#526056]">{activeEmail}</p>}
           </div>
           <div className="flex items-center gap-2">
-            {user && isAdmin && onOpenAdmin && (
+            {isAdmin && onOpenAdmin && (
               <button
                 type="button"
                 onClick={() => {
@@ -243,7 +290,7 @@ export function OrdersPanel({
                 Quản trị
               </button>
             )}
-            {user && (
+            {activeSignedIn && (
               <>
                 <button
                   type="button"
@@ -274,7 +321,7 @@ export function OrdersPanel({
           </div>
         </div>
 
-        {user && (
+        {activeSignedIn && (
           <div className="px-6 py-2.5 border-b border-[#E2E6DF] bg-[#F7F8F5] flex items-center gap-2">
             <button
               type="button"
@@ -376,7 +423,7 @@ export function OrdersPanel({
         </div>
 
         <div className="flex-1 overflow-y-auto p-6">
-          {!user || !user.emailVerified ? (
+          {!activeSignedIn ? (
             <div className="py-4">
               <AuthPanel compact />
             </div>
@@ -467,7 +514,7 @@ export function OrdersPanel({
 
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 rounded-xl bg-[#FEF9EC] border border-[#F5D08A] p-3 text-xs mb-3">
                         <div>
-                          <p className="text-[#7A4F01]">Đã cọc (ví)</p>
+                          <p className="text-[#7A4F01]">Đã cọc</p>
                           <p className="font-price font-extrabold text-[#1E6B43]">
                             {formatVND(order.depositAmount ?? order.totalPrice)}
                           </p>

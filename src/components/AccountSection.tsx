@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Images, ShieldCheck, ShieldOff, ShoppingBag } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Images, ShieldCheck, ShieldOff, ShoppingBag } from 'lucide-react';
 import type { HayDayAccount, ShopSettings, SiteImageMap } from '../types/store';
 import {
   DEFAULT_FARM_INFO_LINES,
@@ -43,6 +43,7 @@ export function AccountSection({
   onAddToCart,
 }: AccountSectionProps) {
   const [cardImgIdxMap, setCardImgIdxMap] = useState<Record<string, number>>({});
+  const [expandedFarmInfoIds, setExpandedFarmInfoIds] = useState<Record<string, boolean>>({});
 
   const sortedAccounts = useMemo(
     () => sortByDiscountFirst([...accounts].sort((a, b) => a.level - b.level)),
@@ -179,51 +180,90 @@ export function AccountSection({
             </button>
           </h3>
 
-          {/* Compact text-only spec table */}
-          <div className="grid grid-cols-2 gap-x-1.5 sm:gap-x-3 gap-y-1.5 sm:gap-y-2 p-2 sm:p-3 rounded-lg sm:rounded-xl bg-gradient-to-br from-[#F7FBF8] to-[#FFFDF5] border border-[#E6EFE8] text-[10px] sm:text-xs mb-2 sm:mb-3">
-            <div className="min-w-0 leading-tight">
-              <p className="text-[#526056] text-[9px] sm:text-[10px]">Level</p>
-              <p className="font-mono font-bold text-[#1D4ED8] tabular-nums">LV {acc.level}</p>
+          {/* Individual mini spec cards in soft light cream */}
+          <div className="grid grid-cols-2 gap-1.5 sm:gap-2 mb-2">
+            <div className="rounded-lg bg-[#FAF7F2] border border-[#EAE3D5] px-2.5 py-1.5 sm:px-3 sm:py-2 min-w-0">
+              <p className="text-[10px] sm:text-[11px] font-medium text-[#6B5E4A] leading-normal">
+                Level
+              </p>
+              <p className="font-sans text-[11px] sm:text-xs font-bold text-[#18241C] tabular-nums leading-normal mt-0.5 break-words">
+                LV {acc.level}
+              </p>
             </div>
-            <div className="min-w-0 leading-tight">
-              <p className="text-[#526056] text-[9px] sm:text-[10px]">Barn / Silo</p>
-              <p className="font-mono font-semibold text-[#18241C] tabular-nums truncate">
+            <div className="rounded-lg bg-[#FAF7F2] border border-[#EAE3D5] px-2.5 py-1.5 sm:px-3 sm:py-2 min-w-0">
+              <p className="text-[10px] sm:text-[11px] font-medium text-[#6B5E4A] leading-normal">
+                Barn / Silo
+              </p>
+              <p className="font-sans text-[11px] sm:text-xs font-bold text-[#18241C] tabular-nums leading-normal mt-0.5 break-words">
                 {formatNumber(acc.barn)}/{formatNumber(acc.silo)}
               </p>
             </div>
-            <div className="min-w-0 leading-tight">
-              <p className="text-[#526056] text-[9px] sm:text-[10px]">Coin</p>
-              <p className="font-mono font-bold text-[#D97706] tabular-nums truncate">
+            <div className="rounded-lg bg-[#FAF7F2] border border-[#EAE3D5] px-2.5 py-1.5 sm:px-3 sm:py-2 min-w-0">
+              <p className="text-[10px] sm:text-[11px] font-medium text-[#6B5E4A] leading-normal">
+                Coin
+              </p>
+              <p className="font-sans text-[11px] sm:text-xs font-bold text-[#18241C] tabular-nums leading-normal mt-0.5 break-words">
                 {formatShortCoins(acc.coins)}
               </p>
             </div>
-            <div className="min-w-0 leading-tight">
-              <p className="text-[#526056] text-[9px] sm:text-[10px]">Kim cương</p>
-              <p className="font-mono font-bold text-[#9333EA] tabular-nums truncate">
+            <div className="rounded-lg bg-[#FAF7F2] border border-[#EAE3D5] px-2.5 py-1.5 sm:px-3 sm:py-2 min-w-0">
+              <p className="text-[10px] sm:text-[11px] font-medium text-[#6B5E4A] leading-normal">
+                Kim cương
+              </p>
+              <p className="font-sans text-[11px] sm:text-xs font-bold text-[#18241C] tabular-nums leading-normal mt-0.5 break-words">
                 {formatDiamondsDisplay(acc.diamonds, acc.diamondsRandom)}
               </p>
             </div>
-            <div className="col-span-2 flex items-center justify-between gap-1.5 pt-1 border-t border-[#EFF2EC]">
+          </div>
+
+          <div className="rounded-lg bg-[#F7F8F5] border border-[#E6EFE8] px-2 py-1.5 sm:px-2.5 sm:py-1.5 text-[10px] sm:text-[11px] space-y-1 mb-2">
+            <div className="flex items-center justify-between gap-1.5">
               <span className="text-[#526056] shrink-0">Kho:</span>
               <span className="font-semibold text-[#18241C] text-right truncate">
                 {acc.warehouseContents || (isEmptyWarehouse(acc) ? 'Kho trống' : 'Full đồ')}
               </span>
             </div>
-            <div className="col-span-2 hidden sm:flex items-center justify-between gap-2">
+            <div className="hidden sm:flex items-center justify-between gap-2 pt-1 border-t border-[#E6EFE8]">
               <span className="text-[#526056]">Đất:</span>
               <span className="font-medium text-[#18241C] text-right">{landDisplay}</span>
             </div>
           </div>
 
-          {/* Thông tin Farm (shown in detail modal on mobile, inline on sm+) */}
-          <div className="hidden sm:block text-[11px] text-[#526056] space-y-0.5 mb-3">
-            <p className="font-semibold text-[#18241C]">Thông tin Farm</p>
-            {farmInfoLines.map((line) => (
-              <p key={line} className="leading-snug">
-                • {line}
-              </p>
-            ))}
-          </div>
+          {/* Collapsible Farm Info — hidden by default, compact toggle */}
+          {(() => {
+            const isFarmOpen = Boolean(expandedFarmInfoIds[acc.id]);
+            return (
+              <div className="rounded-lg border border-[#E2E6DF] bg-[#F7F8F5] mb-2 sm:mb-2.5 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedFarmInfoIds((prev) => ({ ...prev, [acc.id]: !prev[acc.id] }))
+                  }
+                  aria-expanded={isFarmOpen}
+                  className="w-full flex items-center justify-between gap-1.5 px-2 py-1.5 sm:px-2.5 sm:py-1.5 text-[10px] sm:text-[11px] font-semibold text-[#18241C] hover:bg-[#EFF2EC] transition-colors cursor-pointer"
+                >
+                  <span className="truncate">Thông tin Farm</span>
+                  <span className="inline-flex items-center gap-0.5 text-[9px] sm:text-[10px] font-medium text-[#526056] shrink-0">
+                    <span>{isFarmOpen ? 'Ẩn' : 'Xem'}</span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                        isFarmOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </span>
+                </button>
+                {isFarmOpen && (
+                  <div className="px-2 pb-2 pt-1 sm:px-2.5 border-t border-[#E2E6DF] text-[10px] sm:text-[11px] text-[#526056] space-y-0.5">
+                    {farmInfoLines.map((line) => (
+                      <p key={line} className="leading-snug">
+                        • {line}
+                      </p>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Account warranty policy */}
           {(() => {

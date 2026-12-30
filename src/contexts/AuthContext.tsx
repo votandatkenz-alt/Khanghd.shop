@@ -1,35 +1,49 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import {
-  createUserWithEmailAndPassword,
   onAuthStateChanged,
-  reload,
-  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
-  updateProfile,
   type User,
 } from 'firebase/auth';
 import { ADMIN_EMAIL } from '../lib/format';
 import { auth } from '../lib/firebase';
-import { ensureWallet } from '../lib/firestoreStore';
+import {
+  supabaseLoginCustomer,
+  supabaseRegisterCustomer,
+  type SupabaseCustomerUser,
+} from '../lib/supabaseClient';
+
+export type AccountMode = 'guest' | 'customer' | 'admin';
 
 interface AuthContextValue {
+  /** Firebase user (used strictly for Admin authentication & legacy verification) */
   user: User | null;
+  /** Supabase customer account (stored in Supabase public.user_accounts) */
+  customerUser: SupabaseCustomerUser | null;
+  /** Short-lived Bearer session token held in JS memory only (never stored in localStorage) */
+  customerToken: string | null;
+  /** Current active mode: guest (no login), customer (Supabase), or admin (Firebase) */
+  accountMode: AccountMode;
   authReady: boolean;
   isAdmin: boolean;
+  isSignedIn: boolean;
+  displayLabel: string | undefined;
   signingIn: boolean;
   authError: string | null;
   authNotice: string | null;
-  signInWithEmail: (email: string, password: string) => Promise<User | null>;
-  registerWithEmail: (params: {
+  /** Sign in registered customer via Supabase */
+  signInCustomer: (email: string, password: string) => Promise<SupabaseCustomerUser | null>;
+  /** Register new customer account via Supabase */
+  registerCustomer: (params: {
     displayName: string;
     email: string;
     password: string;
-  }) => Promise<User | null>;
-  sendVerificationEmail: () => Promise<boolean>;
+  }) => Promise<SupabaseCustomerUser | null>;
+  /** Sign in Admin (votandatkenz@gmail.com) via Firebase Auth */
+  signInWithEmail: (email: string, password: string) => Promise<User | null>;
   sendResetPassword: (email: string) => Promise<boolean>;
-  refreshAuthUser: () => Promise<User | null>;
+  continueAsGuest: () => void;
   logout: () => Promise<void>;
   clearAuthError: () => void;
   clearAuthNotice: () => void;
@@ -45,20 +59,12 @@ function mapFirebaseAuthError(error: unknown, fallback: string): string {
   switch (code) {
     case 'auth/invalid-email':
       return 'Địa chỉ email không hợp lệ.';
-    case 'auth/email-already-in-use':
-      return 'Email này đã được đăng ký. Vui lòng chuyển sang tab Đăng nhập.';
-    case 'auth/weak-password':
-      return 'Mật khẩu quá yếu. Vui lòng nhập tối thiểu 6 ký tự.';
-    case 'auth/invalid-credential':
     case 'auth/wrong-password':
     case 'auth/user-not-found':
-      return 'Email hoặc mật khẩu không đúng.';
+    case 'auth/invalid-credential':
+      return 'Email hoặc mật khẩu quản trị không đúng.';
     case 'auth/too-many-requests':
       return 'Bạn thao tác quá nhiều lần. Vui lòng thử lại sau ít phút.';
-    case 'auth/operation-not-allowed':
-      return 'Đăng nhập Email/Mật khẩu chưa được bật trên Firebase Console. Vui lòng bật Email/Password trong Authentication → Sign-in method.';
-    case 'auth/popup-closed-by-user':
-      return '';
     default:
       return fallback;
   }
@@ -66,121 +72,122 @@ function mapFirebaseAuthError(error: unknown, fallback: string): string {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
+  const [customerUser, setCustomerUser] = useState<SupabaseCustomerUser | null>(null);
+  const [customerToken, setCustomerToken] = useState<string | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
 
-  const syncWalletIfVerified = useCallback(async (currentUser: User | null) => {
-    if (!currentUser || !currentUser.emailVerified) return;
-    try {
-      await ensureWallet();
-    } catch {
-      // Wallet sync retries automatically when opening WalletModal
-    }
-  }, []);
-
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
-      setUser(currentUser);
-      setAuthReady(true);
-      if (currentUser && currentUser.emailVerified) {
-        void syncWalletIfVerified(currentUser);
+      // Only keep Firebase sessions for Admin role; old customer Firebase sessions are signed out cleanly
+      if (
+        currentUser &&
+        currentUser.email &&
+        currentUser.email.toLowerCase() !== ADMIN_EMAIL.toLowerCase()
+      ) {
+        void signOut(auth).catch(() => {});
+        setUser(null);
+      } else {
+        setUser(currentUser);
       }
+      setAuthReady(true);
     });
     return unsubscribe;
-  }, [syncWalletIfVerified]);
+  }, []);
 
   const isAdmin = Boolean(
     user && user.emailVerified && user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()
   );
 
-  async function signInWithEmail(email: string, password: string): Promise<User | null> {
+  const accountMode: AccountMode = isAdmin ? 'admin' : customerUser ? 'customer' : 'guest';
+  const isSignedIn = isAdmin || Boolean(customerUser);
+  const displayLabel = isAdmin
+    ? 'Admin'
+    : customerUser?.displayName || customerUser?.email.split('@')[0] || undefined;
+
+  async function signInCustomer(
+    email: string,
+    password: string
+  ): Promise<SupabaseCustomerUser | null> {
     setSigningIn(true);
     setAuthError(null);
     setAuthNotice(null);
     try {
-      const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
-      await cred.user.getIdToken(true);
-      if (cred.user.emailVerified) {
-        await syncWalletIfVerified(cred.user);
-        setAuthNotice('Đăng nhập thành công! Tài khoản đã đồng bộ với hệ thống.');
-      } else {
-        setAuthNotice(
-          'Đăng nhập thành công! Vui lòng mở email để xác minh tài khoản trước khi tạo đơn hoặc nạp tiền.'
-        );
+      const { data, error } = await supabaseLoginCustomer({ email, password });
+      if (error || !data) {
+        setAuthError(error || 'Không thể đăng nhập lúc này.');
+        return null;
       }
-      return cred.user;
-    } catch (error) {
-      const mapped = mapFirebaseAuthError(error, 'Không thể đăng nhập lúc này. Vui lòng thử lại.');
-      if (mapped) setAuthError(mapped);
-      return null;
+      setCustomerUser(data.user);
+      setCustomerToken(data.token);
+      setAuthNotice('Đăng nhập thành công! Bạn có thể xem toàn bộ đơn hàng đã mua.');
+      return data.user;
     } finally {
       setSigningIn(false);
     }
   }
 
-  async function registerWithEmail(params: {
+  async function registerCustomer(params: {
     displayName: string;
     email: string;
     password: string;
-  }): Promise<User | null> {
+  }): Promise<SupabaseCustomerUser | null> {
     setSigningIn(true);
     setAuthError(null);
     setAuthNotice(null);
     try {
-      const cred = await createUserWithEmailAndPassword(
-        auth,
-        params.email.trim(),
-        params.password
-      );
-      const cleanName = params.displayName.trim().slice(0, 80);
-      if (cleanName) {
-        await updateProfile(cred.user, { displayName: cleanName });
+      const { data, error } = await supabaseRegisterCustomer(params);
+      if (error || !data) {
+        setAuthError(error || 'Không thể tạo tài khoản lúc này.');
+        return null;
       }
-      try {
-        await sendEmailVerification(cred.user);
-      } catch {
-        // Non-blocking email send
-      }
-      setUser(auth.currentUser);
-      setAuthNotice(
-        'Đã tạo tài khoản! Vui lòng kiểm tra hộp thư email để bấm link xác minh, sau đó nhấn "Tôi đã xác minh" để đồng bộ ví với database.'
-      );
-      return cred.user;
-    } catch (error) {
-      const mapped = mapFirebaseAuthError(error, 'Không thể đăng ký tài khoản lúc này.');
-      if (mapped) setAuthError(mapped);
-      return null;
+      setCustomerUser(data.user);
+      setCustomerToken(data.token);
+      setAuthNotice('Đã tạo tài khoản trên Supabase! Các đơn mua của bạn sẽ được lưu tại đây.');
+      return data.user;
     } finally {
       setSigningIn(false);
     }
   }
 
-  async function sendVerificationEmail(): Promise<boolean> {
-    if (!auth.currentUser) return false;
+  async function signInWithEmail(email: string, password: string): Promise<User | null> {
+    const cleanEmail = email.trim().toLowerCase();
+    if (cleanEmail !== ADMIN_EMAIL.toLowerCase()) {
+      setAuthError('Mục này chỉ dành cho tài khoản quản trị viên (Admin). Khách hàng vui lòng đăng nhập ở tab Khách hàng.');
+      return null;
+    }
+    setSigningIn(true);
     setAuthError(null);
+    setAuthNotice(null);
     try {
-      await sendEmailVerification(auth.currentUser);
-      setAuthNotice('Đã gửi lại email xác minh. Bạn kiểm tra cả mục Thư rác (Spam) nhé.');
-      return true;
+      const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
+      await cred.user.getIdToken(true);
+      setCustomerUser(null);
+      setCustomerToken(null);
+      setUser(cred.user);
+      setAuthNotice('Đăng nhập Quản trị viên thành công!');
+      return cred.user;
     } catch (error) {
-      setAuthError(mapFirebaseAuthError(error, 'Không thể gửi email xác minh lúc này.'));
-      return false;
+      setAuthError(mapFirebaseAuthError(error, 'Không thể đăng nhập quản trị viên lúc này.'));
+      return null;
+    } finally {
+      setSigningIn(false);
     }
   }
 
   async function sendResetPassword(email: string): Promise<boolean> {
     const clean = email.trim();
     if (!clean) {
-      setAuthError('Vui lòng nhập email đã đăng ký để đặt lại mật khẩu.');
+      setAuthError('Vui lòng nhập email quản trị viên.');
       return false;
     }
     setAuthError(null);
     setAuthNotice(null);
     try {
       await sendPasswordResetEmail(auth, clean);
-      setAuthNotice('Đã gửi liên kết đặt lại mật khẩu tới email của bạn.');
+      setAuthNotice('Đã gửi liên kết đặt lại mật khẩu tới email quản trị.');
       return true;
     } catch (error) {
       setAuthError(mapFirebaseAuthError(error, 'Không thể gửi email đặt lại mật khẩu.'));
@@ -188,50 +195,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  async function refreshAuthUser(): Promise<User | null> {
-    if (!auth.currentUser) return null;
-    setSigningIn(true);
+  function continueAsGuest(): void {
     setAuthError(null);
-    try {
-      await reload(auth.currentUser);
-      await auth.currentUser.getIdToken(true);
-      const refreshed = auth.currentUser;
-      setUser(refreshed);
-      if (refreshed.emailVerified) {
-        await syncWalletIfVerified(refreshed);
-        setAuthNotice('Email đã xác minh! Ví và tài khoản của bạn đã được đồng bộ với database.');
-      } else {
-        setAuthNotice('Email chưa được xác minh. Vui lòng bấm vào link trong email rồi thử lại.');
-      }
-      return refreshed;
-    } catch {
-      setAuthError('Không thể làm mới trạng thái xác minh lúc này.');
-      return null;
-    } finally {
-      setSigningIn(false);
-    }
+    setAuthNotice(null);
   }
 
   async function logout(): Promise<void> {
     setAuthError(null);
     setAuthNotice(null);
-    await signOut(auth);
+    setCustomerUser(null);
+    setCustomerToken(null);
+    if (auth.currentUser) {
+      await signOut(auth).catch(() => {});
+    }
   }
 
   return (
     <AuthContext.Provider
       value={{
         user,
+        customerUser,
+        customerToken,
+        accountMode,
         authReady,
         isAdmin,
+        isSignedIn,
+        displayLabel,
         signingIn,
         authError,
         authNotice,
+        signInCustomer,
+        registerCustomer,
         signInWithEmail,
-        registerWithEmail,
-        sendVerificationEmail,
         sendResetPassword,
-        refreshAuthUser,
+        continueAsGuest,
         logout,
         clearAuthError: () => setAuthError(null),
         clearAuthNotice: () => setAuthNotice(null),
