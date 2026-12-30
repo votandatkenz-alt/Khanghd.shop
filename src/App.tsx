@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, ClipboardList, Home, Search, Tag, X } from 'lucide-react';
+import { Bell, ClipboardList, Coins, Hammer, LayoutGrid, Package, PackageOpen, Tag, UserSquare2, UtensilsCrossed, X } from 'lucide-react';
 import { AccountDetailModal } from './components/AccountDetailModal';
 import { AccountSection } from './components/AccountSection';
 import { AdminPanel } from './components/AdminPanel';
 import { AuthModal } from './components/AuthModal';
 import { CartDrawer } from './components/CartDrawer';
 import { CoinSection } from './components/CoinSection';
-import { DirectContactModal, type DirectContactItem } from './components/DirectContactModal';
-import { EmptyBarnDepositModal } from './components/EmptyBarnDepositModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FloatingContact } from './components/FloatingContact';
 import { Header } from './components/Header';
@@ -19,7 +17,6 @@ import { ServiceSection } from './components/ServiceSection';
 import { FoodAndMaterialsSections } from './components/FoodAndMaterialsSections';
 import { SeasonalOverlay } from './components/SeasonalOverlay';
 import { UpgradeGuideModal, UPGRADE_GUIDE_STORAGE_KEY } from './components/UpgradeGuideModal';
-import { WalletModal } from './components/WalletModal';
 import { WelcomeNoticeModal } from './components/WelcomeNoticeModal';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeLanguageProvider, useThemeLanguage } from './contexts/ThemeLanguageContext';
@@ -27,7 +24,6 @@ import { TEMPLATE_ACCOUNTS, TEMPLATE_SERVICES } from './data/catalog';
 import {
   fetchAccounts,
   fetchMyOrders,
-  fetchMyWallet,
   fetchServicePackages,
   fetchShopSettings,
   fetchSiteImages,
@@ -49,10 +45,8 @@ import {
   getServiceImage,
   getTierLabel,
   getVietnamToday,
-  isDirectContactServiceCategory,
   isOrderExpiringSoon,
   isUpgradeOrderPaymentConfirmed,
-  resolveAccountWarranty,
   SHOP_CONTACT,
   toVietnamDateKey,
   formatVND,
@@ -66,7 +60,6 @@ import type {
   ServicePackage,
   ShopSettings,
   SiteImageMap,
-  WalletProfile,
 } from './types/store';
 
 function Storefront() {
@@ -86,13 +79,9 @@ function Storefront() {
   const [ordersOpen, setOrdersOpen] = useState(false);
   const [ordersInitialTab, setOrdersInitialTab] = useState<'all' | 'renewals'>('all');
   const [prefillFarmTag, setPrefillFarmTag] = useState<string | undefined>(undefined);
-  const [walletOpen, setWalletOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
-  const [wallet, setWallet] = useState<WalletProfile | null>(null);
   const [myOrders, setMyOrders] = useState<OrderRecord[]>([]);
-  const [directContactItem, setDirectContactItem] = useState<DirectContactItem | null>(null);
-  const [depositAccount, setDepositAccount] = useState<HayDayAccount | null>(null);
   const [adminPendingOrderCount, setAdminPendingOrderCount] = useState(0);
   const [adminUnreadChatCount, setAdminUnreadChatCount] = useState(0);
   const [lookupOpen, setLookupOpen] = useState(false);
@@ -106,7 +95,6 @@ function Storefront() {
   >('all');
   const [accKhoSubTab, setAccKhoSubTab] = useState<'kho_trong' | 'kho_co_do'>('kho_trong');
   const [chatOpen, setChatOpen] = useState(false);
-  const [chatInitialTab, setChatInitialTab] = useState<'chat' | 'links'>('chat');
   const [toast, setToast] = useState<string | null>(null);
   const [orderAlerts, setOrderAlerts] = useState<
     Array<{ id: string; orderCode: string; message: string }>
@@ -245,19 +233,11 @@ function Storefront() {
   useEffect(() => {
     if (!authReady) return;
     if (!user || !user.emailVerified) {
-      setWallet(null);
       setMyOrders([]);
       prevOrdersRef.current = null;
       return;
     }
     let active = true;
-    fetchMyWallet(user.uid)
-      .then((profile) => {
-        if (active) setWallet(profile);
-      })
-      .catch(() => {
-        if (active) setWallet(null);
-      });
     const unsubOrders = subscribeMyOrders(
       user.uid,
       (orders) => {
@@ -501,31 +481,37 @@ function Storefront() {
 
   const handleAddAccount = (account: HayDayAccount) => {
     if (!shopSettings.isOpen) {
-      showToast('Shop đang tạm nghỉ (OFF) — tạm ngừng mua hàng và nạp tiền. Bạn vẫn xem được các đơn đã mua.');
+      showToast('Shop đang tạm nghỉ (OFF) — tạm ngừng mua hàng. Bạn vẫn xem được các đơn đã mua.');
       return;
     }
     const stock = account.stockCount ?? 1;
     if (account.status !== 'available' || stock <= 0) return;
-    if (account.tier === 'kho_trong') {
-      setDepositAccount(account);
-      return;
-    }
     const finalPrice = getDiscountedPrice(account.price, account.discountPercent);
-    const warranty = resolveAccountWarranty(account);
-    setDirectContactItem({
-      title: account.title,
-      code: account.code,
-      categoryLabel: getTierLabel(account.tier),
-      price: finalPrice,
-      detailLine: `LV ${account.level} · Barn ${account.barn} / Silo ${account.silo} · ${warranty.lockLabel}`,
-      extraNote:
-        'Không cần thanh toán trên web, shop tư vấn và bàn giao qua Zalo / Facebook.',
+    setCart((prev) => {
+      const existing = prev.find((i) => i.id === account.id);
+      if (existing) return prev;
+      return [
+        ...prev,
+        {
+          id: account.id,
+          kind: 'account',
+          code: account.code,
+          title: account.title,
+          unitLabel: account.tier === 'kho_trong' ? 'Order 2–3 ngày' : getTierLabel(account.tier),
+          price: finalPrice,
+          quantity: 1,
+          imageKey: account.imageKey,
+          imageUrl: account.imageUrl,
+          accountTier: account.tier,
+        },
+      ];
     });
+    showToast(`Đã thêm ${account.code} vào giỏ hàng`);
   };
 
   const handleAddService = (pkg: ServicePackage, quantity: number) => {
     if (!shopSettings.isOpen) {
-      showToast('Shop đang tạm nghỉ (OFF) — tạm ngừng mua hàng và nạp tiền. Bạn vẫn xem được các đơn đã mua.');
+      showToast('Shop đang tạm nghỉ (OFF) — tạm ngừng mua hàng. Bạn vẫn xem được các đơn đã mua.');
       return;
     }
     if (pkg.inStock === false) {
@@ -534,26 +520,19 @@ function Storefront() {
     }
     const qtyToAdd = Math.max(1, Math.min(20, quantity));
     const unitPrice = getDiscountedPrice(pkg.price, pkg.discountPercent);
-    if (isDirectContactServiceCategory(pkg.category)) {
-      setDirectContactItem({
-        title: `${pkg.title} (SL: ${qtyToAdd})`,
-        code: pkg.code,
-        categoryLabel: getServiceCategoryLabel(pkg.category),
-        price: unitPrice * qtyToAdd,
-        detailLine: pkg.materialsSummary || pkg.description,
-        extraNote:
-          pkg.category === 'coin'
-            ? 'Yêu cầu Barn trống 500+. Không đăng báo, không nghỉ giữa chừng.'
-            : 'Mua trực tiếp qua Zalo / Facebook, không cần thanh toán trên web.',
-      });
-      return;
-    }
-    try {
-      if (window.localStorage.getItem(UPGRADE_GUIDE_STORAGE_KEY) !== '1') {
-        setUpgradeGuideOpen(true);
+    const isUpgradeOrLandPkg =
+      pkg.category === 'barn' ||
+      pkg.category === 'silo' ||
+      pkg.category === 'combo_kho' ||
+      pkg.category === 'land';
+    if (isUpgradeOrLandPkg) {
+      try {
+        if (window.localStorage.getItem(UPGRADE_GUIDE_STORAGE_KEY) !== '1') {
+          setUpgradeGuideOpen(true);
+        }
+      } catch {
+        // Ignore storage access errors
       }
-    } catch {
-      // Ignore storage access errors
     }
     const durationDays = getServiceDurationDays(pkg.code, pkg.unitLabel) ?? undefined;
     setCart((prev) => {
@@ -580,7 +559,7 @@ function Storefront() {
         },
       ];
     });
-    showToast(`Đã thêm ${qtyToAdd}× ${pkg.code} vào giỏ Nâng kho - Mở đất`);
+    showToast(`Đã thêm ${qtyToAdd}× ${pkg.code} vào giỏ hàng`);
   };
 
   const handleRenewOrder = (order: OrderRecord) => {
@@ -682,18 +661,13 @@ function Storefront() {
         isAdmin={isAdmin}
         adminBadgeCount={adminPendingOrderCount + adminUnreadChatCount}
         isSignedIn={Boolean(user)}
-        walletBalance={wallet?.balance ?? 0}
-        showBackHome={pageTab !== 'all'}
+        userLabel={user?.displayName || user?.email?.split('@')[0] || undefined}
         onOpenCart={() => setCartOpen(true)}
         onOpenOrders={() => {
           setOrdersInitialTab('all');
           setOrdersOpen(true);
         }}
-        onOpenLookup={() => {
-          setLookupInitialCode('');
-          setLookupOpen(true);
-        }}
-        onOpenWallet={() => setWalletOpen(true)}
+        onOpenAccount={() => setAuthOpen(true)}
         onOpenAdmin={() => setAdminOpen(true)}
         onNavigateSection={scrollToSection}
       />
@@ -709,6 +683,10 @@ function Storefront() {
           onSaveAnnouncement={handleSaveAnnouncement}
           onExploreAccounts={() => scrollToSection('accounts')}
           onJumpToCalculator={() => scrollToSection('calculator')}
+          onOpenLookup={() => {
+            setLookupInitialCode('');
+            setLookupOpen(true);
+          }}
         />
 
         {/* On-page quick category switcher */}
@@ -722,24 +700,28 @@ function Storefront() {
                 {
                   value: 'all',
                   label: t('Tất cả', 'All'),
+                  Icon: LayoutGrid,
                   activeClass: 'bg-gradient-to-r from-[#1E6B43] to-[#0D9488] text-white border-transparent shadow-sm',
                   idleClass: 'bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0] hover:bg-[#D1FAE5]',
                 },
                 {
                   value: 'acc_kho',
                   label: t('Acc Kho', 'Storage Accounts'),
+                  Icon: UserSquare2,
                   activeClass: 'bg-gradient-to-r from-[#EA580C] to-[#E11D48] text-white border-transparent shadow-sm',
                   idleClass: 'bg-[#FFF7ED] text-[#9A3412] border-[#FED7AA] hover:bg-[#FFEDD5]',
                 },
                 {
                   value: 'services',
                   label: t('Nâng Kho - Mở đất', 'Upgrades & Land'),
+                  Icon: Hammer,
                   activeClass: 'bg-gradient-to-r from-[#0284C7] to-[#4F46E5] text-white border-transparent shadow-sm',
                   idleClass: 'bg-[#F0F9FF] text-[#075985] border-[#BAE6FD] hover:bg-[#E0F2FE]',
                 },
                 {
                   value: 'food_materials',
                   label: t('Food - Nguyên Liệu', 'Food & Materials'),
+                  Icon: UtensilsCrossed,
                   activeClass: 'bg-gradient-to-r from-[#16A34A] to-[#059669] text-white border-transparent shadow-sm',
                   idleClass: 'bg-[#F0FDF4] text-[#166534] border-[#BBF7D0] hover:bg-[#DCFCE7]',
                 },
@@ -749,12 +731,14 @@ function Storefront() {
                     shopSettings.coinEnabled === false
                       ? t('Coin (Xu) · OFF', 'Coins · OFF')
                       : t('Coin (Xu)', 'Coins'),
+                  Icon: Coins,
                   activeClass: 'bg-gradient-to-r from-[#CA8A04] to-[#EA580C] text-white border-transparent shadow-sm',
                   idleClass: 'bg-[#FEFCE8] text-[#854D0E] border-[#FDE047] hover:bg-[#FEF9C3]',
                 },
               ] as const
             ).map((item) => {
               const active = pageTab === item.value;
+              const TabIcon = item.Icon;
               return (
                 <button
                   key={item.value}
@@ -774,46 +758,30 @@ function Storefront() {
                       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     }, 30);
                   }}
-                  className={`px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl border transition-all whitespace-nowrap shrink-0 cursor-pointer hover:-translate-y-0.5 ${
+                  className={`group inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl border transition-all duration-200 whitespace-nowrap shrink-0 cursor-pointer hover:-translate-y-0.5 ${
                     active ? item.activeClass : item.idleClass
                   }`}
                 >
-                  {item.label}
+                  <TabIcon
+                    className={`w-4 h-4 shrink-0 transition-transform duration-200 group-hover:scale-110 group-hover:-rotate-6 ${
+                      active ? 'scale-110' : ''
+                    }`}
+                  />
+                  <span>{item.label}</span>
                 </button>
               );
             })}
             <button
               type="button"
               onClick={() => {
-                setLookupInitialCode('');
-                setLookupOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold rounded-xl border border-[#93C5FD] bg-gradient-to-r from-[#EFF6FF] to-[#E0E7FF] text-[#1D4E89] hover:from-[#DBEAFE] hover:to-[#C7D2FE] hover:-translate-y-0.5 shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Search className="w-3.5 h-3.5 shrink-0" />
-              <span>{t('Tra cứu đơn hàng', 'Track Order')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
                 setOrdersInitialTab('all');
                 setOrdersOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold rounded-xl border border-[#86EFAC] bg-gradient-to-r from-[#ECFDF5] to-[#DCFCE7] text-[#166534] hover:from-[#D1FAE5] hover:to-[#BBF7D0] hover:-translate-y-0.5 shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              className="group inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold rounded-xl border border-[#86EFAC] bg-gradient-to-r from-[#ECFDF5] to-[#DCFCE7] text-[#166534] hover:from-[#D1FAE5] hover:to-[#BBF7D0] hover:-translate-y-0.5 shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <ClipboardList className="w-3.5 h-3.5 shrink-0" />
+              <ClipboardList className="w-3.5 h-3.5 shrink-0 transition-transform duration-200 group-hover:scale-110" />
               <span>{t('Đơn hàng của tôi', 'My Orders')}</span>
             </button>
-            {pageTab !== 'all' && (
-              <button
-                type="button"
-                onClick={() => scrollToSection('top')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-bold rounded-xl border border-[#1E6B43]/30 bg-white text-[#145333] hover:bg-[#E8F3EC] transition-all whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Home className="w-3.5 h-3.5 shrink-0" />
-                <span>{t('Quay lại trang chủ', 'Back to Home')}</span>
-              </button>
-            )}
           </div>
 
           {pageTab === 'acc_kho' && (
@@ -831,14 +799,17 @@ function Storefront() {
                       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     }, 30);
                   }}
-                  className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`group inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                     accKhoSubTab === 'kho_trong'
                       ? 'bg-gradient-to-r from-[#D97706] to-[#F59E0B] text-white border-transparent shadow-xs'
                       : 'bg-[#FFFBEB] text-[#92400E] border-[#FDE68A] hover:bg-[#FEF3C7]'
                   }`}
                 >
-                  {t('Kho Trống', 'Empty Storage')} (
-                  {accounts.filter((a) => a.tier === 'kho_trong').length})
+                  <PackageOpen className="w-3.5 h-3.5 shrink-0 transition-transform duration-200 group-hover:scale-110" />
+                  <span>
+                    {t('Kho Trống', 'Empty Storage')} (
+                    {accounts.filter((a) => a.tier === 'kho_trong').length})
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -849,14 +820,17 @@ function Storefront() {
                       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     }, 30);
                   }}
-                  className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`group inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                     accKhoSubTab === 'kho_co_do'
                       ? 'bg-gradient-to-r from-[#EA580C] to-[#E11D48] text-white border-transparent shadow-xs'
                       : 'bg-[#FFF7ED] text-[#9A3412] border-[#FED7AA] hover:bg-[#FFEDD5]'
                   }`}
                 >
-                  {t('Kho Có Đồ', 'Stocked Farms')} (
-                  {accounts.filter((a) => a.tier !== 'kho_trong').length})
+                  <Package className="w-3.5 h-3.5 shrink-0 transition-transform duration-200 group-hover:scale-110" />
+                  <span>
+                    {t('Kho Có Đồ', 'Stocked Farms')} (
+                    {accounts.filter((a) => a.tier !== 'kho_trong').length})
+                  </span>
                 </button>
               </div>
             </div>
@@ -1034,10 +1008,6 @@ function Storefront() {
             siteImages={siteImages}
             loading={loadingCatalog}
             onAddService={handleAddService}
-            onOpenChat={() => {
-              setChatInitialTab('chat');
-              setChatOpen(true);
-            }}
           />
         )}
 
@@ -1061,10 +1031,6 @@ function Storefront() {
         shopSettings={shopSettings}
         onClose={() => setSelectedAccount(null)}
         onAddToCart={handleAddAccount}
-        onBackHome={() => {
-          setSelectedAccount(null);
-          scrollToSection('top');
-        }}
       />
 
       <CartDrawer
@@ -1072,8 +1038,6 @@ function Storefront() {
         items={cart}
         shopSettings={shopSettings}
         siteImages={siteImages}
-        walletBalance={wallet?.balance ?? 0}
-        walletDisplayName={wallet?.displayName || user?.displayName || ''}
         prefillFarmTag={prefillFarmTag}
         onClose={() => setCartOpen(false)}
         onUpdateQuantity={handleUpdateQty}
@@ -1091,14 +1055,8 @@ function Storefront() {
           }, 40);
           showToast('Chọn thêm gói Nâng kho - Mở đất rồi nhập #tag mới trong giỏ');
         }}
-        onOpenWallet={() => setWalletOpen(true)}
-        onWalletBalanceUpdated={(nextBalance) =>
-          setWallet((prev) =>
-            prev ? { ...prev, balance: nextBalance } : prev
-          )
-        }
         onOrderCreated={(code) => {
-          showToast(`Đã tạo mã đơn #${code}`);
+          showToast(`Đã lưu đơn #${code}`);
           if (user) {
             fetchMyOrders(user.uid)
               .then((orders) => setMyOrders(orders))
@@ -1108,57 +1066,6 @@ function Storefront() {
         onOpenLookup={(code) => {
           setLookupInitialCode(code);
           setLookupOpen(true);
-        }}
-        onOpenChatAfterOrder={(code) => {
-          setCartOpen(false);
-          setChatInitialTab('chat');
-          setChatOpen(true);
-          showToast(`Đã mở tin nhắn hỗ trợ đơn nâng kho / mở đất #${code}`);
-        }}
-        onBackHome={() => {
-          setCartOpen(false);
-          scrollToSection('top');
-        }}
-      />
-
-      <DirectContactModal
-        open={Boolean(directContactItem)}
-        item={directContactItem}
-        settings={shopSettings}
-        onClose={() => setDirectContactItem(null)}
-      />
-
-      <EmptyBarnDepositModal
-        account={depositAccount}
-        siteImages={siteImages}
-        shopSettings={shopSettings}
-        walletBalance={wallet?.balance ?? 0}
-        walletDisplayName={wallet?.displayName || user?.displayName || ''}
-        onClose={() => setDepositAccount(null)}
-        onRequireSignIn={() => setAuthOpen(true)}
-        onOpenWallet={() => setWalletOpen(true)}
-        onWalletBalanceUpdated={(nextBalance) =>
-          setWallet((prev) => (prev ? { ...prev, balance: nextBalance } : prev))
-        }
-        onOrderCreated={(code) => {
-          showToast(`Đã nhận đơn order acc kho trống #${code}`);
-          if (user) {
-            fetchMyOrders(user.uid)
-              .then((orders) => setMyOrders(orders))
-              .catch(() => {});
-          }
-        }}
-        onOpenOrders={() => {
-          setOrdersInitialTab('all');
-          setOrdersOpen(true);
-        }}
-        onOpenLookup={(code) => {
-          setLookupInitialCode(code);
-          setLookupOpen(true);
-        }}
-        onBackHome={() => {
-          setDepositAccount(null);
-          scrollToSection('top');
         }}
       />
 
@@ -1172,19 +1079,6 @@ function Storefront() {
         onGoRenew={() => {
           setOrdersInitialTab('renewals');
           setOrdersOpen(true);
-        }}
-      />
-
-      <WalletModal
-        open={walletOpen}
-        shopSettings={shopSettings}
-        wallet={wallet}
-        onWalletChange={setWallet}
-        onClose={() => setWalletOpen(false)}
-        onNotice={showToast}
-        onBackHome={() => {
-          setWalletOpen(false);
-          scrollToSection('top');
         }}
       />
 
@@ -1216,7 +1110,6 @@ function Storefront() {
       <FloatingContact
         hours={shopSettings.hours}
         open={chatOpen}
-        initialTab={chatInitialTab}
         onOpenChange={setChatOpen}
       />
 

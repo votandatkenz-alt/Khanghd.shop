@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   ExternalLink,
-  Home,
   MessageCircle,
   Phone,
   Search,
@@ -23,7 +22,6 @@ import {
   SHOP_CONTACT,
 } from '../lib/format';
 import type { HayDayAccount, ShopSettings, SiteImageMap } from '../types/store';
-import { HayDayBarnIcon, HayDayLevelStar, HayDaySiloIcon } from './HayDayIcons';
 import { SafeImage } from './SafeImage';
 
 interface EmptyBarnDepositModalProps {
@@ -39,7 +37,6 @@ interface EmptyBarnDepositModalProps {
   onOrderCreated: (orderCode: string) => void;
   onOpenOrders: () => void;
   onOpenLookup: (code: string) => void;
-  onBackHome: () => void;
 }
 
 export function EmptyBarnDepositModal({
@@ -55,7 +52,6 @@ export function EmptyBarnDepositModal({
   onOrderCreated,
   onOpenOrders,
   onOpenLookup,
-  onBackHome,
 }: EmptyBarnDepositModalProps) {
   const { user } = useAuth();
   const [zaloPhone, setZaloPhone] = useState('');
@@ -224,15 +220,6 @@ export function EmptyBarnDepositModal({
                   <span>Tra cứu mã đơn</span>
                 </button>
               </div>
-
-              <button
-                type="button"
-                onClick={onBackHome}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#E8F3EC] border border-[#1E6B43]/25 text-[#145333] text-xs font-bold hover:bg-[#d8ebdf] cursor-pointer"
-              >
-                <Home className="w-4 h-4" />
-                <span>Quay lại trang chủ</span>
-              </button>
             </div>
           ) : (
             <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
@@ -253,17 +240,14 @@ export function EmptyBarnDepositModal({
                     {account.title}
                   </p>
                   <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-[#526056]">
-                    <span className="inline-flex items-center gap-1">
-                      <HayDayLevelStar level={account.level} className="w-4 h-4" />
-                      <strong className="text-[#1D4ED8]">LV {account.level}</strong>
+                    <span className="font-mono font-bold text-[#1D4ED8]">
+                      LV {account.level}
                     </span>
-                    <span className="inline-flex items-center gap-1 font-mono">
-                      <HayDayBarnIcon className="w-3.5 h-3.5" />
-                      {formatNumber(account.barn)}
+                    <span className="font-mono">
+                      Barn {formatNumber(account.barn)}
                     </span>
-                    <span className="inline-flex items-center gap-1 font-mono">
-                      <HayDaySiloIcon className="w-3.5 h-3.5" />
-                      {formatNumber(account.silo)}
+                    <span className="font-mono">
+                      Silo {formatNumber(account.silo)}
                     </span>
                   </div>
                 </div>
@@ -303,7 +287,7 @@ export function EmptyBarnDepositModal({
               <label className="block space-y-1">
                 <span className="text-xs font-bold text-[#18241C] flex items-center gap-1.5">
                   <Phone className="w-3.5 h-3.5 text-[#D97706]" />
-                  <span>Số điện thoại Zalo (bắt buộc)</span>
+                  <span>Số điện thoại Zalo (sử dụng số bạn đang dùng để shop liên hệ)</span>
                 </span>
                 <input
                   type="tel"
@@ -311,7 +295,7 @@ export function EmptyBarnDepositModal({
                   maxLength={15}
                   value={zaloPhone}
                   onChange={(e) => setZaloPhone(e.target.value)}
-                  placeholder="Nhập SĐT Zalo để shop liên hệ khi có acc"
+                  placeholder="Nhập SĐT Zalo đang dùng (ví dụ: 0912345678)"
                   className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#E2E6DF] text-sm font-mono focus:outline-none focus:border-[#D97706]"
                 />
               </label>
@@ -406,23 +390,13 @@ export function EmptyBarnDepositModal({
                     </a>
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={onBackHome}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#E8F3EC] border border-[#1E6B43]/25 text-[#145333] text-xs font-bold hover:bg-[#d8ebdf] cursor-pointer"
-                  >
-                    <Home className="w-3.5 h-3.5" />
-                    <span>Quay lại trang chủ</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="px-3 py-2 rounded-xl border border-[#E2E6DF] bg-white text-xs font-semibold text-[#526056] hover:bg-[#F7F8F5] cursor-pointer"
-                  >
-                    Đóng
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="w-full px-3 py-2 rounded-xl border border-[#E2E6DF] bg-white text-xs font-semibold text-[#526056] hover:bg-[#F7F8F5] cursor-pointer"
+                >
+                  Đóng
+                </button>
               </div>
             </form>
           )}

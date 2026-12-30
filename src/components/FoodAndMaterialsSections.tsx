@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { MessageCircle, Minus, Plus, ShoppingBag } from 'lucide-react';
+import { Minus, Plus, ShoppingBag } from 'lucide-react';
 import type { ServicePackage, SiteImageMap } from '../types/store';
 import {
   formatVND,
@@ -17,7 +17,6 @@ interface FoodAndMaterialsSectionsProps {
   siteImages: SiteImageMap;
   loading: boolean;
   onAddService: (pkg: ServicePackage, quantity: number) => void;
-  onOpenChat: () => void;
 }
 
 export function FoodAndMaterialsSections({
@@ -25,7 +24,6 @@ export function FoodAndMaterialsSections({
   siteImages,
   loading,
   onAddService,
-  onOpenChat,
 }: FoodAndMaterialsSectionsProps) {
   const [qtyMap, setQtyMap] = useState<Record<string, number>>({});
 
@@ -238,21 +236,11 @@ export function FoodAndMaterialsSections({
         id="materials-section"
         className="scroll-mt-28 max-w-6xl mx-auto px-4 sm:px-6 py-12 sm:py-16 border-t border-[#E2E6DF]"
       >
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
-          <div>
-            <p className="text-xs font-medium text-[#526056] mb-2">Vật liệu nâng kho &amp; mở đất</p>
-            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#18241C]">
-              Nguyên Liệu
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={onOpenChat}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-[#1E6B43] bg-[#E8F3EC] border border-[#1E6B43]/25 rounded-lg hover:bg-[#d8ebdf] transition-colors whitespace-nowrap w-fit cursor-pointer"
-          >
-            <MessageCircle className="w-4 h-4 shrink-0" />
-            <span>Nhắn admin đặt nguyên liệu số lượng riêng</span>
-          </button>
+        <div className="mb-8">
+          <p className="text-xs font-medium text-[#526056] mb-2">Vật liệu nâng kho &amp; mở đất</p>
+          <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#18241C]">
+            Nguyên Liệu
+          </h2>
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-6">
@@ -346,8 +334,7 @@ export function FoodAndMaterialsSections({
         </div>
 
         <MaterialCalculator
-          barnPackage={barnPackage}
-          siloPackage={siloPackage}
+          services={services}
           onAddServiceSets={onAddService}
         />
       </section>

@@ -33,21 +33,21 @@ const LEFT_CLASSES = [
 ];
 
 const DURATION_CLASSES = [
-  '[animation-duration:9s]',
-  '[animation-duration:11s]',
-  '[animation-duration:13s]',
-  '[animation-duration:15s]',
-  '[animation-duration:12s]',
-  '[animation-duration:10s]',
+  '[animation-duration:24s]',
+  '[animation-duration:28s]',
+  '[animation-duration:32s]',
+  '[animation-duration:36s]',
+  '[animation-duration:30s]',
+  '[animation-duration:26s]',
 ];
 
 const DELAY_CLASSES = [
   '[animation-delay:0s]',
-  '[animation-delay:-2s]',
-  '[animation-delay:-4.5s]',
-  '[animation-delay:-7s]',
-  '[animation-delay:-9.5s]',
-  '[animation-delay:-3s]',
+  '[animation-delay:-5s]',
+  '[animation-delay:-10s]',
+  '[animation-delay:-15s]',
+  '[animation-delay:-20s]',
+  '[animation-delay:-25s]',
 ];
 
 const THEME_CONFIG: Record<

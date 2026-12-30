@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Check,
   Copy,
-  Home,
   Lock,
   LogOut,
   Pencil,
@@ -39,7 +38,6 @@ interface WalletModalProps {
   onWalletChange: (wallet: WalletProfile | null) => void;
   onClose: () => void;
   onNotice?: (message: string) => void;
-  onBackHome?: () => void;
 }
 
 const PRESET_AMOUNTS = [50_000, 100_000, 200_000, 500_000, 1_000_000];
@@ -51,7 +49,6 @@ export function WalletModal({
   onWalletChange,
   onClose,
   onNotice,
-  onBackHome,
 }: WalletModalProps) {
   const { user, authReady, logout } = useAuth();
   const [tab, setTab] = useState<'deposit' | 'topups' | 'history'>('deposit');
@@ -206,17 +203,6 @@ export function WalletModal({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                if (onBackHome) onBackHome();
-                else onClose();
-              }}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-[#145333] bg-[#E8F3EC] border border-[#1E6B43]/25 rounded-lg hover:bg-[#d8ebdf] transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <Home className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">Trang chủ</span>
-            </button>
             {user && (
               <>
                 <button

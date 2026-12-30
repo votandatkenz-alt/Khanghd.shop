@@ -15,6 +15,7 @@ import { AuthPanel } from './AuthModal';
 import {
   cancelMyOrder,
   fetchMyOrders,
+  lookupOrderByCodeOrFarmTag,
   reportFriendRequestMissing,
   reportItemMissing,
 } from '../lib/firestoreStore';
@@ -34,7 +35,7 @@ import {
   isUpgradeOrderPaymentConfirmed,
   SHOP_CONTACT,
 } from '../lib/format';
-import type { OrderRecord } from '../types/store';
+import type { OrderLookupRecord, OrderRecord } from '../types/store';
 import { SafeImage } from './SafeImage';
 
 interface OrdersPanelProps {
@@ -63,6 +64,10 @@ export function OrdersPanel({
   const [reportingId, setReportingId] = useState<string | null>(null);
   const [reportingItemId, setReportingItemId] = useState<string | null>(null);
   const [lightboxPhoto, setLightboxPhoto] = useState<string | null>(null);
+  const [tagQuery, setTagQuery] = useState('');
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [lookupResult, setLookupResult] = useState<OrderLookupRecord | null>(null);
   const isLateHours = isAfter22hOrBefore7hVN();
 
   useEffect(() => {
@@ -100,9 +105,45 @@ export function OrdersPanel({
     [orders]
   );
 
+  const normalizedQuery = tagQuery
+    .trim()
+    .toUpperCase()
+    .replace(/^#+/, '')
+    .replace(/[^A-Z0-9-]/g, '');
+
+  const handleTagLookup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLookupError(null);
+    setLookupResult(null);
+    if (normalizedQuery.length < 4) {
+      setLookupError('Vui lòng nhập mã #tag trang trại hoặc mã đơn (tối thiểu 4 ký tự).');
+      return;
+    }
+    setLookupLoading(true);
+    try {
+      const found = await lookupOrderByCodeOrFarmTag(normalizedQuery);
+      if (!found) {
+        setLookupError(`Không tìm thấy đơn hàng công khai cho mã #${normalizedQuery}.`);
+      } else {
+        setLookupResult(found);
+      }
+    } catch {
+      setLookupError('Không thể tra cứu lúc này. Vui lòng thử lại.');
+    } finally {
+      setLookupLoading(false);
+    }
+  };
+
   if (!open) return null;
 
-  const visibleOrders = activeTab === 'renewals' ? renewalOrders : orders;
+  const baseOrders = activeTab === 'renewals' ? renewalOrders : orders;
+  const visibleOrders = normalizedQuery
+    ? baseOrders.filter((o) => {
+        const cleanOrderCode = (o.orderCode || '').toUpperCase().replace(/[^A-Z0-9-]/g, '');
+        const cleanTag = (o.farmTag || '').toUpperCase().replace(/[^A-Z0-9-]/g, '');
+        return cleanOrderCode.includes(normalizedQuery) || cleanTag.includes(normalizedQuery);
+      })
+    : baseOrders;
 
   const handleCancel = async (order: OrderRecord) => {
     setCancellingId(order.id);
@@ -260,6 +301,79 @@ export function OrdersPanel({
             </button>
           </div>
         )}
+
+        {/* Integrated #tag farm tag lookup bar */}
+        <div className="px-6 py-3 border-b border-[#E2E6DF] bg-[#F4FBF6]">
+          <form onSubmit={(e) => void handleTagLookup(e)} className="flex flex-col sm:flex-row gap-2">
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-[#1E6B43] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                maxLength={28}
+                value={tagQuery}
+                onChange={(e) => {
+                  setTagQuery(e.target.value);
+                  if (!e.target.value.trim()) {
+                    setLookupResult(null);
+                    setLookupError(null);
+                  }
+                }}
+                placeholder="Tra cứu đơn bằng mã #tag trang trại (ví dụ: #YUL86U0LJ)"
+                className="w-full pl-9 pr-3 py-2 rounded-xl bg-white border border-[#CDE0D3] text-xs sm:text-sm font-mono focus:outline-none focus:border-[#1E6B43]"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={lookupLoading}
+              className="px-4 py-2 rounded-xl bg-[#1E6B43] hover:bg-[#175535] text-white text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+            >
+              {lookupLoading ? 'Đang tìm...' : 'Tra cứu #tag'}
+            </button>
+          </form>
+
+          {lookupError && (
+            <p className="mt-2 text-xs font-semibold text-[#B42318]">{lookupError}</p>
+          )}
+
+          {lookupResult && (
+            <div className="mt-2.5 rounded-xl bg-white border border-[#1E6B43]/30 p-3 text-xs space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono font-bold text-[#18241C]">
+                  #{lookupResult.orderCode}
+                  {lookupResult.farmTag ? ` · ${lookupResult.farmTag}` : ''}
+                </span>
+                <span className="rounded-full bg-[#E8F3EC] px-2.5 py-0.5 text-[11px] font-bold text-[#145333]">
+                  {getOrderStatusLabel(lookupResult.status)}
+                </span>
+              </div>
+              <p className="text-[#18241C] font-medium leading-snug">{lookupResult.itemsSummary}</p>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#526056]">
+                <span>
+                  {lookupResult.startDateText && lookupResult.endDateText
+                    ? `Lịch: ${lookupResult.startDateText} → ${lookupResult.endDateText}`
+                    : getPaymentMethodLabel(lookupResult.paymentMethod)}
+                </span>
+                <div className="flex items-center gap-2">
+                  <span className="font-price font-bold text-[#C2410C]">
+                    {formatVND(lookupResult.totalPrice)}
+                  </span>
+                  {onOpenLookup && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenLookup(lookupResult.orderCode);
+                      }}
+                      className="text-[#1D4E89] font-bold hover:underline cursor-pointer"
+                    >
+                      Xem chi tiết
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
 
         <div className="flex-1 overflow-y-auto p-6">
           {!user || !user.emailVerified ? (
@@ -482,7 +596,9 @@ export function OrdersPanel({
                           Tag: {order.farmTag}
                         </span>
                       )}
-                      {order.contactPhone && <span>Zalo: {order.contactPhone}</span>}
+                      {(order.zaloPhone || order.contactPhone) && (
+                        <span>Zalo: {order.zaloPhone || order.contactPhone}</span>
+                      )}
                     </div>
 
                     {schedule && (

@@ -567,6 +567,7 @@ export interface CreateOrderInput {
   orderCode: string;
   customerName: string;
   contactPhone: string;
+  zaloPhone?: string;
   orderType: OrderType;
   farmTag: string;
   itemsSummary: string;
@@ -597,6 +598,7 @@ export async function createOrder(input: CreateOrderInput): Promise<string> {
       customerEmail: user.email.slice(0, 160),
       customerName: input.customerName.trim().slice(0, 80) || user.displayName?.slice(0, 80) || 'Khách hàng',
       contactPhone: (input.contactPhone ?? '').trim().slice(0, 30),
+      zaloPhone: (input.zaloPhone ?? input.contactPhone ?? '').trim().slice(0, 30),
       orderType: input.orderType,
       farmTag: cleanFarmTag,
       itemsSummary: cleanSummary,
@@ -832,6 +834,153 @@ export async function adminUpdateOrder(
   }
 }
 
+export interface AdminCreateExternalOrderInput {
+  orderCode: string;
+  customerName: string;
+  zaloPhone?: string;
+  orderType: OrderType;
+  farmTag: string;
+  itemsSummary: string;
+  totalPrice: number;
+  startDateText?: string;
+  endDateText?: string;
+  totalDays?: number;
+  adminNote?: string;
+  status: OrderStatus;
+  paymentConfirmedByAdmin: boolean;
+}
+
+export async function adminCreateExternalOrder(
+  input: AdminCreateExternalOrderInput
+): Promise<{ orderId: string; orderCode: string }> {
+  const user = auth.currentUser;
+  if (!user || !user.email) {
+    throw new Error('Vui lòng đăng nhập tài khoản quản trị trước khi tạo đơn.');
+  }
+  const rawCode = sanitizeCode(input.orderCode || input.farmTag);
+  if (rawCode.length < 4) {
+    throw new Error('Mã đơn / #tag trang trại cần ít nhất 4 ký tự chữ hoặc số.');
+  }
+  let cleanOrderCode = rawCode;
+  try {
+    const existing = await lookupOrderByCode(rawCode);
+    if (existing) {
+      const suffix = String(Math.floor(10 + Math.random() * 89));
+      cleanOrderCode = `${rawCode}-${suffix}`.slice(0, 28);
+    }
+  } catch {
+    // proceed with rawCode
+  }
+  const cleanFarmTag = input.farmTag.trim().slice(0, 120);
+  const cleanSummary = input.itemsSummary.trim().slice(0, 600);
+  const cleanTotal = Math.max(1000, Math.min(1000000000, Math.round(input.totalPrice)));
+  const cleanPhone = (input.zaloPhone ?? '').trim().slice(0, 30);
+  const cleanNote = (input.adminNote ?? '').trim().slice(0, 400);
+  const cleanCustomer = input.customerName.trim().slice(0, 80) || 'Khách mua ngoài';
+  const cleanStart = (input.startDateText ?? '').trim().slice(0, 20);
+  const cleanEnd = (input.endDateText ?? '').trim().slice(0, 20);
+  const cleanDays = Math.max(0, Math.min(3650, Math.round(input.totalDays ?? 0)));
+
+  try {
+    // Create with initial rule-compliant defaults, then apply admin status/payment flags right after
+    const docRef = await addDoc(collection(db, 'orders'), {
+      orderCode: cleanOrderCode,
+      userId: user.uid,
+      customerEmail: user.email.slice(0, 160),
+      customerName: cleanCustomer,
+      contactPhone: cleanPhone,
+      zaloPhone: cleanPhone,
+      orderType: input.orderType,
+      farmTag: cleanFarmTag,
+      itemsSummary: cleanSummary,
+      itemCount: 1,
+      totalPrice: cleanTotal,
+      paymentMethod: 'contact',
+      note: 'Đơn khách mua bên ngoài (admin tự tạo để tra cứu trên web)',
+      adminNote: '',
+      status: 'pending',
+      friendRequestSent: false,
+      friendRequestLevel: '',
+      friendRequestUpdated: false,
+      friendMissingReported: false,
+      friendMissingNote: '',
+      itemMissingReported: false,
+      itemMissingNote: '',
+      listingPhotoUrl: '',
+      itemsListed: false,
+      listingDateText: '',
+      paymentConfirmedByAdmin: false,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    // Public PII-free lookup record keyed by uppercase orderCode / #tag
+    await setDoc(doc(db, 'orderLookups', cleanOrderCode), {
+      orderCode: cleanOrderCode,
+      userId: user.uid,
+      status: 'pending',
+      itemsSummary: cleanSummary,
+      farmTag: cleanFarmTag,
+      startDateText: cleanStart,
+      endDateText: cleanEnd,
+      totalDays: cleanDays,
+      paymentMethod: 'contact',
+      totalPrice: cleanTotal,
+      friendRequestSent: false,
+      friendRequestLevel: '',
+      friendRequestUpdated: false,
+      friendMissingReported: false,
+      friendMissingNote: '',
+      itemMissingReported: false,
+      itemMissingNote: '',
+      listingPhotoUrl: '',
+      itemsListed: false,
+      listingDateText: '',
+      paymentConfirmedByAdmin: false,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    if (
+      input.status !== 'pending' ||
+      input.paymentConfirmedByAdmin ||
+      cleanNote
+    ) {
+      await updateDoc(doc(db, 'orders', docRef.id), {
+        status: input.status,
+        paymentConfirmedByAdmin: input.paymentConfirmedByAdmin,
+        adminNote: cleanNote,
+        updatedAt: serverTimestamp(),
+      });
+      await updateDoc(doc(db, 'orderLookups', cleanOrderCode), {
+        status: input.status,
+        paymentConfirmedByAdmin: input.paymentConfirmedByAdmin,
+        updatedAt: serverTimestamp(),
+      }).catch(() => {});
+    }
+
+    if (
+      input.paymentConfirmedByAdmin &&
+      cleanFarmTag &&
+      (input.orderType === 'service' || input.orderType === 'mixed') &&
+      input.status !== 'cancelled' &&
+      input.status !== 'completed'
+    ) {
+      await syncActiveFarmTagsForOrder({
+        farmTagCsv: cleanFarmTag,
+        userId: user.uid,
+        orderCode: cleanOrderCode,
+        packageSummary: cleanSummary,
+        endDateText: cleanEnd,
+      });
+    }
+
+    return { orderId: docRef.id, orderCode: cleanOrderCode };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'orders');
+  }
+}
+
 export async function lookupOrderByCode(rawCode: string): Promise<OrderLookupRecord | null> {
   const cleanCode = rawCode.trim().toUpperCase().replace(/^#+/, '').replace(/[^A-Z0-9-]/g, '').slice(0, 28);
   if (cleanCode.length < 4) return null;
@@ -843,6 +992,50 @@ export async function lookupOrderByCode(rawCode: string): Promise<OrderLookupRec
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
+}
+
+export async function lookupOrderByCodeOrFarmTag(
+  rawInput: string
+): Promise<OrderLookupRecord | null> {
+  const cleanCode = rawInput
+    .trim()
+    .toUpperCase()
+    .replace(/^#+/, '')
+    .replace(/[^A-Z0-9-]/g, '')
+    .slice(0, 28);
+  const tagKey = toFarmTagKey(rawInput);
+
+  if (cleanCode.length < 4 && tagKey.length < 4) return null;
+
+  // 1) Direct lookup by exact orderCode (also matches orders where orderCode === #tag)
+  if (cleanCode.length >= 4) {
+    const direct = await lookupOrderByCode(cleanCode);
+    if (direct) return direct;
+  }
+
+  // 2) Fallback: resolve #tag via activeFarmTags index (works for older orders or custom codes)
+  if (tagKey.length >= 4) {
+    try {
+      const tagSnap = await getDoc(doc(db, 'activeFarmTags', tagKey));
+      if (tagSnap.exists()) {
+        const tagData = tagSnap.data() as ActiveFarmTagRecord;
+        if (tagData.orderCode) {
+          const linked = await lookupOrderByCode(tagData.orderCode);
+          if (linked) return linked;
+        }
+      }
+    } catch {
+      // Non-blocking fallback lookup
+    }
+
+    // 3) Final try: stripped tagKey directly in orderLookups (handles stray hyphens/spaces)
+    if (tagKey !== cleanCode) {
+      const stripped = await lookupOrderByCode(tagKey);
+      if (stripped) return stripped;
+    }
+  }
+
+  return null;
 }
 
 export async function adminDeleteOrder(
@@ -1467,6 +1660,7 @@ export async function createOrderWithWallet(
         customerName:
           input.customerName.trim().slice(0, 80) || user.displayName?.slice(0, 80) || 'Khách hàng',
         contactPhone: (input.contactPhone ?? '').trim().slice(0, 30),
+        zaloPhone: (input.zaloPhone ?? input.contactPhone ?? '').trim().slice(0, 30),
         orderType: input.orderType,
         farmTag: cleanFarmTag,
         itemsSummary: cleanSummary,

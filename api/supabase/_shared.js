@@ -44,6 +44,24 @@ export function getSupabaseServerConfig() {
   };
 }
 
+export function inspectSupabaseKeyKind(key) {
+  const k = String(key || '').trim();
+  if (k.startsWith('sb_secret_')) return 'secret';
+  if (k.startsWith('sb_publishable_')) return 'publishable';
+  const parts = k.split('.');
+  if (parts.length === 3 && k.startsWith('eyJ')) {
+    try {
+      const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+      if (payload && payload.role === 'service_role') return 'service_role';
+      if (payload && payload.role === 'anon') return 'anon';
+      return 'unknown_jwt';
+    } catch {
+      return 'unknown_jwt';
+    }
+  }
+  return 'unknown';
+}
+
 export async function supabaseRestFetch(pathWithQuery, options = {}) {
   const cfg = getSupabaseServerConfig();
   if (!cfg.configured) {
@@ -54,15 +72,19 @@ export async function supabaseRestFetch(pathWithQuery, options = {}) {
     ? String(pathWithQuery)
     : `/${String(pathWithQuery || '')}`;
 
+  const keyKind = inspectSupabaseKeyKind(cfg.serviceKey);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10_000);
   try {
     const headers = {
       apikey: cfg.serviceKey,
-      Authorization: `Bearer ${cfg.serviceKey}`,
       'Content-Type': 'application/json',
       ...(options.headers || {}),
     };
+    // Legacy JWT keys (service_role/anon) need Authorization: Bearer; new sb_secret_ keys use apikey only.
+    if (keyKind !== 'secret' && keyKind !== 'publishable') {
+      headers.Authorization = `Bearer ${cfg.serviceKey}`;
+    }
     const resp = await fetch(`${cfg.baseUrl}/rest/v1${cleanPath}`, {
       ...options,
       headers,

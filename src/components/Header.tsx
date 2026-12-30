@@ -1,7 +1,6 @@
 import { useState } from 'react';
-import { Globe, Home, Menu, Moon, ShoppingBag, Sparkles, Sun, User, Wallet, X } from 'lucide-react';
+import { Globe, Menu, Moon, ShoppingBag, Sparkles, Sun, User, X } from 'lucide-react';
 import { useThemeLanguage } from '../contexts/ThemeLanguageContext';
-import { formatVND } from '../lib/format';
 
 export type ActiveSection = 'home' | 'accounts' | 'services' | 'orders' | 'admin';
 
@@ -11,12 +10,10 @@ interface HeaderProps {
   isAdmin: boolean;
   adminBadgeCount?: number;
   isSignedIn: boolean;
-  walletBalance: number;
-  showBackHome?: boolean;
+  userLabel?: string;
   onOpenCart: () => void;
   onOpenOrders: () => void;
-  onOpenLookup: () => void;
-  onOpenWallet: () => void;
+  onOpenAccount: () => void;
   onOpenAdmin: () => void;
   onNavigateSection: (sectionId: string) => void;
 }
@@ -27,12 +24,10 @@ export function Header({
   isAdmin,
   adminBadgeCount = 0,
   isSignedIn,
-  walletBalance,
-  showBackHome = false,
+  userLabel,
   onOpenCart,
   onOpenOrders,
-  onOpenLookup,
-  onOpenWallet,
+  onOpenAccount,
   onOpenAdmin,
   onNavigateSection,
 }: HeaderProps) {
@@ -60,27 +55,10 @@ export function Header({
               {brand}
             </span>
           </button>
-          {showBackHome && (
-            <button
-              type="button"
-              onClick={() => handleNav(() => onNavigateSection('top'))}
-              className="hidden lg:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#E8F3EC] hover:bg-[#d8ebdf] border border-[#1E6B43]/25 text-[11px] font-bold text-[#145333] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-            >
-              <Home className="w-3 h-3" />
-              <span>{t('Trang chủ', 'Home')}</span>
-            </button>
-          )}
         </div>
 
         {/* Zone 2: concise single-line text nav links */}
         <nav className="hidden md:flex items-center gap-4 text-sm font-medium text-[#526056]">
-          <button
-            type="button"
-            onClick={onOpenLookup}
-            className="hover:text-[#18241C] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            {t('Tra cứu đơn', 'Track Order')}
-          </button>
           <button
             type="button"
             onClick={onOpenOrders}
@@ -104,7 +82,7 @@ export function Header({
           )}
         </nav>
 
-        {/* Zone 3: theme/lang toggles + wallet/account trigger + primary cart action */}
+        {/* Zone 3: theme/lang toggles + account trigger + primary cart action */}
         <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           <button
             type="button"
@@ -130,21 +108,14 @@ export function Header({
           </button>
           <button
             type="button"
-            onClick={onOpenWallet}
-            aria-label={isSignedIn ? t('Ví tài khoản', 'Wallet') : t('Đăng nhập', 'Sign in')}
-            className="inline-flex items-center justify-center gap-1.5 px-2 sm:px-3 h-8 sm:h-9 text-xs font-semibold text-[#92400E] bg-[#FFFBEB] border border-[#FCD34D] rounded-xl hover:bg-[#FEF3C7] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={onOpenAccount}
+            aria-label={isSignedIn ? t('Tài khoản', 'Account') : t('Đăng nhập', 'Sign in')}
+            className="inline-flex items-center justify-center gap-1.5 px-2 sm:px-3 h-8 sm:h-9 text-xs font-semibold text-[#18241C] bg-[#F7F8F5] border border-[#DCE7DF] rounded-xl hover:bg-[#EFF2EC] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            {isSignedIn ? (
-              <>
-                <Wallet className="w-4 h-4 text-[#D97706] shrink-0" />
-                <span className="hidden sm:inline font-mono tabular-nums">{formatVND(walletBalance)}</span>
-              </>
-            ) : (
-              <>
-                <User className="w-4 h-4 text-[#D97706] shrink-0" />
-                <span className="hidden sm:inline">{t('Đăng nhập', 'Sign in')}</span>
-              </>
-            )}
+            <User className="w-4 h-4 text-[#1E6B43] shrink-0" />
+            <span className="hidden sm:inline max-w-[110px] truncate">
+              {isSignedIn ? (userLabel || t('Tài khoản', 'Account')) : t('Đăng nhập', 'Sign in')}
+            </span>
           </button>
           <button
             type="button"
@@ -204,19 +175,12 @@ export function Header({
           </button>
           <button
             type="button"
-            onClick={() => handleNav(onOpenWallet)}
+            onClick={() => handleNav(onOpenAccount)}
             className="text-left py-2.5 px-2 text-sm font-semibold text-[#18241C] hover:bg-[#EFF2EC] rounded-lg"
           >
             {isSignedIn
-              ? `${t('Tài khoản & Ví', 'Account & Wallet')} (${formatVND(walletBalance)})`
+              ? `${t('Tài khoản', 'Account')}${userLabel ? ` (${userLabel})` : ''}`
               : t('Đăng nhập / Đăng ký', 'Sign in / Register')}
-          </button>
-          <button
-            type="button"
-            onClick={() => handleNav(onOpenLookup)}
-            className="text-left py-2.5 px-2 text-sm font-medium text-[#18241C] hover:bg-[#EFF2EC] rounded-lg"
-          >
-            {t('Tra cứu trạng thái đơn hàng', 'Track Order Status')}
           </button>
           <button
             type="button"

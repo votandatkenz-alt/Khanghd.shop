@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Bell, CheckCircle2, Info, X } from 'lucide-react';
 
-const STORAGE_KEY = 'ntm_welcome_notice_v1';
+const STORAGE_KEY = 'ntm_welcome_notice_v2';
 
 interface WelcomeNoticeModalProps {
   brandName?: string;
 }
 
-export function WelcomeNoticeModal({ brandName = 'Shop Khang Hayday' }: WelcomeNoticeModalProps) {
+export function WelcomeNoticeModal({ brandName = 'THÔNG TIN VỀ WEBSITE KHANG HAYDAY' }: WelcomeNoticeModalProps) {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -59,16 +59,16 @@ export function WelcomeNoticeModal({ brandName = 'Shop Khang Hayday' }: WelcomeN
               </p>
               <h2
                 id="welcome-notice-title"
-                className="font-display font-extrabold text-base leading-tight truncate"
+                className="font-display font-extrabold text-sm sm:text-base leading-tight"
               >
-                {brandName}
+                THÔNG TIN VỀ WEBSITE KHANG HAYDAY
               </h2>
             </div>
           </div>
           <button
             type="button"
             onClick={() => handleClose(false)}
-            aria-label="Đóng thông báo"
+            aria-label={`Đóng thông báo ${brandName}`}
             className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -78,11 +78,21 @@ export function WelcomeNoticeModal({ brandName = 'Shop Khang Hayday' }: WelcomeN
         <div className="p-5 space-y-4">
           <div className="rounded-2xl bg-[#F4FBF6] border border-[#CDE0D3] p-4 flex items-start gap-3">
             <Info className="w-5 h-5 text-[#1E6B43] shrink-0 mt-0.5" />
-            <p className="text-sm text-[#18241C] font-medium leading-relaxed">
-              Web hỗ trợ khách hàng order acc kho trống và thanh toán và theo dõi đơn nâng kho - mở
-              đất trực tiếp ở web. Các dịch vụ còn lại khách tham khảo và chọn mua qua Zalo/Facebook
-              để tiện lợi trong giao dịch.
-            </p>
+            <div className="text-sm text-[#18241C] font-medium leading-relaxed space-y-2.5">
+              <p>
+                Website hỗ trợ khách hàng theo dõi và tra cứu đơn hàng nâng kho (Barn, Silo) và mở
+                rộng đất (Land) trực tiếp trên website.
+              </p>
+              <p>
+                Shop hoạt động theo hình thức thủ công. Mọi hoạt động tư vấn, xác nhận đơn hàng,
+                giao dịch và thanh toán đều được thực hiện trực tiếp qua Zalo hoặc Facebook chính
+                thức của Shop.
+              </p>
+              <p className="font-semibold text-[#92400E]">
+                Lưu ý: Website không hỗ trợ thanh toán trực tuyến nhằm hạn chế rủi ro và đảm bảo an
+                toàn cho khách hàng trong quá trình giao dịch.
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-col sm:flex-row gap-2.5">

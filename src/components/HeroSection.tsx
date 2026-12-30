@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowDownRight, Calculator, Check, Megaphone, Pencil, Power, X } from 'lucide-react';
+import { ArrowDownRight, Calculator, Check, Megaphone, Pencil, Power, Search, X } from 'lucide-react';
 import {
   ANNOUNCEMENT_THEMES,
   DEFAULT_ANNOUNCEMENT_TEXT,
@@ -21,6 +21,7 @@ interface HeroSectionProps {
   }) => Promise<void>;
   onExploreAccounts: () => void;
   onJumpToCalculator: () => void;
+  onOpenLookup: () => void;
 }
 
 const COLOR_OPTIONS: AnnouncementColor[] = ['sunset', 'amber', 'emerald', 'ocean'];
@@ -35,6 +36,7 @@ export function HeroSection({
   onSaveAnnouncement,
   onExploreAccounts,
   onJumpToCalculator,
+  onOpenLookup,
 }: HeroSectionProps) {
   const { t } = useThemeLanguage();
   const isOpen = shopSettings.isOpen;
@@ -268,8 +270,16 @@ export function HeroSection({
             <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
+                onClick={onOpenLookup}
+                className="inline-flex items-center gap-2.5 px-6 py-3.5 text-sm sm:text-base font-bold text-white bg-gradient-to-r from-[#0284C7] to-[#1D4ED8] rounded-xl hover:opacity-95 shadow-md transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Search className="w-5 h-5 shrink-0" />
+                <span>{t('Tra đơn hàng', 'Track Order')}</span>
+              </button>
+              <button
+                type="button"
                 onClick={onExploreAccounts}
-                className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-gradient-to-r from-[#1E6B43] to-[#0D9488] rounded-xl hover:opacity-95 shadow-sm transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 py-3.5 text-sm font-semibold text-white bg-gradient-to-r from-[#1E6B43] to-[#0D9488] rounded-xl hover:opacity-95 shadow-sm transition-all whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <span>Xem {availableAccountCount} acc có sẵn</span>
                 <ArrowDownRight className="w-4 h-4 shrink-0" />
@@ -277,7 +287,7 @@ export function HeroSection({
               <button
                 type="button"
                 onClick={onJumpToCalculator}
-                className="inline-flex items-center gap-2 px-4 py-3 text-sm font-semibold text-[#92400E] bg-[#FEF3C7] border border-[#FCD34D] rounded-xl hover:bg-[#FDE68A] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-3.5 text-sm font-semibold text-[#92400E] bg-[#FEF3C7] border border-[#FCD34D] rounded-xl hover:bg-[#FDE68A] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Calculator className="w-4 h-4 shrink-0" />
                 <span>Tính vật liệu nâng kho</span>

@@ -31,7 +31,7 @@ import {
   type OrderScheduleInfo,
 } from '../lib/format';
 import {
-  lookupOrderByCode,
+  lookupOrderByCodeOrFarmTag,
   reportFriendRequestMissing,
   reportItemMissing,
 } from '../lib/firestoreStore';
@@ -100,7 +100,7 @@ export const OrderLookupModal: React.FC<OrderLookupModalProps> = ({
   const runSearch = async (raw: string) => {
     const cleaned = raw.trim().toUpperCase().replace(/^#+/, '').replace(/[^A-Z0-9-]/g, '');
     if (cleaned.length < 4) {
-      setError('Vui lòng nhập mã đơn hàng hợp lệ (ví dụ: NTM-1227-1234).');
+      setError('Vui lòng nhập mã #tag trang trại (ví dụ: #YUL86U0LJ) hoặc mã đơn hàng hợp lệ.');
       setResult(null);
       return;
     }
@@ -108,10 +108,10 @@ export const OrderLookupModal: React.FC<OrderLookupModalProps> = ({
     setError(null);
     setReportFeedback(null);
     try {
-      const found = await lookupOrderByCode(cleaned);
+      const found = await lookupOrderByCodeOrFarmTag(raw);
       if (!found) {
         setResult(null);
-        setError(`Không tìm thấy đơn hàng với mã "${cleaned}". Vui lòng kiểm tra lại mã đơn.`);
+        setError(`Không tìm thấy đơn hàng với mã #tag / mã đơn "${raw.trim().toUpperCase()}". Vui lòng kiểm tra lại.`);
       } else {
         setResult(found);
       }
@@ -250,7 +250,7 @@ export const OrderLookupModal: React.FC<OrderLookupModalProps> = ({
                 type="text"
                 value={codeInput}
                 onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
-                placeholder="Nhập mã đơn (VD: NTM-1227-1234)"
+                placeholder="Nhập mã #tag trang trại (VD: #YUL86U0LJ) hoặc mã đơn"
                 className="w-full rounded-xl border border-[#D8CFC0] bg-white py-2.5 pr-3 pl-10 font-mono text-sm font-bold text-[#1F2420] placeholder:font-sans placeholder:font-normal placeholder:text-[#8E958E] focus:border-[#2E6B3E] focus:outline-none focus:ring-2 focus:ring-[#2E6B3E]/15"
               />
             </div>
@@ -681,7 +681,7 @@ export const OrderLookupModal: React.FC<OrderLookupModalProps> = ({
 
           {!result && !error && !loading && (
             <div className="rounded-xl border border-dashed border-[#D8CFC0] bg-white/70 px-4 py-6 text-center text-xs text-[#6B746C]">
-              Nhập mã đơn hàng (ví dụ <strong className="font-mono text-[#1F2420]">NTM-1227-1234</strong>)
+              Nhập mã <strong className="font-mono text-[#1F2420]">#tag trang trại</strong> (ví dụ <strong className="font-mono text-[#1F2420]">#YUL86U0LJ</strong>) hoặc mã đơn hàng
               để xem ngay tình trạng gửi kết bạn, lịch gói và báo lỗi nếu chưa nhận được lời mời kết bạn.
             </div>
           )}

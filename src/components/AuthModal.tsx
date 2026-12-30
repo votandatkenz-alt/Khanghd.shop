@@ -19,6 +19,7 @@ export function AuthPanel({ onSuccess, compact = false }: AuthPanelProps) {
     sendVerificationEmail,
     sendResetPassword,
     refreshAuthUser,
+    logout,
     clearAuthError,
     clearAuthNotice,
   } = useAuth();
@@ -31,6 +32,41 @@ export function AuthPanel({ onSuccess, compact = false }: AuthPanelProps) {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
 
+  if (user && user.emailVerified) {
+    return (
+      <div className="rounded-2xl border border-[#DCE7DF] bg-[#F4FBF6] p-5 text-center space-y-3">
+        <div className="w-11 h-11 rounded-full bg-[#E8F3EC] text-[#1E6B43] flex items-center justify-center mx-auto">
+          <ShieldCheck className="w-5 h-5" />
+        </div>
+        <div className="space-y-1">
+          <h3 className="font-display text-base font-bold text-[#18241C]">
+            {user.displayName || user.email?.split('@')[0] || t('Tài khoản', 'Account')}
+          </h3>
+          <p className="text-xs text-[#526056] break-all">{user.email}</p>
+        </div>
+        <p className="text-xs text-[#145333] leading-relaxed">
+          {t(
+            'Đã đăng nhập. Các đơn nâng kho / mở đất bạn tạo sẽ được lưu để theo dõi nhanh trong mục Đơn hàng của tôi.',
+            'Signed in. Your upgrade and land orders are saved for quick tracking under My Orders.'
+          )}
+        </p>
+        <div className="flex flex-wrap justify-center gap-2 pt-1">
+          <button
+            type="button"
+            onClick={() => {
+              void logout().then(() => {
+                if (onSuccess) onSuccess();
+              });
+            }}
+            className="px-4 py-2 rounded-lg border border-[#FCA5A5] bg-white text-[#B42318] text-xs font-semibold hover:bg-[#FEF2F2] cursor-pointer"
+          >
+            {t('Đăng xuất', 'Sign out')}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (user && !user.emailVerified) {
     return (
       <div className="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-center space-y-3">
@@ -38,12 +74,12 @@ export function AuthPanel({ onSuccess, compact = false }: AuthPanelProps) {
           <Mail className="w-5 h-5" />
         </div>
         <h3 className="font-display text-base font-bold text-amber-950">
-          {t('Xác minh email để đồng bộ ví', 'Verify your email to sync your wallet')}
+          {t('Xác minh email tài khoản', 'Verify your email')}
         </h3>
         <p className="text-xs text-amber-900 leading-relaxed">
           {t(
-            `Chúng tôi đã gửi liên kết xác minh tới ${user.email}. Bấm vào liên kết đó rồi nhấn "Tôi đã xác minh" bên dưới để kích hoạt ví và đồng bộ với database.`,
-            `We sent a verification link to ${user.email}. Open the link, then click "I have verified" below to activate and sync your wallet.`
+            `Chúng tôi đã gửi liên kết xác minh tới ${user.email}. Bấm vào liên kết đó rồi nhấn "Tôi đã xác minh" bên dưới để lưu và theo dõi đơn hàng trên web.`,
+            `We sent a verification link to ${user.email}. Open the link, then click "I have verified" below to save and track orders on the web.`
           )}
         </p>
         <div className="flex flex-wrap justify-center gap-2">
@@ -113,8 +149,8 @@ export function AuthPanel({ onSuccess, compact = false }: AuthPanelProps) {
         </h3>
         <p className="text-xs text-[#526056]">
           {t(
-            'Tự động đồng bộ ví số dư, lịch sử nạp tiền và đơn hàng với database.',
-            'Automatically syncs your wallet balance, top-ups, and orders with the database.'
+            'Lưu lịch sử và theo dõi tiến độ đơn nâng kho - mở đất thuận tiện. Khách không đăng nhập vẫn tra cứu được đơn bằng nút Tra đơn hàng.',
+            'Save history and track upgrade orders easily. Guests can still look up orders via the Track Order button.'
           )}
         </p>
       </div>

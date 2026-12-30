@@ -24,6 +24,7 @@ import {
   adminApplyFixedFriendLevelToCustomer,
   adminConfirmFriendRequestSent,
   adminConfirmServiceOrderPayment,
+  adminCreateExternalOrder,
   adminDeleteOrder,
   adminMarkAllServiceOrdersListed,
   adminUpdateEmptyBarnOrderStage,
@@ -62,6 +63,7 @@ import {
   getEmptyBarnStageLabel,
   getFriendRequestStatusText,
   getImageKeyForTier,
+  getInclusiveEndDate,
   getOrderStatusLabel,
   getServiceCategoryLabel,
   getServiceImage,
@@ -69,8 +71,10 @@ import {
   getTierLabel,
   getTodayDayMonthVN,
   getTopupStatusLabel,
+  getVietnamToday,
   isOrderExpiringSoon,
   isUpgradeOrderPaymentConfirmed,
+  normalizeFarmTag,
   resolveAccountWarranty,
   SEASON_THEMES,
 } from '../lib/format';
@@ -183,6 +187,7 @@ export function AdminPanel({
   const [adjustDrafts, setAdjustDrafts] = useState<Record<string, { amount: string; note: string }>>({});
   const [seeding, setSeeding] = useState(false);
   const [addingQuickFood, setAddingQuickFood] = useState(false);
+  const [svcCategoryFilter, setSvcCategoryFilter] = useState<'all' | ServiceCategory>('all');
   const [addingQuickCoin, setAddingQuickCoin] = useState(false);
   const [addingQuickSnacks, setAddingQuickSnacks] = useState(false);
   const [compressingImg, setCompressingImg] = useState(false);
@@ -213,6 +218,21 @@ export function AdminPanel({
   const [releasingTagOrderId, setReleasingTagOrderId] = useState<string | null>(null);
   const [expandedCustomerUid, setExpandedCustomerUid] = useState<string | null>(null);
   const [orderSearchQuery, setOrderSearchQuery] = useState('');
+  const [showExternalOrderForm, setShowExternalOrderForm] = useState(false);
+  const [creatingExternalOrder, setCreatingExternalOrder] = useState(false);
+  const [externalOrderForm, setExternalOrderForm] = useState({
+    farmTag: '',
+    orderCode: '',
+    customerName: '',
+    zaloPhone: '',
+    orderType: 'service' as 'service' | 'account' | 'mixed',
+    itemsSummary: '',
+    totalDays: '15',
+    totalPrice: '30000',
+    status: 'processing' as 'pending' | 'processing' | 'completed',
+    paymentConfirmedByAdmin: true,
+    adminNote: '',
+  });
   const [topupNotes, setTopupNotes] = useState<Record<string, string>>({});
 
   // Account add/edit state
@@ -846,6 +866,70 @@ export function AdminPanel({
       setError('Không thể lưu trạng thái treo đồ.');
     } finally {
       setSavingListingId(null);
+    }
+  };
+
+  const handleCreateExternalOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    const cleanTag = normalizeFarmTag(externalOrderForm.farmTag);
+    const cleanCode = (externalOrderForm.orderCode.trim() || cleanTag)
+      .toUpperCase()
+      .replace(/^#+/, '')
+      .replace(/[^A-Z0-9-]/g, '');
+    if (cleanCode.length < 4) {
+      setError('Vui lòng nhập mã #tag trang trại hoặc mã đơn (tối thiểu 4 ký tự).');
+      return;
+    }
+    if (externalOrderForm.itemsSummary.trim().length < 2) {
+      setError('Vui lòng nhập nội dung gói / sản phẩm.');
+      return;
+    }
+    const price = Math.max(1000, Math.round(Number(externalOrderForm.totalPrice) || 0));
+    const days = Math.max(0, Math.min(365, Math.round(Number(externalOrderForm.totalDays) || 0)));
+    const start = getVietnamToday();
+    const startDateText = days > 0 ? formatDateShort(start) : '';
+    const endDateText = days > 0 ? formatDateShort(getInclusiveEndDate(start, days)) : '';
+
+    setCreatingExternalOrder(true);
+    try {
+      const res = await adminCreateExternalOrder({
+        orderCode: cleanCode,
+        customerName: externalOrderForm.customerName.trim() || 'Khách mua ngoài',
+        zaloPhone: externalOrderForm.zaloPhone.trim(),
+        orderType: externalOrderForm.orderType,
+        farmTag: cleanTag,
+        itemsSummary: externalOrderForm.itemsSummary.trim(),
+        totalPrice: price,
+        startDateText,
+        endDateText,
+        totalDays: days,
+        adminNote: externalOrderForm.adminNote.trim(),
+        status: externalOrderForm.status,
+        paymentConfirmedByAdmin: externalOrderForm.paymentConfirmedByAdmin,
+      });
+      await loadOrders();
+      setExternalOrderForm({
+        farmTag: '',
+        orderCode: '',
+        customerName: '',
+        zaloPhone: '',
+        orderType: 'service',
+        itemsSummary: '',
+        totalDays: '15',
+        totalPrice: '30000',
+        status: 'processing',
+        paymentConfirmedByAdmin: true,
+        adminNote: '',
+      });
+      setShowExternalOrderForm(false);
+      flashNotice(`Đã tạo đơn khách ngoài #${res.orderCode} — khách có thể tra cứu ngay trên web!`);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Không thể tạo đơn khách ngoài lúc này.'
+      );
+    } finally {
+      setCreatingExternalOrder(false);
     }
   };
 
@@ -1493,19 +1577,246 @@ export function AdminPanel({
             />
           )}
 
-          {/* ORDERS TAB — Grouped by customer account */}
-          {tab === 'orders' &&
-            (loadingOrders ? (
-              <div className="space-y-3">
-                {[1, 2, 3].map((i) => (
-                  <div key={i} className="h-24 bg-[#EFF2EC] rounded-xl animate-pulse" />
-                ))}
+          {/* ORDERS TAB — Grouped by customer account + Admin external order creator */}
+          {tab === 'orders' && (
+            <div className="space-y-4">
+              {/* Collapsible Admin Create External Order Form */}
+              <div className="rounded-xl border border-[#1E6B43]/30 bg-[#F4FBF6] overflow-hidden">
+                <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-bold text-[#145333]">
+                      Tạo đơn cho khách mua bên ngoài (Zalo / Facebook)
+                    </p>
+                    <p className="text-[11px] text-[#526056] mt-0.5">
+                      Mã đơn tạo theo đúng #tag để khách không cần tài khoản vẫn tra cứu được ngay trên web.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowExternalOrderForm((prev) => !prev)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#1E6B43] text-white text-xs font-bold hover:bg-[#175535] transition-colors shrink-0 cursor-pointer"
+                  >
+                    {showExternalOrderForm ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                    <span>{showExternalOrderForm ? 'Đóng form' : 'Tạo đơn khách ngoài'}</span>
+                  </button>
+                </div>
+
+                {showExternalOrderForm && (
+                  <form
+                    onSubmit={(e) => void handleCreateExternalOrder(e)}
+                    className="px-4 pb-4 pt-2 border-t border-[#1E6B43]/15 bg-white grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs"
+                  >
+                    <label className="block">
+                      <span className="block font-semibold text-[#18241C] mb-1">
+                        #Tag trang trại *
+                      </span>
+                      <input
+                        type="text"
+                        maxLength={20}
+                        value={externalOrderForm.farmTag}
+                        onChange={(e) =>
+                          setExternalOrderForm((prev) => ({
+                            ...prev,
+                            farmTag: normalizeFarmTag(e.target.value),
+                          }))
+                        }
+                        placeholder="#YUL86U0LJ"
+                        className="w-full px-3 py-2 font-mono bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="block font-semibold text-[#18241C] mb-1">
+                        Mã đơn tuỳ chỉnh (bỏ trống sẽ lấy #tag)
+                      </span>
+                      <input
+                        type="text"
+                        maxLength={28}
+                        value={externalOrderForm.orderCode}
+                        onChange={(e) =>
+                          setExternalOrderForm((prev) => ({ ...prev, orderCode: e.target.value }))
+                        }
+                        placeholder="Ví dụ: YUL86U0LJ"
+                        className="w-full px-3 py-2 font-mono bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="block font-semibold text-[#18241C] mb-1">
+                        Tên khách hàng
+                      </span>
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={externalOrderForm.customerName}
+                        onChange={(e) =>
+                          setExternalOrderForm((prev) => ({ ...prev, customerName: e.target.value }))
+                        }
+                        placeholder="Khách mua ngoài"
+                        className="w-full px-3 py-2 bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="block font-semibold text-[#18241C] mb-1">
+                        SĐT Zalo khách
+                      </span>
+                      <input
+                        type="tel"
+                        maxLength={20}
+                        value={externalOrderForm.zaloPhone}
+                        onChange={(e) =>
+                          setExternalOrderForm((prev) => ({ ...prev, zaloPhone: e.target.value }))
+                        }
+                        placeholder="0912345678"
+                        className="w-full px-3 py-2 font-mono bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="block font-semibold text-[#18241C] mb-1">
+                        Loại đơn
+                      </span>
+                      <select
+                        value={externalOrderForm.orderType}
+                        onChange={(e) =>
+                          setExternalOrderForm((prev) => ({
+                            ...prev,
+                            orderType: e.target.value as 'service' | 'account' | 'mixed',
+                          }))
+                        }
+                        className="w-full px-3 py-2 bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
+                      >
+                        <option value="service">Nâng kho / Mở đất</option>
+                        <option value="account">Acc Hay Day</option>
+                        <option value="mixed">Kết hợp</option>
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className="block font-semibold text-[#18241C] mb-1">
+                        Trạng thái ban đầu
+                      </span>
+                      <select
+                        value={externalOrderForm.status}
+                        onChange={(e) =>
+                          setExternalOrderForm((prev) => ({
+                            ...prev,
+                            status: e.target.value as 'pending' | 'processing' | 'completed',
+                          }))
+                        }
+                        className="w-full px-3 py-2 bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
+                      >
+                        <option value="pending">Chờ xử lý</option>
+                        <option value="processing">Đang thực hiện</option>
+                        <option value="completed">Hoàn thành</option>
+                      </select>
+                    </label>
+                    <label className="block sm:col-span-2">
+                      <span className="block font-semibold text-[#18241C] mb-1">
+                        Nội dung gói / sản phẩm *
+                      </span>
+                      <input
+                        type="text"
+                        required
+                        maxLength={300}
+                        value={externalOrderForm.itemsSummary}
+                        onChange={(e) =>
+                          setExternalOrderForm((prev) => ({ ...prev, itemsSummary: e.target.value }))
+                        }
+                        placeholder="Ví dụ: BARN-15D Nâng kho Barn · 15 ngày x1"
+                        className="w-full px-3 py-2 bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
+                      />
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="block">
+                        <span className="block font-semibold text-[#18241C] mb-1">
+                          Số ngày (0 nếu acc)
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={365}
+                          value={externalOrderForm.totalDays}
+                          onChange={(e) =>
+                            setExternalOrderForm((prev) => ({ ...prev, totalDays: e.target.value }))
+                          }
+                          className="w-full px-3 py-2 font-mono bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="block font-semibold text-[#18241C] mb-1">
+                          Tổng tiền (VNĐ)
+                        </span>
+                        <input
+                          type="number"
+                          min={1000}
+                          step={1000}
+                          value={externalOrderForm.totalPrice}
+                          onChange={(e) =>
+                            setExternalOrderForm((prev) => ({ ...prev, totalPrice: e.target.value }))
+                          }
+                          className="w-full px-3 py-2 font-mono bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
+                        />
+                      </label>
+                    </div>
+                    <label className="block sm:col-span-2">
+                      <span className="block font-semibold text-[#18241C] mb-1">
+                        Ghi chú nội bộ (tuỳ chọn)
+                      </span>
+                      <input
+                        type="text"
+                        maxLength={250}
+                        value={externalOrderForm.adminNote}
+                        onChange={(e) =>
+                          setExternalOrderForm((prev) => ({ ...prev, adminNote: e.target.value }))
+                        }
+                        placeholder="Ví dụ: Khách chuyển khoản Zalo ngày hôm nay..."
+                        className="w-full px-3 py-2 bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
+                      />
+                    </label>
+                    <label className="flex items-center gap-2 pt-5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={externalOrderForm.paymentConfirmedByAdmin}
+                        onChange={(e) =>
+                          setExternalOrderForm((prev) => ({
+                            ...prev,
+                            paymentConfirmedByAdmin: e.target.checked,
+                          }))
+                        }
+                        className="w-4 h-4 accent-[#1E6B43]"
+                      />
+                      <span className="font-semibold text-[#18241C]">
+                        Đã thanh toán (kích hoạt ngay)
+                      </span>
+                    </label>
+                    <div className="sm:col-span-2 lg:col-span-3 flex items-center justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setShowExternalOrderForm(false)}
+                        className="px-4 py-2 rounded-lg border border-[#E2E6DF] text-[#526056] font-semibold hover:bg-[#EFF2EC] cursor-pointer"
+                      >
+                        Huỷ
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={creatingExternalOrder}
+                        className="px-5 py-2 rounded-lg bg-[#1E6B43] text-white font-bold hover:bg-[#175535] disabled:opacity-60 cursor-pointer"
+                      >
+                        {creatingExternalOrder ? 'Đang tạo đơn...' : 'Lưu & Tạo đơn'}
+                      </button>
+                    </div>
+                  </form>
+                )}
               </div>
-            ) : orders.length === 0 ? (
-              <p className="text-center py-12 text-sm text-[#526056]">Chưa có đơn hàng nào từ khách.</p>
-            ) : (
-              <div className="space-y-4">
-                <div className="flex flex-col gap-3">
+
+              {loadingOrders ? (
+                <div className="space-y-3">
+                  {[1, 2, 3].map((i) => (
+                    <div key={i} className="h-24 bg-[#EFF2EC] rounded-xl animate-pulse" />
+                  ))}
+                </div>
+              ) : orders.length === 0 ? (
+                <p className="text-center py-12 text-sm text-[#526056]">Chưa có đơn hàng nào từ khách.</p>
+              ) : (
+                <div className="space-y-4">
+                  <div className="flex flex-col gap-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div className="inline-flex flex-wrap p-1 bg-[#EFF2EC] rounded-lg border border-[#E2E6DF] w-fit">
                       {(
@@ -2342,7 +2653,9 @@ export function AdminPanel({
                   </p>
                 )}
               </div>
-            ))}
+              )}
+            </div>
+          )}
 
           {/* ACCOUNTS TAB */}
           {tab === 'accounts' && (
@@ -3284,129 +3597,205 @@ export function AdminPanel({
                 </form>
               )}
 
-              <div className="overflow-x-auto border border-[#E2E6DF] rounded-xl">
-                <table className="w-full text-sm text-left">
-                  <thead className="bg-[#F7F8F5] text-xs text-[#526056] border-b border-[#E2E6DF]">
-                    <tr>
-                      <th className="py-3 px-4 font-semibold">Mã</th>
-                      <th className="py-3 px-4 font-semibold">Gói dịch vụ</th>
-                      <th className="py-3 px-4 font-semibold">Giá / Giảm %</th>
-                      <th className="py-3 px-4 font-semibold">Kho hàng</th>
-                      <th className="py-3 px-4 font-semibold text-right">Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#EFF2EC]">
-                    {services.map((svc) => {
-                      const inStock = svc.inStock !== false;
-                      const pct = Math.max(0, Math.min(90, Math.round(svc.discountPercent ?? 0)));
-                      const discounted = getDiscountedPrice(svc.price, pct);
+              {/* Category filter pills for easy package management */}
+              {(() => {
+                const groups: Array<{ value: ServiceCategory; label: string; badgeClass: string }> = [
+                  { value: 'barn', label: 'Nâng kho Barn', badgeClass: 'bg-[#FFEDD5] text-[#9A3412] border-[#FED7AA]' },
+                  { value: 'silo', label: 'Nâng kho Silo', badgeClass: 'bg-[#FEF3C7] text-[#92400E] border-[#FDE68A]' },
+                  { value: 'combo_kho', label: 'Combo kho', badgeClass: 'bg-[#F3E8FF] text-[#6B21A8] border-[#E9D5FF]' },
+                  { value: 'land', label: 'Mở đất (Land)', badgeClass: 'bg-[#E0F2FE] text-[#075985] border-[#BAE6FD]' },
+                  { value: 'food', label: 'Food / Nguyên liệu', badgeClass: 'bg-[#DCFCE7] text-[#166534] border-[#BBF7D0]' },
+                  { value: 'coin', label: 'Coin (Xu)', badgeClass: 'bg-[#FEF9C3] text-[#854D0E] border-[#FDE047]' },
+                ];
+                const nonEmptyGroups = groups.filter(
+                  (g) => svcCategoryFilter === g.value || services.some((s) => s.category === g.value)
+                );
+                const visibleGroups =
+                  svcCategoryFilter === 'all'
+                    ? nonEmptyGroups
+                    : groups.filter((g) => g.value === svcCategoryFilter);
+
+                return (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-xl bg-[#F7F8F5] border border-[#E2E6DF]">
+                      <button
+                        type="button"
+                        onClick={() => setSvcCategoryFilter('all')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          svcCategoryFilter === 'all'
+                            ? 'bg-[#1E6B43] text-white shadow-xs'
+                            : 'text-[#526056] hover:bg-white hover:text-[#18241C]'
+                        }`}
+                      >
+                        Tất cả ({services.length})
+                      </button>
+                      {groups.map((g) => {
+                        const count = services.filter((s) => s.category === g.value).length;
+                        if (count === 0 && svcCategoryFilter !== g.value) return null;
+                        return (
+                          <button
+                            key={g.value}
+                            type="button"
+                            onClick={() => setSvcCategoryFilter(g.value)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer border ${
+                              svcCategoryFilter === g.value
+                                ? 'bg-[#18241C] text-white border-transparent shadow-xs'
+                                : 'bg-white text-[#526056] border-[#E2E6DF] hover:text-[#18241C]'
+                            }`}
+                          >
+                            {g.label} ({count})
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {visibleGroups.map((group) => {
+                      const groupServices = services.filter((s) => s.category === group.value);
                       return (
-                        <tr key={svc.id}>
-                          <td className="py-3 px-4 font-mono text-xs font-semibold">{svc.code}</td>
-                          <td className="py-3 px-4">
-                            <p className="font-medium text-[#18241C]">{svc.title}</p>
-                            <p className="text-xs text-[#526056]">
-                              {getServiceCategoryLabel(svc.category)} · {svc.unitLabel}
+                        <div key={group.value} className="border border-[#E2E6DF] rounded-xl overflow-hidden bg-white">
+                          <div className="px-4 py-2.5 bg-[#F7F8F5] border-b border-[#E2E6DF] flex items-center justify-between gap-2">
+                            <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md border text-xs font-bold ${group.badgeClass}`}>
+                              {group.label}
+                            </span>
+                            <span className="text-xs font-mono font-semibold text-[#526056] tabular-nums">
+                              {groupServices.length} gói
+                            </span>
+                          </div>
+                          {groupServices.length === 0 ? (
+                            <p className="px-4 py-6 text-center text-xs text-[#526056]">
+                              Chưa có gói nào trong nhóm này.
                             </p>
-                          </td>
-                          <td className="py-3 px-4">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-price text-xs font-bold text-[#C2410C] tabular-nums">
-                                {formatVND(discounted)}
-                              </span>
-                              {pct > 0 && (
-                                <span className="font-price text-[11px] text-[#78857C] line-through tabular-nums">
-                                  {formatVND(svc.price)}
-                                </span>
-                              )}
-                              <label className="inline-flex items-center gap-1 text-[11px] text-[#526056]">
-                                <span>-</span>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={90}
-                                  defaultValue={pct}
-                                  onBlur={async (e) => {
-                                    const nextPct = Math.max(0, Math.min(90, Number(e.target.value) || 0));
-                                    if (nextPct === pct) return;
-                                    try {
-                                      if (svc.source === 'firestore') {
-                                        await updateServiceQuickFields(svc.id, { discountPercent: nextPct });
-                                      } else {
-                                        await saveServicePackage({ ...svc, discountPercent: nextPct });
-                                      }
-                                      await onRefreshCatalog();
-                                      flashNotice(`Đã cập nhật giảm giá ${nextPct}% cho ${svc.code}.`);
-                                    } catch {
-                                      setError('Không thể cập nhật % giảm giá.');
-                                    }
-                                  }}
-                                  className="w-12 rounded border border-[#E2E6DF] bg-[#F7F8F5] px-1.5 py-0.5 font-price text-[11px]"
-                                />
-                                <span>%</span>
-                              </label>
+                          ) : (
+                            <div className="overflow-x-auto">
+                              <table className="w-full text-sm text-left">
+                                <thead className="bg-[#FAFBF9] text-xs text-[#526056] border-b border-[#EFF2EC]">
+                                  <tr>
+                                    <th className="py-2.5 px-4 font-semibold">Mã</th>
+                                    <th className="py-2.5 px-4 font-semibold">Gói dịch vụ</th>
+                                    <th className="py-2.5 px-4 font-semibold">Giá / Giảm %</th>
+                                    <th className="py-2.5 px-4 font-semibold">Kho hàng</th>
+                                    <th className="py-2.5 px-4 font-semibold text-right">Thao tác</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[#EFF2EC]">
+                                  {groupServices.map((svc) => {
+                                    const inStock = svc.inStock !== false;
+                                    const pct = Math.max(0, Math.min(90, Math.round(svc.discountPercent ?? 0)));
+                                    const discounted = getDiscountedPrice(svc.price, pct);
+                                    return (
+                                      <tr key={svc.id}>
+                                        <td className="py-3 px-4 font-mono text-xs font-semibold">{svc.code}</td>
+                                        <td className="py-3 px-4">
+                                          <p className="font-medium text-[#18241C]">{svc.title}</p>
+                                          <p className="text-xs text-[#526056]">
+                                            {getServiceCategoryLabel(svc.category)} · {svc.unitLabel}
+                                          </p>
+                                        </td>
+                                        <td className="py-3 px-4">
+                                          <div className="flex flex-wrap items-center gap-2">
+                                            <span className="font-price text-xs font-bold text-[#C2410C] tabular-nums">
+                                              {formatVND(discounted)}
+                                            </span>
+                                            {pct > 0 && (
+                                              <span className="font-price text-[11px] text-[#78857C] line-through tabular-nums">
+                                                {formatVND(svc.price)}
+                                              </span>
+                                            )}
+                                            <label className="inline-flex items-center gap-1 text-[11px] text-[#526056]">
+                                              <span>-</span>
+                                              <input
+                                                type="number"
+                                                min={0}
+                                                max={90}
+                                                defaultValue={pct}
+                                                onBlur={async (e) => {
+                                                  const nextPct = Math.max(0, Math.min(90, Number(e.target.value) || 0));
+                                                  if (nextPct === pct) return;
+                                                  try {
+                                                    if (svc.source === 'firestore') {
+                                                      await updateServiceQuickFields(svc.id, { discountPercent: nextPct });
+                                                    } else {
+                                                      await saveServicePackage({ ...svc, discountPercent: nextPct });
+                                                    }
+                                                    await onRefreshCatalog();
+                                                    flashNotice(`Đã cập nhật giảm giá ${nextPct}% cho ${svc.code}.`);
+                                                  } catch {
+                                                    setError('Không thể cập nhật % giảm giá.');
+                                                  }
+                                                }}
+                                                className="w-12 rounded border border-[#E2E6DF] bg-[#F7F8F5] px-1.5 py-0.5 font-price text-[11px]"
+                                              />
+                                              <span>%</span>
+                                            </label>
+                                          </div>
+                                        </td>
+                                        <td className="py-3 px-4">
+                                          <button
+                                            type="button"
+                                            onClick={async () => {
+                                              try {
+                                                if (svc.source === 'firestore') {
+                                                  await updateServiceQuickFields(svc.id, { inStock: !inStock });
+                                                } else {
+                                                  await saveServicePackage({ ...svc, inStock: !inStock });
+                                                }
+                                                await onRefreshCatalog();
+                                                flashNotice(
+                                                  `Đã chuyển ${svc.code} sang "${!inStock ? 'Còn hàng' : 'Hết hàng'}".`
+                                                );
+                                              } catch {
+                                                setError('Không thể cập nhật trạng thái kho hàng.');
+                                              }
+                                            }}
+                                            className={`rounded-md px-2.5 py-1 text-[11px] font-bold cursor-pointer border ${
+                                              inStock
+                                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                                                : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
+                                            }`}
+                                          >
+                                            {inStock ? 'Còn hàng' : 'Hết hàng'}
+                                          </button>
+                                        </td>
+                                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                                          <div className="inline-flex items-center gap-1">
+                                            <button
+                                              type="button"
+                                              aria-label={`Sửa ${svc.code}`}
+                                              onClick={() => openEditServiceForm(svc)}
+                                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold text-[#1E6B43] hover:bg-[#E8F3EC] cursor-pointer"
+                                            >
+                                              <Pencil className="w-3.5 h-3.5" />
+                                              <span>Sửa chữ/giá</span>
+                                            </button>
+                                            {svc.source === 'firestore' && (
+                                              <button
+                                                type="button"
+                                                aria-label={`Xoá ${svc.code}`}
+                                                onClick={async () => {
+                                                  await removeServicePackage(svc.id);
+                                                  await onRefreshCatalog();
+                                                  flashNotice(`Đã xoá gói ${svc.code}.`);
+                                                }}
+                                                className="p-1.5 text-[#78857C] hover:text-[#B42318] cursor-pointer"
+                                              >
+                                                <Trash2 className="w-4 h-4" />
+                                              </button>
+                                            )}
+                                          </div>
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
                             </div>
-                          </td>
-                          <td className="py-3 px-4">
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                try {
-                                  if (svc.source === 'firestore') {
-                                    await updateServiceQuickFields(svc.id, { inStock: !inStock });
-                                  } else {
-                                    await saveServicePackage({ ...svc, inStock: !inStock });
-                                  }
-                                  await onRefreshCatalog();
-                                  flashNotice(
-                                    `Đã chuyển ${svc.code} sang "${!inStock ? 'Còn hàng' : 'Hết hàng'}".`
-                                  );
-                                } catch {
-                                  setError('Không thể cập nhật trạng thái kho hàng.');
-                                }
-                              }}
-                              className={`rounded-md px-2.5 py-1 text-[11px] font-bold cursor-pointer border ${
-                                inStock
-                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                                  : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
-                              }`}
-                            >
-                              {inStock ? 'Còn hàng' : 'Hết hàng'}
-                            </button>
-                          </td>
-                          <td className="py-3 px-4 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                aria-label={`Sửa ${svc.code}`}
-                                onClick={() => openEditServiceForm(svc)}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold text-[#1E6B43] hover:bg-[#E8F3EC] cursor-pointer"
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                                <span>Sửa chữ/giá</span>
-                              </button>
-                              {svc.source === 'firestore' && (
-                                <button
-                                  type="button"
-                                  aria-label={`Xoá ${svc.code}`}
-                                  onClick={async () => {
-                                    await removeServicePackage(svc.id);
-                                    await onRefreshCatalog();
-                                    flashNotice(`Đã xoá gói ${svc.code}.`);
-                                  }}
-                                  className="p-1.5 text-[#78857C] hover:text-[#B42318] cursor-pointer"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
+                          )}
+                        </div>
                       );
                     })}
-                  </tbody>
-                </table>
-              </div>
+                  </div>
+                );
+              })()}
             </div>
           )}
 

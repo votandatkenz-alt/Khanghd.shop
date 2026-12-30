@@ -1,24 +1,38 @@
 import { useMemo, useState } from 'react';
 import { ShoppingBag } from 'lucide-react';
 import type { ServicePackage } from '../types/store';
-import { calculateUpgradeMaterials, formatNumber, formatVND } from '../lib/format';
+import {
+  calculateUpgradeMaterials,
+  formatNumber,
+  formatVND,
+  getDiscountedPrice,
+  getServiceDurationDays,
+} from '../lib/format';
 
 interface MaterialCalculatorProps {
-  barnPackage: ServicePackage | undefined;
-  siloPackage: ServicePackage | undefined;
+  services: ServicePackage[];
   onAddServiceSets: (pkg: ServicePackage, sets: number) => void;
 }
 
 export function MaterialCalculator({
-  barnPackage,
-  siloPackage,
+  services,
   onAddServiceSets,
 }: MaterialCalculatorProps) {
   const [kind, setKind] = useState<'barn' | 'silo'>('barn');
   const [currentInput, setCurrentInput] = useState('500');
   const [targetInput, setTargetInput] = useState('1000');
 
-  const selectedPkg = kind === 'barn' ? barnPackage : siloPackage;
+  const kindPackages = useMemo(() => {
+    const matching = services.filter(
+      (s) => s.active && s.category === kind && s.inStock !== false
+    );
+    return matching
+      .map((pkg) => ({
+        pkg,
+        days: getServiceDurationDays(pkg.code, pkg.unitLabel) ?? 0,
+      }))
+      .sort((a, b) => a.days - b.days);
+  }, [services, kind]);
 
   const parsedCurrent = currentInput.trim() === '' ? NaN : Number(currentInput);
   const parsedTarget = targetInput.trim() === '' ? NaN : Number(targetInput);
@@ -36,6 +50,79 @@ export function MaterialCalculator({
         : calculateUpgradeMaterials(parsedCurrent, parsedTarget),
     [isInvalid, parsedCurrent, parsedTarget]
   );
+
+  // Pick equivalent package duration:
+  // 1 set -> 1 ngày, 2..15 sets -> 15 ngày, >15 sets -> 30 ngày (scaled qty if >30 sets)
+  const recommendation = useMemo(() => {
+    if (result.setsOf89 <= 0 || kindPackages.length === 0) return null;
+
+    const pkg1 = kindPackages.find((p) => p.days === 1)?.pkg;
+    const pkg15 = kindPackages.find((p) => p.days === 15)?.pkg;
+    const pkg30 = kindPackages.find((p) => p.days === 30)?.pkg;
+
+    if (result.setsOf89 <= 1 && pkg1) {
+      return {
+        pkg: pkg1,
+        qty: 1,
+        days: 1,
+        label: '1 ngày',
+        note: 'Nhu cầu nhỏ (1 bộ 89 món)',
+      };
+    }
+
+    if (result.setsOf89 <= 15 && pkg15) {
+      return {
+        pkg: pkg15,
+        qty: 1,
+        days: 15,
+        label: '15 ngày',
+        note: `Vừa đủ cho ${result.setsOf89} bộ 89 món`,
+      };
+    }
+
+    if (pkg30) {
+      const qty = Math.max(1, Math.ceil(result.setsOf89 / 30));
+      return {
+        pkg: pkg30,
+        qty,
+        days: 30 * qty,
+        label: qty > 1 ? `30 ngày × ${qty}` : '30 ngày',
+        note:
+          qty > 1
+            ? `Đủ cho ${result.setsOf89} bộ 89 món (${qty} chu kỳ 30 ngày)`
+            : `Tiết kiệm nhất cho ${result.setsOf89} bộ 89 món`,
+      };
+    }
+
+    if (pkg15) {
+      const qty = Math.max(1, Math.ceil(result.setsOf89 / 15));
+      return {
+        pkg: pkg15,
+        qty,
+        days: 15 * qty,
+        label: qty > 1 ? `15 ngày × ${qty}` : '15 ngày',
+        note: `Đủ cho ${result.setsOf89} bộ 89 món`,
+      };
+    }
+
+    const fallback = kindPackages[kindPackages.length - 1];
+    return {
+      pkg: fallback.pkg,
+      qty: 1,
+      days: fallback.days || 1,
+      label: fallback.days ? `${fallback.days} ngày` : fallback.pkg.unitLabel,
+      note: `Gói phù hợp cho ${result.setsOf89} bộ 89 món`,
+    };
+  }, [kindPackages, result.setsOf89]);
+
+  const alternativePackages = useMemo(() => {
+    const pkg15 = kindPackages.find((p) => p.days === 15)?.pkg;
+    const pkg30 = kindPackages.find((p) => p.days === 30)?.pkg;
+    return [
+      pkg15 ? { pkg: pkg15, days: 15 } : null,
+      pkg30 ? { pkg: pkg30, days: 30 } : null,
+    ].filter((x): x is { pkg: ServicePackage; days: number } => x !== null);
+  }, [kindPackages]);
 
   const handleNumericChange = (raw: string, setter: (v: string) => void) => {
     const cleaned = raw.replace(/\D/g, '').slice(0, 5);
@@ -145,31 +232,69 @@ export function MaterialCalculator({
                 </div>
               </div>
 
-              <div className="pt-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="pt-5 space-y-4">
                 <div>
-                  <p className="text-xs text-[#526056] mb-1">
+                  <p className="text-xs text-[#526056] mb-1.5">
                     Bao gồm {formatNumber(result.perMaterial)} món mỗi loại: {materialNames}.
                   </p>
-                  <p className="text-sm text-[#18241C]">
-                    Gói đề xuất:{' '}
-                    <span className="font-mono font-semibold text-[#1E6B43] tabular-nums">
-                      15 ngày 30.000đ · 30 ngày 50.000đ
-                    </span>
-                    <span className="text-xs text-[#526056] block sm:inline sm:ml-2">
-                      (Add cố định 1acc - Úp tay)
-                    </span>
-                  </p>
+                  {recommendation && (
+                    <div className="rounded-xl border border-[#1E6B43]/25 bg-[#F4FBF6] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-[#145333]">
+                          Đề xuất tương đương cho mục tiêu này
+                        </p>
+                        <p className="text-sm sm:text-base font-extrabold text-[#18241C] mt-0.5">
+                          Gói {recommendation.label}
+                          <span className="ml-2 font-price text-[#C2410C] tabular-nums">
+                            {formatVND(
+                              getDiscountedPrice(
+                                recommendation.pkg.price,
+                                recommendation.pkg.discountPercent
+                              ) * recommendation.qty
+                            )}
+                          </span>
+                        </p>
+                        <p className="text-[11px] text-[#526056] mt-0.5">
+                          {recommendation.note} · Add cố định 1 acc - Úp tay
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onAddServiceSets(recommendation.pkg, recommendation.qty)}
+                        className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-bold text-white bg-[#1E6B43] rounded-xl hover:bg-[#175535] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <ShoppingBag className="w-4 h-4 shrink-0" />
+                        <span>Thêm gói {recommendation.label}</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
 
-                {selectedPkg && (
-                  <button
-                    type="button"
-                    onClick={() => onAddServiceSets(selectedPkg, 1)}
-                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#1E6B43] rounded-lg hover:bg-[#175535] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <ShoppingBag className="w-4 h-4 shrink-0" />
-                    <span>Chọn gói {selectedPkg.unitLabel} ({formatVND(selectedPkg.price)})</span>
-                  </button>
+                {alternativePackages.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <span className="text-xs text-[#526056] mr-1">Chọn nhanh gói khác:</span>
+                    {alternativePackages.map(({ pkg, days }) => {
+                      const price = getDiscountedPrice(pkg.price, pkg.discountPercent);
+                      const isRecommended = recommendation?.pkg.id === pkg.id && recommendation.qty === 1;
+                      return (
+                        <button
+                          key={pkg.id}
+                          type="button"
+                          onClick={() => onAddServiceSets(pkg, 1)}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                            isRecommended
+                              ? 'border-[#1E6B43] bg-[#E8F3EC] text-[#145333]'
+                              : 'border-[#E2E6DF] bg-[#F7F8F5] text-[#18241C] hover:bg-[#EFF2EC]'
+                          }`}
+                        >
+                          <span>{days} ngày</span>
+                          <span className="font-price font-bold text-[#C2410C] tabular-nums">
+                            {formatVND(price)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
             </div>

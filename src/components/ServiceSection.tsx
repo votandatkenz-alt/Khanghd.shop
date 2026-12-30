@@ -253,9 +253,9 @@ export function ServiceSection({
 
       {/* 3 Unified Service Cards */}
       {loading ? (
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
           {[1, 2, 3].map((i) => (
-            <div key={i} className="bg-white border border-[#E2E6DF] rounded-xl p-3 sm:p-6 animate-pulse space-y-3">
+            <div key={i} className="bg-white border border-[#E2E6DF] rounded-xl p-5 sm:p-6 animate-pulse space-y-3">
               <div className="h-3 w-20 bg-[#EFF2EC] rounded" />
               <div className="h-4 w-4/5 bg-[#EFF2EC] rounded" />
               <div className="h-10 w-full bg-[#EFF2EC] rounded" />
@@ -263,7 +263,7 @@ export function ServiceSection({
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
           {visibleTracks.map((track) => {
             const selectedDays = selectedDurationMap[track.category];
             const selectedPkg = resolvePackage(track.category, selectedDays);
@@ -304,7 +304,7 @@ export function ServiceSection({
                 key={track.category}
                 className={`group bg-white border rounded-xl sm:rounded-2xl overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-1 hover:shadow-[0_14px_30px_-20px_rgba(24,36,28,0.4)] min-w-0 ${cardTheme.frame}`}
               >
-                <div className={`aspect-[16/10] sm:aspect-[16/9] w-full overflow-hidden border-b border-[#E2E6DF]/70 flex items-center justify-center bg-gradient-to-br p-2 sm:p-4 ${cardTheme.imgBg}`}>
+                <div className={`aspect-[16/9] w-full overflow-hidden border-b border-[#E2E6DF]/70 flex items-center justify-center bg-gradient-to-br p-3 sm:p-4 ${cardTheme.imgBg}`}>
                   <SafeImage
                     src={getServiceImage(track.category, siteImages)}
                     alt={`Hình minh họa gói ${track.title}`}
@@ -313,47 +313,44 @@ export function ServiceSection({
                   />
                 </div>
 
-                <div className="p-2.5 sm:p-5 flex-1 flex flex-col min-w-0">
-                  <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] sm:text-xs text-[#526056] mb-1 sm:mb-2">
+                <div className="p-4 sm:p-5 flex-1 flex flex-col min-w-0">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs text-[#526056] mb-2">
                     <span className="font-mono font-bold text-[#18241C] truncate">{selectedPkg.code}</span>
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1.5">
                       {discountPct > 0 && (
-                        <span className="rounded bg-rose-600 px-1 py-0.5 font-price text-[9px] sm:text-[10px] font-bold text-white">
+                        <span className="rounded bg-rose-600 px-1.5 py-0.5 font-price text-[10px] font-bold text-white">
                           -{discountPct}%
                         </span>
                       )}
                       {!inStock && (
-                        <span className="rounded bg-slate-200 px-1 py-0.5 text-[9px] sm:text-[10px] font-bold text-slate-700">
+                        <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
                           Hết
                         </span>
                       )}
                       <span className={`font-mono font-bold ${cardTheme.tag}`}>
-                        {selectedDays}d
+                        {selectedDays} ngày
                       </span>
                     </div>
                   </div>
 
-                  <h3 className="text-xs sm:text-base font-semibold text-[#18241C] leading-snug mb-1 sm:mb-1.5">
+                  <h3 className="text-base font-semibold text-[#18241C] leading-snug mb-1.5">
                     {track.title}
                   </h3>
-                  <p className="hidden sm:block text-sm text-[#526056] leading-relaxed mb-4">
+                  <p className="text-sm text-[#526056] leading-relaxed mb-4">
                     {track.description}
                   </p>
 
                   {/* Duration selector: 1 ngày | 15 ngày | 30 ngày */}
-                  <div className="mb-2.5 sm:mb-4">
-                    <p className="text-[10px] sm:text-[11px] font-semibold text-[#526056] mb-1 sm:mb-1.5">
+                  <div className="mb-4">
+                    <p className="text-xs font-semibold text-[#526056] mb-1.5">
                       Chọn thời hạn
                     </p>
-                    <div className="grid grid-cols-3 gap-0.5 sm:gap-1.5 p-0.5 sm:p-1 bg-[#EFF2EC] rounded-lg">
+                    <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#EFF2EC] rounded-lg">
                       {DURATION_OPTIONS.map((days) => {
                         const optPkg = resolvePackage(track.category, days);
                         const optPct = Math.max(0, Math.min(90, Math.round(optPkg.discountPercent ?? 0)));
                         const optPrice = getDiscountedPrice(optPkg.price, optPct);
                         const active = selectedDays === days;
-                        const shortPrice = optPrice >= 1000 && optPrice % 1000 === 0
-                          ? `${optPrice / 1000}k`
-                          : formatVND(optPrice);
                         return (
                           <button
                             key={days}
@@ -364,23 +361,21 @@ export function ServiceSection({
                                 [track.category]: days,
                               }))
                             }
-                            className={`py-1.5 sm:py-2 px-0.5 sm:px-1.5 rounded-md sm:rounded-lg text-center transition-all cursor-pointer ${
+                            className={`py-2 px-1.5 rounded-lg text-center transition-all cursor-pointer ${
                               active
                                 ? `bg-white text-[#18241C] shadow-xs border ${cardTheme.activeTab}`
                                 : 'text-[#526056] hover:text-[#18241C]'
                             }`}
                           >
-                            <span className="block text-[10px] sm:text-xs font-semibold leading-tight">
-                              {days}n
-                              <span className="hidden sm:inline">gày</span>
+                            <span className="block text-xs font-semibold leading-tight">
+                              {days} ngày
                             </span>
                             <span
-                              className={`block font-price text-[9px] sm:text-[10px] mt-0.5 tabular-nums ${
+                              className={`block font-price text-[11px] mt-0.5 tabular-nums ${
                                 active ? 'font-bold text-[#C2410C]' : 'text-[#526056]'
                               }`}
                             >
-                              <span className="sm:hidden">{shortPrice}</span>
-                              <span className="hidden sm:inline">{formatVND(optPrice)}</span>
+                              {formatVND(optPrice)}
                             </span>
                           </button>
                         );
@@ -388,7 +383,7 @@ export function ServiceSection({
                     </div>
                   </div>
 
-                  <div className="text-[10px] sm:text-xs text-[#526056] space-y-1 sm:space-y-1.5 py-2 sm:py-3 border-y border-[#EFF2EC] mb-2.5 sm:mb-4">
+                  <div className="text-xs text-[#526056] space-y-1.5 py-3 border-y border-[#EFF2EC] mb-4">
                     <p className="leading-snug">
                       <span className="text-[#18241C] font-medium">89 món:</span>{' '}
                       {track.materialsList}
@@ -396,51 +391,51 @@ export function ServiceSection({
                     <p className="text-[#9A660C] font-semibold leading-snug">
                       Mua 9 món trước, 80 sau
                     </p>
-                    <p className="hidden sm:block text-[#145333] font-medium">
+                    <p className="text-[#145333] font-medium">
                       {track.category === 'land'
                         ? 'Mở đất (shop sẽ gửi kết bạn Lv22 - 60) bạn hãy chấp nhận kết bạn và qua mua.'
                         : '(Shop sẽ gửi kết bạn Lv7 - 10) bạn hãy chấp nhận và qua mua.'}
                     </p>
-                    <p className="hidden sm:block">
+                    <p>
                       <span className="text-[#18241C] font-medium">Khung giờ:</span>{' '}
                       {selectedPkg.etaText}
                     </p>
                   </div>
 
-                  <figure className="mb-2.5 sm:mb-4">
+                  <figure className="mb-4">
                     <div className="rounded-lg overflow-hidden border border-[#E2E6DF] bg-[#F7F8F5]">
                       <SafeImage
                         src={getSiteImage(track.demoImageKey, siteImages)}
                         alt={`Ảnh minh họa sạp hàng gói ${getServiceCategoryLabel(track.category)} gồm 89 món (mua ô 9 món trước và 80 món sau)`}
                         fallbackLabel="Minh họa sạp 89 món"
-                        className="w-full h-14 sm:h-24 object-cover"
+                        className="w-full h-24 object-cover"
                       />
                     </div>
-                    <figcaption className="hidden sm:block text-[11px] text-[#526056] mt-1">
+                    <figcaption className="text-[11px] text-[#526056] mt-1">
                       Minh họa sạp 89 món: mua ô 9 món trước, 80 món sau
                     </figcaption>
                   </figure>
 
                   {/* Dynamic end date preview */}
-                  <div className="mb-2.5 sm:mb-4 px-2 py-1.5 sm:px-3 sm:py-2.5 rounded-lg bg-[#F7F8F5] border border-[#E2E6DF] text-[10px] sm:text-xs space-y-0.5 sm:space-y-1">
-                    <p className="font-semibold text-[#18241C] flex items-center gap-1 sm:gap-1.5">
-                      <CalendarClock className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#1E6B43] shrink-0" />
-                      <span className="truncate">Hết gói ({totalDurationDays}n)</span>
+                  <div className="mb-4 px-3 py-2.5 rounded-lg bg-[#F7F8F5] border border-[#E2E6DF] text-xs space-y-1">
+                    <p className="font-semibold text-[#18241C] flex items-center gap-1.5">
+                      <CalendarClock className="w-3.5 h-3.5 text-[#1E6B43] shrink-0" />
+                      <span>Hết gói ({totalDurationDays} ngày)</span>
                     </p>
-                    <p className="font-mono text-[#526056] tabular-nums text-[9px] sm:text-xs truncate">
+                    <p className="font-mono text-[#526056] tabular-nums text-xs">
                       {formatDateShort(today)} →{' '}
                       <span className="font-semibold text-[#18241C]">
                         {formatDateShort(endPreview)}
                       </span>
                     </p>
-                    <p className="hidden sm:block text-[11px] text-[#526056]">
+                    <p className="text-[11px] text-[#526056]">
                       Tính cả ngày đặt · Dương lịch VN (T{today.getUTCMonth() + 1} có{' '}
                       {getDaysInVietnamMonth(today)} ngày)
                     </p>
                     {(() => {
                       const notices = getPackageScheduleNotices(selectedDays);
                       return (
-                        <div className="pt-1 border-t border-[#E2E6DF] space-y-0.5 text-[9px] sm:text-[10px]">
+                        <div className="pt-1 border-t border-[#E2E6DF] space-y-0.5 text-[11px]">
                           <p className="text-[#9A660C] font-semibold leading-snug">
                             {notices.primary}
                           </p>
@@ -455,21 +450,21 @@ export function ServiceSection({
                   </div>
 
                   <div className="mt-auto">
-                    <div className="flex flex-wrap items-baseline justify-between gap-1 sm:gap-2 mb-2 sm:mb-4">
-                      <div className="flex flex-wrap items-baseline gap-1 sm:gap-2">
-                        <span className="font-price text-sm sm:text-xl font-extrabold text-[#C2410C] tabular-nums">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
+                      <div className="flex flex-wrap items-baseline gap-2">
+                        <span className="font-price text-xl font-extrabold text-[#C2410C] tabular-nums">
                           {formatVND(unitPrice * qty)}
                         </span>
                         {discountPct > 0 && (
-                          <span className="font-price text-[10px] sm:text-xs text-[#78857C] line-through tabular-nums">
+                          <span className="font-price text-xs text-[#78857C] line-through tabular-nums">
                             {formatVND(selectedPkg.price * qty)}
                           </span>
                         )}
                       </div>
-                      <span className="text-[10px] sm:text-xs text-[#526056]">
+                      <span className="text-xs text-[#526056]">
                         {qty > 1
                           ? `${qty}×${formatVND(unitPrice)}`
-                          : `/${selectedDays}n`}
+                          : `/${selectedDays} ngày`}
                       </span>
                     </div>
 
