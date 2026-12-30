@@ -362,6 +362,7 @@ html.dark .bg-slate-200 {
 }
 
 /* Light pastel gradients -> dark flat cards (never touch dark CTA/announcement gradients) */
+html.dark .from-white,
 html.dark .from-\[\#FFFBEB\],
 html.dark .from-\[\#FFFDF2\]\/92,
 html.dark .from-\[\#F7FBF8\],
@@ -561,6 +562,7 @@ html.dark .border-\[\#FCD34D\],
 html.dark .border-\[\#FECACA\],
 html.dark .border-\[\#FCA5A5\],
 html.dark .border-\[\#F5D08A\],
+html.dark .border-\[\#CBD5E1\],
 html.dark .border-\[\#BFDBFE\] {
   border-color: #2c2c34 !important;
 }

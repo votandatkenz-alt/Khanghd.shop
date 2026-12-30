@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { ImagePlus, RotateCcw, Save } from 'lucide-react';
+import { auth } from '../lib/firebase';
 import { resetSiteImage, saveSiteImage } from '../lib/firestoreStore';
 import { getSiteImage, IMAGE_PATHS, SITE_IMAGE_SLOTS } from '../lib/format';
 import { compressImageToDataUrl } from '../lib/image';
+import { uploadImageToSupabaseStorage } from '../lib/supabaseClient';
 import type { SiteImageKey, SiteImageMap } from '../types/store';
 import { SafeImage } from './SafeImage';
 
@@ -27,11 +29,25 @@ export function AdminImagesTab({
     if (!file) return;
     setBusyKey(key);
     try {
-      const dataUrl = await compressImageToDataUrl(file);
-      await saveSiteImage(key, dataUrl);
-      onImagesChanged({ ...siteImages, [key]: dataUrl });
+      const dataUrl = await compressImageToDataUrl(file, {
+        maxWidth: key.startsWith('item') ? 520 : 800,
+        maxLength: 160_000,
+      });
+      const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+      const { url: finalUrl, usedStorage } = await uploadImageToSupabaseStorage({
+        firebaseIdToken: idToken,
+        dataUrl,
+        folder: 'site',
+        fileNamePrefix: key,
+      });
+      await saveSiteImage(key, finalUrl);
+      onImagesChanged({ ...siteImages, [key]: finalUrl });
       setUrlDrafts((prev) => ({ ...prev, [key]: '' }));
-      onNotice('Đã cập nhật ảnh lên cửa hàng.');
+      onNotice(
+        usedStorage
+          ? 'Đã tải ảnh lên Supabase Storage (chỉ lưu link ngắn, siêu nhẹ!).'
+          : 'Đã cập nhật ảnh lên cửa hàng.'
+      );
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Không thể tải ảnh lên.');
     } finally {
@@ -109,7 +125,13 @@ export function AdminImagesTab({
                 </span>
               </div>
 
-              <div className="aspect-[16/9] rounded-lg overflow-hidden border border-[#E2E6DF] bg-white flex items-center justify-center">
+              <div
+                className={`${
+                  slot.key.startsWith('item')
+                    ? 'aspect-square max-w-[200px] mx-auto w-full'
+                    : 'aspect-[16/9]'
+                } rounded-lg overflow-hidden border border-[#E2E6DF] bg-white flex items-center justify-center`}
+              >
                 {previewSrc ? (
                   <SafeImage
                     src={previewSrc}

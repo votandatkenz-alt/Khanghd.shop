@@ -130,7 +130,7 @@ export function FoodAndMaterialsSections({
                   key={pkg.id}
                   className="bg-white border border-[#FED7AA] rounded-xl sm:rounded-2xl overflow-hidden flex flex-col sm:flex-row hover:border-[#F97316] hover:shadow-[0_12px_28px_-18px_rgba(234,88,12,0.4)] transition-all min-w-0"
                 >
-                  <div className="relative sm:w-48 md:w-56 aspect-[4/3] bg-[#FFFBEB] shrink-0 overflow-hidden flex items-center justify-center">
+                  <div className="relative sm:w-48 md:w-52 aspect-square bg-[#FFFBEB] shrink-0 overflow-hidden flex items-center justify-center">
                     <SafeImage
                       src={imgSrc}
                       alt={pkg.title}

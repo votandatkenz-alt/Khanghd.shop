@@ -234,3 +234,36 @@ export async function adminResetSupabaseCustomers(
     return { ok: false, error: PREVIEW_NOT_CONFIGURED_MSG };
   }
 }
+
+export async function uploadImageToSupabaseStorage(params: {
+  firebaseIdToken: string | null | undefined;
+  dataUrl: string;
+  folder: 'accounts' | 'services' | 'site' | 'orders';
+  fileNamePrefix?: string;
+}): Promise<{ url: string; usedStorage: boolean }> {
+  if (!params.firebaseIdToken) {
+    return { url: params.dataUrl, usedStorage: false };
+  }
+  try {
+    const resp = await fetch('/api/supabase/upload-image', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${params.firebaseIdToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        dataUrl: params.dataUrl,
+        folder: params.folder,
+        fileNamePrefix: params.fileNamePrefix,
+      }),
+    });
+    const parsed = await parseJsonSafe<{ url?: string }>(resp);
+    if (parsed.ok && parsed.data?.url && /^https:\/\//i.test(parsed.data.url)) {
+      return { url: parsed.data.url, usedStorage: true };
+    }
+    return { url: params.dataUrl, usedStorage: false };
+  } catch {
+    return { url: params.dataUrl, usedStorage: false };
+  }
+}
+

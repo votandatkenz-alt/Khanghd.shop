@@ -19,6 +19,8 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { auth } from '../lib/firebase';
+import { uploadImageToSupabaseStorage } from '../lib/supabaseClient';
 import {
   adminAdjustWalletBalance,
   adminApplyFixedFriendLevelToCustomer,
@@ -999,24 +1001,35 @@ export function AdminPanel({
     setUploadingOrderPhotoId(order.id);
     setError(null);
     try {
-      const dataUrl = await compressImageToDataUrl(file);
+      const dataUrl = await compressImageToDataUrl(file, { maxWidth: 720, maxLength: 150_000 });
+      const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+      const { url: finalUrl, usedStorage } = await uploadImageToSupabaseStorage({
+        firebaseIdToken: idToken,
+        dataUrl,
+        folder: 'orders',
+        fileNamePrefix: order.orderCode,
+      });
       await adminUpdateOrderListing({
         order,
-        listingPhotoUrl: dataUrl,
+        listingPhotoUrl: finalUrl,
         itemsListed: currentDraft.itemsListed,
         listingDateText: currentDraft.dateText,
       });
       setOrders((prev) =>
-        prev.map((o) => (o.id === order.id ? { ...o, listingPhotoUrl: dataUrl } : o))
+        prev.map((o) => (o.id === order.id ? { ...o, listingPhotoUrl: finalUrl } : o))
       );
       setListingDrafts((prev) => ({
         ...prev,
         [order.id]: {
           ...currentDraft,
-          photoUrl: dataUrl,
+          photoUrl: finalUrl,
         },
       }));
-      flashNotice(`Đã gửi ảnh acc treo đồ riêng cho đơn #${order.orderCode}.`);
+      flashNotice(
+        usedStorage
+          ? `Đã tải ảnh đơn #${order.orderCode} lên kho ảnh nhẹ (link ngắn).`
+          : `Đã gửi ảnh acc treo đồ riêng cho đơn #${order.orderCode}.`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể gửi ảnh acc treo đồ cho đơn này.');
     } finally {
@@ -1225,13 +1238,22 @@ export function AdminPanel({
     setCompressingImg(true);
     setError(null);
     try {
+      const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+      let usedAnyStorage = false;
       const uploaded: string[] = [];
       for (const file of picked) {
         const dataUrl = await compressImageToDataUrl(file, {
           maxWidth: 760,
-          maxLength: 185_000,
+          maxLength: 165_000,
         });
-        uploaded.push(dataUrl);
+        const { url: finalUrl, usedStorage } = await uploadImageToSupabaseStorage({
+          firebaseIdToken: idToken,
+          dataUrl,
+          folder: 'accounts',
+          fileNamePrefix: accForm.code || 'acc',
+        });
+        if (usedStorage) usedAnyStorage = true;
+        uploaded.push(finalUrl);
       }
       setAccForm((prev) => {
         const merged = [...prev.imageUrls, ...uploaded].slice(0, 3);
@@ -1245,7 +1267,11 @@ export function AdminPanel({
         files.length > remainingSlots
           ? ` (chỉ lấy ${remainingSlots} ảnh đầu vì tối đa 3 ảnh/acc)`
           : '';
-      flashNotice(`Đã tải lên ${uploaded.length} ảnh và tối ưu dung lượng${extraWarning}.`);
+      flashNotice(
+        usedAnyStorage
+          ? `Đã tải ${uploaded.length} ảnh lên kho ảnh Supabase (siêu nhẹ)${extraWarning}.`
+          : `Đã tải lên ${uploaded.length} ảnh và tối ưu dung lượng${extraWarning}.`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể xử lý ảnh này.');
     } finally {
@@ -1363,9 +1389,23 @@ export function AdminPanel({
     setCompressingSvcImg(true);
     setError(null);
     try {
-      const dataUrl = await compressImageToDataUrl(file);
-      setSvcForm((prev) => ({ ...prev, imageUrl: dataUrl }));
-      flashNotice('Đã tải ảnh gói dịch vụ lên.');
+      const dataUrl = await compressImageToDataUrl(file, {
+        maxWidth: svcForm.category === 'food' ? 520 : 720,
+        maxLength: 150_000,
+      });
+      const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+      const { url: finalUrl, usedStorage } = await uploadImageToSupabaseStorage({
+        firebaseIdToken: idToken,
+        dataUrl,
+        folder: 'services',
+        fileNamePrefix: svcForm.code || svcForm.category,
+      });
+      setSvcForm((prev) => ({ ...prev, imageUrl: finalUrl }));
+      flashNotice(
+        usedStorage
+          ? 'Đã tải ảnh gói dịch vụ lên Supabase Storage (chỉ lưu link ngắn, siêu nhẹ!).'
+          : 'Đã tải ảnh gói dịch vụ lên.'
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể xử lý ảnh này.');
     } finally {
@@ -3513,7 +3553,7 @@ export function AdminPanel({
                     />
                   </label>
                   <div className="col-span-2 sm:col-span-4 p-3 bg-white border border-[#E2E6DF] rounded-lg flex flex-col sm:flex-row gap-3 items-start sm:items-center">
-                    <div className="w-20 h-16 rounded-md overflow-hidden border border-[#E2E6DF] bg-[#F7F8F5] shrink-0 flex items-center justify-center">
+                    <div className="w-20 h-20 aspect-square rounded-md overflow-hidden border border-[#E2E6DF] bg-[#F7F8F5] shrink-0 flex items-center justify-center">
                       <SafeImage
                         src={getServiceImage(svcForm.category, siteImages, {
                           code: svcForm.code,
@@ -4168,13 +4208,13 @@ export function AdminPanel({
                 </h3>
 
               {/* Seasonal Web Decoration Mode */}
-              <div className="p-4 rounded-xl border border-[#CBD5E1] bg-gradient-to-br from-white to-[#F8FAFC] space-y-3">
+              <div className="p-4 rounded-xl border border-[#E2E6DF] bg-[#F7F8F5] space-y-3">
                 <div>
                   <p className="text-sm font-bold text-[#18241C] inline-flex items-center gap-1.5">
                     <Sparkles className="w-4 h-4 text-[#0284C7]" />
                     <span>Chế độ trang trí web theo mùa</span>
                   </p>
-                  <p className="text-xs text-[#526056] mt-0.5">
+                  <p className="text-xs text-[#526056] mt-0.5 leading-relaxed">
                     Chọn 1 trong 4 mùa để tạo hiệu ứng tuyết rơi / hoa anh đào / nắng hạ / lá thu trên toàn trang web.
                   </p>
                 </div>
@@ -4189,8 +4229,8 @@ export function AdminPanel({
                         onClick={() => setSettingsForm({ ...settingsForm, seasonTheme: themeKey })}
                         className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-all cursor-pointer ${
                           selected
-                            ? 'border-[#18241C] bg-[#18241C] text-white shadow-xs'
-                            : 'border-[#E2E6DF] bg-white text-[#18241C] hover:bg-[#F7F8F5]'
+                            ? 'border-[#1E6B43] bg-[#1E6B43] text-white shadow-xs'
+                            : 'border-[#E2E6DF] bg-white text-[#18241C] hover:bg-[#EFF2EC]'
                         }`}
                       >
                         <span

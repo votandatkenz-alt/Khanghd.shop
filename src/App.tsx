@@ -109,7 +109,36 @@ function Storefront() {
     }, 2800);
   }, []);
 
-  const loadCatalog = useCallback(async () => {
+  const loadCatalog = useCallback(async (forceRefresh = true) => {
+    const CACHE_KEY = 'khanghd_catalog_cache_v1';
+    const CACHE_TTL_MS = 5 * 60 * 1000;
+    let cached: {
+      ts: number;
+      accounts: HayDayAccount[];
+      services: ServicePackage[];
+      settings: ShopSettings | null;
+      siteImages: SiteImageMap;
+    } | null = null;
+    try {
+      const raw = window.localStorage.getItem(CACHE_KEY);
+      if (raw) cached = JSON.parse(raw);
+    } catch {
+      cached = null;
+    }
+
+    if (!forceRefresh && cached && Date.now() - cached.ts < CACHE_TTL_MS) {
+      setSiteImages(cached.siteImages || {});
+      if (cached.settings) setShopSettings(cached.settings);
+      if (Array.isArray(cached.accounts) && cached.accounts.length > 0) {
+        setAccounts(cached.accounts);
+      }
+      if (Array.isArray(cached.services) && cached.services.length > 0) {
+        setServices(cached.services);
+      }
+      setLoadingCatalog(false);
+      return;
+    }
+
     setLoadingCatalog(true);
     try {
       const [liveAccs, liveSvcs, liveSettings, liveImages] = await Promise.all([
@@ -119,8 +148,9 @@ function Storefront() {
         fetchSiteImages().catch(() => ({} as SiteImageMap)),
       ]);
       setSiteImages(liveImages);
+      let nextSettings: ShopSettings | null = null;
       if (liveSettings) {
-        setShopSettings({
+        nextSettings = {
           ...liveSettings,
           bankName:
             !liveSettings.bankName || /mb\s*bank/i.test(liveSettings.bankName)
@@ -159,14 +189,17 @@ function Storefront() {
               ? liveSettings.minTopupAmount
               : 2000,
           seasonTheme: liveSettings.seasonTheme ?? 'default',
-        });
+        };
+        setShopSettings(nextSettings);
       }
+      let nextAccounts = TEMPLATE_ACCOUNTS;
+      let nextServices = TEMPLATE_SERVICES;
       if (liveAccs.length > 0 || liveSvcs.length > 0) {
         if (liveAccs.length > 0) {
           const hasStocked = liveAccs.some((a) => a.code === 'KHO-D02');
           const hasNewEmpty = liveAccs.some((a) => a.code === 'KHO-K02');
           if (hasStocked && hasNewEmpty) {
-            setAccounts(liveAccs);
+            nextAccounts = liveAccs;
           } else {
             const stockedList = hasStocked
               ? liveAccs.filter((a) => a.tier !== 'kho_trong')
@@ -174,14 +207,13 @@ function Storefront() {
             const emptyList = hasNewEmpty
               ? liveAccs.filter((a) => a.tier === 'kho_trong')
               : TEMPLATE_ACCOUNTS.filter((a) => a.tier === 'kho_trong');
-            setAccounts([...stockedList, ...emptyList]);
+            nextAccounts = [...stockedList, ...emptyList];
           }
-        } else {
-          setAccounts(TEMPLATE_ACCOUNTS);
         }
+        setAccounts(nextAccounts);
         if (liveSvcs.length > 0) {
           const hasDurationPlans = liveSvcs.some(
-            (s) => s.category !== 'food' && getServiceDurationDays(s.code, s.unitLabel) !== null
+            (s) => s.category !== 'food' && getServiceDurationDays(s.code, s.unitLabel, s.title) !== null
           );
           if (hasDurationPlans) {
             const existingCodes = new Set(liveSvcs.map((s) => s.code.toUpperCase()));
@@ -193,19 +225,15 @@ function Storefront() {
                 (s.code === 'FOOD-ICE-100' || s.code === 'FOOD-RING-100') &&
                 !existingCodes.has(s.code.toUpperCase())
             );
-            setServices([...liveSvcs, ...missingCoin, ...missingNewFood]);
+            nextServices = [...liveSvcs, ...missingCoin, ...missingNewFood];
           } else {
             const liveFood = liveSvcs.filter((s) => s.category === 'food');
             const newUpgradePlans = TEMPLATE_SERVICES.filter((s) => s.category !== 'food');
-            setServices(
-              liveFood.length > 0
-                ? [...newUpgradePlans, ...liveFood]
-                : TEMPLATE_SERVICES
-            );
+            nextServices =
+              liveFood.length > 0 ? [...newUpgradePlans, ...liveFood] : TEMPLATE_SERVICES;
           }
-        } else {
-          setServices(TEMPLATE_SERVICES);
         }
+        setServices(nextServices);
         setUsingTemplateCatalog(
           liveAccs.length === 0 ||
             liveSvcs.length === 0 ||
@@ -217,17 +245,38 @@ function Storefront() {
         setServices(TEMPLATE_SERVICES);
         setUsingTemplateCatalog(true);
       }
+      try {
+        window.localStorage.setItem(
+          CACHE_KEY,
+          JSON.stringify({
+            ts: Date.now(),
+            accounts: nextAccounts,
+            services: nextServices,
+            settings: nextSettings,
+            siteImages: liveImages,
+          })
+        );
+      } catch {
+        // Ignore storage quota overflow if images are large base64 data URLs
+      }
     } catch {
-      setAccounts(TEMPLATE_ACCOUNTS);
-      setServices(TEMPLATE_SERVICES);
-      setUsingTemplateCatalog(true);
+      if (cached && (cached.accounts?.length || cached.services?.length)) {
+        setSiteImages(cached.siteImages || {});
+        if (cached.settings) setShopSettings(cached.settings);
+        if (cached.accounts?.length) setAccounts(cached.accounts);
+        if (cached.services?.length) setServices(cached.services);
+      } else {
+        setAccounts(TEMPLATE_ACCOUNTS);
+        setServices(TEMPLATE_SERVICES);
+        setUsingTemplateCatalog(true);
+      }
     } finally {
       setLoadingCatalog(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadCatalog();
+    void loadCatalog(false);
   }, [loadCatalog]);
 
   useEffect(() => {
@@ -1103,9 +1152,23 @@ function Storefront() {
         siteImages={siteImages}
         usingTemplateCatalog={usingTemplateCatalog}
         onClose={() => setAdminOpen(false)}
-        onRefreshCatalog={loadCatalog}
-        onSettingsUpdated={(next) => setShopSettings(next)}
-        onSiteImagesChanged={(next) => setSiteImages(next)}
+        onRefreshCatalog={() => loadCatalog(true)}
+        onSettingsUpdated={(next) => {
+          setShopSettings(next);
+          try {
+            window.localStorage.removeItem('khanghd_catalog_cache_v1');
+          } catch {
+            // ignore
+          }
+        }}
+        onSiteImagesChanged={(next) => {
+          setSiteImages(next);
+          try {
+            window.localStorage.removeItem('khanghd_catalog_cache_v1');
+          } catch {
+            // ignore
+          }
+        }}
       />
 
       <FloatingContact

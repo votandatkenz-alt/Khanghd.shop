@@ -2475,3 +2475,4 @@ export async function markChatRead(threadId: string, reader: 'customer' | 'admin
     // Non-critical unread reset
   }
 }
+
