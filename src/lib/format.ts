@@ -838,14 +838,20 @@ export function parseDateShort(raw: string): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-export function getServiceDurationDays(code: string, unitLabel?: string): number | null {
-  const codeMatch = code.toUpperCase().match(/(?:^|-)(\d{1,3})D(?:$|-)/);
+export function getServiceDurationDays(
+  code: string,
+  unitLabel?: string,
+  title?: string
+): number | null {
+  const codeMatch = code.toUpperCase().match(/(?:^|[^0-9A-Z])(\d{1,3})D(?:$|[^0-9A-Z])/);
   if (codeMatch) {
     const days = Number(codeMatch[1]);
     if (days >= 1 && days <= 365) return days;
   }
-  if (unitLabel) {
-    const labelMatch = unitLabel.match(/(\d{1,3})\s*ng[aà]y/i);
+  const candidates = [unitLabel, title];
+  for (const text of candidates) {
+    if (!text) continue;
+    const labelMatch = text.match(/(?:^|[^0-9])(\d{1,3})\s*(?:ng[aà]y|[nN]|[dD])(?:$|[^0-9a-zA-Zà-ỹÀ-Ỹ])/i);
     if (labelMatch) {
       const days = Number(labelMatch[1]);
       if (days >= 1 && days <= 365) return days;

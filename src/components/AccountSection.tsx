@@ -143,13 +143,13 @@ export function AccountSection({
           )}
         </div>
 
-        <div className="p-2.5 sm:p-5 flex-1 flex flex-col min-w-0">
+        <div className="p-4 sm:p-5 flex-1 flex flex-col min-w-0">
           {/* Quiet unboxed metadata line */}
-          <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-0.5 text-[10px] sm:text-xs text-[#526056] mb-1.5 sm:mb-2">
-            <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-[#526056] mb-2">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               <span className="font-mono font-semibold text-[#18241C]">{acc.code}</span>
-              <span aria-hidden="true" className="hidden sm:inline">·</span>
-              <span className="hidden sm:inline">{getWarehouseLabel(acc)}</span>
+              <span aria-hidden="true">·</span>
+              <span>{getWarehouseLabel(acc)}</span>
               <span aria-hidden="true">·</span>
               <span
                 className={
@@ -164,13 +164,13 @@ export function AccountSection({
               </span>
             </div>
             {isAvailable && (
-              <span className="font-mono text-[9px] sm:text-[11px] font-medium text-[#526056] tabular-nums">
+              <span className="font-mono text-[11px] font-medium text-[#526056] tabular-nums">
                 Còn {stock}
               </span>
             )}
           </div>
 
-          <h3 className="text-xs sm:text-base font-semibold text-[#18241C] leading-snug mb-2 sm:mb-3 line-clamp-2">
+          <h3 className="text-[15px] sm:text-base font-semibold text-[#18241C] leading-snug mb-3 line-clamp-2">
             <button
               type="button"
               onClick={() => onViewDetail(acc)}
@@ -317,10 +317,10 @@ export function AccountSection({
             );
           })()}
 
-          <div className="mt-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3">
+          <div className="mt-auto flex items-center justify-between gap-3">
             <div className="min-w-0">
               {discountPct > 0 && (
-                <div className="flex items-center gap-1 sm:gap-1.5 text-[9px] sm:text-[11px]">
+                <div className="flex items-center gap-1.5 text-[11px]">
                   <span className="font-price text-[#78857C] line-through font-medium">
                     {formatVND(acc.price)}
                   </span>
@@ -329,15 +329,15 @@ export function AccountSection({
                   </span>
                 </div>
               )}
-              <p className="font-price text-sm sm:text-xl font-extrabold text-[#C2410C] leading-tight truncate">
+              <p className="font-price text-lg sm:text-xl font-extrabold text-[#C2410C] leading-tight truncate">
                 {formatVND(finalPrice)}
               </p>
             </div>
-            <div className="flex items-center gap-1.5 sm:gap-2">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => onViewDetail(acc)}
-                className="flex-1 sm:flex-none px-2 sm:px-3 py-1.5 sm:py-2 text-[11px] sm:text-xs font-semibold text-[#18241C] bg-[#F7F8F5] border border-[#DCE7DF] rounded-lg sm:rounded-xl hover:bg-[#E8F3EC] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="px-3 py-2 text-xs font-semibold text-[#18241C] bg-[#F7F8F5] border border-[#DCE7DF] rounded-xl hover:bg-[#E8F3EC] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Chi tiết
               </button>
@@ -345,13 +345,13 @@ export function AccountSection({
                 type="button"
                 disabled={!isAvailable}
                 onClick={() => onAddToCart(acc)}
-                className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-semibold rounded-lg sm:rounded-xl transition-all whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 ${
                   isAvailable
                     ? 'bg-gradient-to-r from-[#1E6B43] to-[#0D9488] text-white hover:opacity-95 shadow-xs cursor-pointer'
                     : 'bg-[#EFF2EC] text-[#78857C] cursor-not-allowed'
                 }`}
               >
-                <ShoppingBag className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
                 <span>{isAvailable ? 'Mua' : 'Hết'}</span>
               </button>
             </div>
@@ -374,7 +374,7 @@ export function AccountSection({
 
       {/* Product Grids */}
       {loading ? (
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-5 lg:gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 lg:gap-6">
           {[1, 2, 3, 4].map((i) => (
             <div key={i} className="bg-white border border-[#E2E6DF] rounded-xl overflow-hidden animate-pulse">
               <div className="aspect-[4/3] bg-[#EFF2EC]" />
@@ -407,7 +407,7 @@ export function AccountSection({
                     {stockedAccounts.length} acc
                   </span>
                 </div>
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-5 lg:gap-6">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 lg:gap-6">
                   {stockedAccounts.map(renderCard)}
                 </div>
               </div>
@@ -430,7 +430,7 @@ export function AccountSection({
                     {emptyAccounts.length} acc
                   </span>
                 </div>
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-5 lg:gap-6">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 lg:gap-6">
                   {emptyAccounts.map(renderCard)}
                 </div>
               </div>

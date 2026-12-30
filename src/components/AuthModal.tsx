@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { LogIn, ShieldCheck, UserCheck, UserPlus, UserRound, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useThemeLanguage } from '../contexts/ThemeLanguageContext';
@@ -27,12 +27,58 @@ export function AuthPanel({ onSuccess, compact = false }: AuthPanelProps) {
   } = useAuth();
   const { t } = useThemeLanguage();
 
-  const [mode, setMode] = useState<'login' | 'register' | 'admin'>('login');
+  const [mode, setMode] = useState<'login' | 'register' | 'admin'>(() => {
+    if (typeof window === 'undefined') return 'login';
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('admin') === '1' || window.location.hash === '#admin') {
+      return 'admin';
+    }
+    return 'login';
+  });
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
+  const tapCountRef = useRef(0);
+  const tapTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        setMode('admin');
+        setLocalError(null);
+        clearAuthError();
+        clearAuthNotice();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (tapTimerRef.current !== null) {
+        window.clearTimeout(tapTimerRef.current);
+      }
+    };
+  }, [clearAuthError, clearAuthNotice]);
+
+  const handleSecretIconTap = () => {
+    tapCountRef.current += 1;
+    if (tapTimerRef.current !== null) {
+      window.clearTimeout(tapTimerRef.current);
+    }
+    if (tapCountRef.current >= 5) {
+      tapCountRef.current = 0;
+      setMode('admin');
+      setLocalError(null);
+      clearAuthError();
+      clearAuthNotice();
+      return;
+    }
+    tapTimerRef.current = window.setTimeout(() => {
+      tapCountRef.current = 0;
+    }, 3000);
+  };
 
   if (isAdmin && user) {
     return (
@@ -138,9 +184,15 @@ export function AuthPanel({ onSuccess, compact = false }: AuthPanelProps) {
   return (
     <div className={compact ? 'space-y-4' : 'max-w-md mx-auto space-y-4'}>
       <div className="text-center space-y-1.5">
-        <div className="w-11 h-11 rounded-2xl bg-[#E8F3EC] text-[#1E6B43] flex items-center justify-center mx-auto">
+        <button
+          type="button"
+          onClick={handleSecretIconTap}
+          tabIndex={-1}
+          aria-label="Biểu tượng tài khoản"
+          className="w-11 h-11 rounded-2xl bg-[#E8F3EC] text-[#1E6B43] flex items-center justify-center mx-auto cursor-default select-none"
+        >
           {mode === 'admin' ? <ShieldCheck className="w-5 h-5" /> : <UserRound className="w-5 h-5" />}
-        </div>
+        </button>
         <h3 className="font-display text-lg font-bold text-[#18241C]">
           {mode === 'login'
             ? t('Đăng nhập khách hàng', 'Customer sign in')
@@ -168,45 +220,35 @@ export function AuthPanel({ onSuccess, compact = false }: AuthPanelProps) {
         <span>Tiếp tục với chế độ khách (không cần tài khoản)</span>
       </button>
 
-      {/* Mode toggle */}
-      <div className="grid grid-cols-3 p-1 rounded-xl bg-[#EFF2EC] gap-1">
-        <button
-          type="button"
-          onClick={() => switchMode('login')}
-          className={`inline-flex items-center justify-center gap-1 py-2 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
-            mode === 'login'
-              ? 'bg-white text-[#18241C] shadow-xs'
-              : 'text-[#526056] hover:text-[#18241C]'
-          }`}
-        >
-          <LogIn className="w-3.5 h-3.5" />
-          <span>Đăng nhập</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => switchMode('register')}
-          className={`inline-flex items-center justify-center gap-1 py-2 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
-            mode === 'register'
-              ? 'bg-white text-[#18241C] shadow-xs'
-              : 'text-[#526056] hover:text-[#18241C]'
-          }`}
-        >
-          <UserPlus className="w-3.5 h-3.5" />
-          <span>Tạo TK</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => switchMode('admin')}
-          className={`inline-flex items-center justify-center gap-1 py-2 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
-            mode === 'admin'
-              ? 'bg-white text-[#1E6B43] shadow-xs'
-              : 'text-[#526056] hover:text-[#18241C]'
-          }`}
-        >
-          <ShieldCheck className="w-3.5 h-3.5" />
-          <span>Admin</span>
-        </button>
-      </div>
+      {/* Mode toggle (Admin tab hidden from public storefront) */}
+      {mode !== 'admin' && (
+        <div className="grid grid-cols-2 p-1 rounded-xl bg-[#EFF2EC] gap-1">
+          <button
+            type="button"
+            onClick={() => switchMode('login')}
+            className={`inline-flex items-center justify-center gap-1.5 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+              mode === 'login'
+                ? 'bg-white text-[#18241C] shadow-xs'
+                : 'text-[#526056] hover:text-[#18241C]'
+            }`}
+          >
+            <LogIn className="w-3.5 h-3.5" />
+            <span>Đăng nhập</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => switchMode('register')}
+            className={`inline-flex items-center justify-center gap-1.5 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+              mode === 'register'
+                ? 'bg-white text-[#18241C] shadow-xs'
+                : 'text-[#526056] hover:text-[#18241C]'
+            }`}
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            <span>Tạo TK</span>
+          </button>
+        </div>
+      )}
 
       {/* Form */}
       <form onSubmit={handleSubmit} className="space-y-3 text-left">
@@ -308,7 +350,17 @@ export function AuthPanel({ onSuccess, compact = false }: AuthPanelProps) {
             : 'Đăng nhập Admin'}
         </button>
 
-        {mode !== 'admin' && (
+        {mode === 'admin' ? (
+          <div className="text-center pt-1">
+            <button
+              type="button"
+              onClick={() => switchMode('login')}
+              className="text-xs font-semibold text-[#526056] hover:text-[#18241C] hover:underline cursor-pointer"
+            >
+              ← Quay lại đăng nhập khách hàng
+            </button>
+          </div>
+        ) : (
           <p className="text-[11px] text-center text-[#526056] leading-relaxed">
             Khách không có tài khoản vẫn xem dịch vụ, mua qua Zalo/FB và tra cứu mã đơn do admin tạo bằng nút <strong>Tra đơn hàng</strong>.
           </p>

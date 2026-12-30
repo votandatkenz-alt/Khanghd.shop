@@ -29,7 +29,7 @@ export function MaterialCalculator({
     return matching
       .map((pkg) => ({
         pkg,
-        days: getServiceDurationDays(pkg.code, pkg.unitLabel) ?? 0,
+        days: getServiceDurationDays(pkg.code, pkg.unitLabel, pkg.title) ?? 0,
       }))
       .sort((a, b) => a.days - b.days);
   }, [services, kind]);
