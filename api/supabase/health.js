@@ -63,7 +63,9 @@ export default async function handler(req, res) {
       if (!resp.ok) {
         const detail = extractSafeErrorDetail(await resp.text().catch(() => ''));
         const hint =
-          resp.status === 403
+          resp.status === 403 && detail.includes('42501')
+            ? ' Role service_role chưa được cấp quyền (GRANT) trên bảng. Hãy chạy đoạn GRANT trong SQL Editor Supabase (và kiểm tra lại khóa SUPABASE_SERVICE_ROLE_KEY đúng loại Secret).'
+            : resp.status === 403
             ? ' Khóa SUPABASE_SERVICE_ROLE_KEY có thể không đúng loại Secret/service_role hoặc role chưa có quyền đọc bảng.'
             : resp.status === 404
             ? ' Hãy chạy lại file supabase/schema.sql mới nhất trên Supabase SQL Editor.'

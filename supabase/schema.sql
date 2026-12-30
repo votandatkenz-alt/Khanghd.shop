@@ -219,6 +219,31 @@ drop policy if exists "active_tags_admin_all" on public.active_farm_tags;
 create policy "active_tags_admin_all" on public.active_farm_tags
   for all using (public.is_admin()) with check (public.is_admin());
 
+-- Cấp quyền mức bảng (GRANT) để tránh lỗi 42501: permission denied for table
+grant usage on schema public to service_role, anon, authenticated;
+
+grant select, insert, update, delete on table
+  public.accounts,
+  public.services,
+  public.shop_settings,
+  public.site_images,
+  public.user_accounts,
+  public.orders,
+  public.active_farm_tags
+to service_role;
+
+grant select on table
+  public.accounts,
+  public.services,
+  public.shop_settings,
+  public.site_images
+to anon, authenticated;
+
+revoke all on table public.user_accounts from anon, authenticated;
+
+alter default privileges in schema public
+  grant select, insert, update, delete on tables to service_role;
+
 -- Giữ lại dòng admin duy nhất và dọn sạch các bảng nạp tiền/ví cũ (chạy thủ công nếu muốn xoá hẳn):
 -- delete from public.user_accounts where role <> 'admin' and lower(email) <> 'votandatkenz@gmail.com';
 -- insert into public.user_accounts (id, email, display_name, role, password_hash)
