@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { collection, deleteDoc, doc, getDocs, limit, query } from 'firebase/firestore';
+import { doc, getDoc } from 'firebase/firestore';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -10,7 +10,7 @@ import {
   Users,
 } from 'lucide-react';
 import { auth, db } from '../lib/firebase';
-import { ADMIN_EMAIL } from '../lib/format';
+import { ADMIN_EMAIL, toFarmTagKey } from '../lib/format';
 import {
   fetchAccounts,
   fetchAllOrdersForAdmin,
@@ -144,26 +144,43 @@ export function AdminSupabaseCard() {
   };
 
   const syncCleanDataToSupabase = async (token: string): Promise<string[]> => {
-    const [accounts, services, settings, siteImages, orders, lookupsSnap, tagsSnap] =
-      await Promise.all([
-        fetchAccounts(),
-        fetchServicePackages(),
-        fetchShopSettings(),
-        fetchSiteImages(),
-        fetchAllOrdersForAdmin(),
-        getDocs(query(collection(db, 'orderLookups'), limit(500))),
-        getDocs(query(collection(db, 'activeFarmTags'), limit(500))),
-      ]);
+    const [accounts, services, settings, siteImages, orders] = await Promise.all([
+      fetchAccounts(),
+      fetchServicePackages(),
+      fetchShopSettings(),
+      fetchSiteImages(),
+      fetchAllOrdersForAdmin(),
+    ]);
 
+    // orderLookups & activeFarmTags forbid collection list queries (allow list: if false)
+    // in firestore.rules, so fetch individual docs by key using allowed getDoc calls.
     const lookupByCode = new Map<string, Record<string, unknown>>();
-    for (const d of lookupsSnap.docs) {
-      const data = d.data();
-      const code = String(data.orderCode || d.id).toUpperCase();
-      lookupByCode.set(code, data);
+    const uniqueOrderCodes = Array.from(
+      new Set(
+        orders
+          .map((o) => String(o.orderCode || '').trim().toUpperCase().replace(/^#+/, ''))
+          .filter((code) => /^[A-Za-z0-9_-]{1,128}$/.test(code))
+      )
+    );
+    for (let i = 0; i < uniqueOrderCodes.length; i += 20) {
+      const slice = uniqueOrderCodes.slice(i, i + 20);
+      await Promise.all(
+        slice.map(async (code) => {
+          try {
+            const snap = await getDoc(doc(db, 'orderLookups', code));
+            if (snap.exists()) {
+              lookupByCode.set(code, snap.data() as Record<string, unknown>);
+            }
+          } catch {
+            // Skip unreadable lookup doc without aborting sync
+          }
+        })
+      );
     }
 
     const mergedOrders = orders.map((o) => {
-      const lk = lookupByCode.get(o.orderCode.toUpperCase());
+      const cleanCode = String(o.orderCode || '').trim().toUpperCase().replace(/^#+/, '');
+      const lk = lookupByCode.get(cleanCode);
       return {
         ...o,
         sourceType: o.note?.includes('bên ngoài') ? 'guest_external' : 'registered',
@@ -174,11 +191,34 @@ export function AdminSupabaseCard() {
       };
     });
 
+    const uniqueTagKeys = Array.from(
+      new Set(
+        orders
+          .flatMap((o) => String(o.farmTag || '').split(/[,;\s]+/))
+          .map((part) => toFarmTagKey(part))
+          .filter((k) => /^[A-Z0-9]{3,24}$/.test(k))
+      )
+    );
+    const tagRows: Array<Record<string, unknown>> = [];
+    for (let i = 0; i < uniqueTagKeys.length; i += 20) {
+      const slice = uniqueTagKeys.slice(i, i + 20);
+      await Promise.all(
+        slice.map(async (tagKey) => {
+          try {
+            const snap = await getDoc(doc(db, 'activeFarmTags', tagKey));
+            if (snap.exists()) {
+              tagRows.push({ tagKey: snap.id, ...snap.data() });
+            }
+          } catch {
+            // Skip unreadable tag doc without aborting sync
+          }
+        })
+      );
+    }
+
     const siteImageRows = Object.entries(siteImages)
       .filter(([, url]) => typeof url === 'string' && url.trim().length > 0)
       .map(([imageKey, imageUrl]) => ({ imageKey, imageUrl }));
-
-    const tagRows = tagsSnap.docs.map((d) => ({ tagKey: d.id, ...d.data() }));
 
     const steps: Array<[string, string, unknown[]]> = [
       ['accounts', 'Acc kho', accounts],
@@ -247,30 +287,14 @@ export function AdminSupabaseCard() {
         throw new Error(resetRes.error || 'Không thể đặt lại tài khoản trên Supabase.');
       }
 
-      // 2) Delete legacy non-admin wallet/topup docs from Firestore (keeping Admin doc if any)
-      setStatusMsg('Đang dọn dẹp dữ liệu ví / nạp tiền cũ trên Firestore...');
-      let cleanedFirestoreDocs = 0;
-      for (const colName of ['wallets', 'topupRequests', 'walletTransactions']) {
-        try {
-          const snap = await getDocs(query(collection(db, colName), limit(500)));
-          for (const d of snap.docs) {
-            const data = d.data() as { email?: string; customerEmail?: string };
-            const email = String(data.email || data.customerEmail || '').toLowerCase();
-            if (colName === 'wallets' && email === ADMIN_EMAIL.toLowerCase()) continue;
-            await deleteDoc(doc(db, colName, d.id));
-            cleanedFirestoreDocs += 1;
-          }
-        } catch {
-          // Non-blocking legacy cleanup
-        }
-      }
-
-      // 3) Re-sync clean catalog & orders to Supabase
+      // 2) Re-sync clean catalog & orders to Supabase (legacy Firestore wallet/topup
+      // collections are immutable per firestore.rules so client SDK cannot delete them)
+      setStatusMsg('Đang đồng bộ lại Acc kho, Dịch vụ & Đơn hàng sang Supabase...');
       const summaryParts = await syncCleanDataToSupabase(token);
       setConfirmResetOpen(false);
       setConfirmText('');
       setStatusMsg(
-        `Đã đặt lại xong! Xóa ${resetRes.deletedCustomerAccounts ?? 0} tài khoản khách Supabase, dọn ${cleanedFirestoreDocs} bản ghi ví/nạp tiền cũ Firestore. Đồng bộ: ${summaryParts.join(' · ') || 'OK'}.`
+        `Đã đặt lại xong! Xóa ${resetRes.deletedCustomerAccounts ?? 0} tài khoản khách Supabase (giữ nguyên Admin). Đồng bộ: ${summaryParts.join(' · ') || 'OK'}.`
       );
       await Promise.all([checkHealth(), loadSupabaseUsers()]);
     } catch (err) {
