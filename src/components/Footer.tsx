@@ -17,10 +17,10 @@ export function Footer({
   onAdminAccess,
 }: FooterProps) {
   return (
-    <footer className="bg-gradient-to-b from-white to-[#F0FDF4] mt-8 border-t border-[#DCE7DF]">
-      <div className="h-1 w-full bg-gradient-to-r from-[#EA580C] via-[#F59E0B] via-45% to-[#0D9488]" />
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 pb-8 border-b border-[#DCE7DF]">
+    <footer className="bg-gradient-to-b from-[#FCFAF3] to-[#EDF6F0] mt-8 border-t border-[#D8E5DA]">
+      <div className="h-[3px] w-full bg-gradient-to-r from-[#1B5E37] via-[#E5A922] via-55% to-[#2D8A52]" />
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-12">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 pb-8 border-b border-[#D8E5DA]">
           <div className="md:col-span-5">
             <p className="font-display text-xl font-black brand-shimmer mb-2 inline-block">{shopSettings.brand}</p>
             <p className="text-sm text-[#526056] leading-relaxed max-w-sm">

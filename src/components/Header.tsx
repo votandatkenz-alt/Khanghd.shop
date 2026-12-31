@@ -42,29 +42,29 @@ export function Header({
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-white/92 backdrop-blur-md border-b border-[#DCE7DF] shadow-[0_2px_14px_-10px_rgba(24,36,28,0.28)]">
-      <div className="h-1 w-full bg-gradient-to-r from-[#EA580C] via-[#F59E0B] via-45% to-[#0D9488]" />
-      <div className="max-w-6xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-6 min-w-0">
-        {/* Zone 1: Highlighted animated brand wordmark */}
+    <header className="sticky top-0 z-40 bg-[#FCFAF3]/95 backdrop-blur-md border-b border-[#D8E5DA] shadow-[0_2px_14px_-10px_rgba(27,94,55,0.22)]">
+      <div className="h-[3px] w-full bg-gradient-to-r from-[#1B5E37] via-[#E5A922] via-55% to-[#2D8A52]" />
+      <div className="max-w-6xl mx-auto px-3.5 sm:px-6 h-[60px] sm:h-16 flex items-center justify-between gap-2 sm:gap-6 min-w-0">
+        {/* Zone 1: Brand wordmark */}
         <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={() => handleNav(() => onNavigateSection('top'))}
-            className="inline-flex items-center gap-1.5 min-w-0 cursor-pointer hover:scale-[1.02] transition-transform text-left"
+            className="inline-flex items-center gap-1.5 min-w-0 cursor-pointer hover:opacity-90 transition-opacity text-left py-1"
           >
-            <Sparkles className="w-4 h-4 text-[#D97706] shrink-0 hidden sm:block animate-pulse" aria-hidden="true" />
-            <span className="font-display text-base sm:text-xl font-black tracking-tight brand-shimmer truncate min-w-0">
+            <Sparkles className="w-4 h-4 text-[#D49316] shrink-0 hidden sm:block" aria-hidden="true" />
+            <span className="font-display text-[17px] sm:text-xl font-extrabold tracking-tight brand-shimmer truncate min-w-0">
               {brand}
             </span>
           </button>
         </div>
 
         {/* Zone 2: concise single-line text nav links */}
-        <nav className="hidden md:flex items-center gap-4 text-sm font-medium text-[#526056]">
+        <nav className="hidden md:flex items-center gap-5 text-sm font-medium text-[#4F6357]">
           <button
             type="button"
             onClick={onOpenOrders}
-            className="hover:text-[#18241C] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="hover:text-[#1B5E37] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {t('Đơn hàng', 'My Orders')}
           </button>
@@ -72,11 +72,11 @@ export function Header({
             <button
               type="button"
               onClick={onOpenAdmin}
-              className="relative inline-flex items-center gap-1.5 text-[#1E6B43] font-semibold hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="relative inline-flex items-center gap-1.5 text-[#1B5E37] font-semibold hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span>{t('Quản trị', 'Admin')}</span>
               {adminBadgeCount > 0 && (
-                <span className="inline-flex min-w-[18px] h-[18px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-extrabold text-white shadow-sm tabular-nums animate-pulse">
+                <span className="inline-flex min-w-[18px] h-[18px] items-center justify-center rounded-full bg-[#B42318] px-1 text-[10px] font-bold text-white shadow-xs tabular-nums">
                   {adminBadgeCount > 99 ? '99+' : adminBadgeCount}
                 </span>
               )}
@@ -85,16 +85,16 @@ export function Header({
         </nav>
 
         {/* Zone 3: theme/lang toggles + account trigger + primary cart action */}
-        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={toggleThemeMode}
-            title={themeMode === 'dark' ? t('Chuyển nền trắng', 'Switch to light mode') : t('Chuyển nền đen', 'Switch to dark mode')}
+            title={themeMode === 'dark' ? t('Chuyển nền sáng', 'Switch to light mode') : t('Chuyển nền tối dịu', 'Switch to dark mode')}
             aria-label={themeMode === 'dark' ? 'Light mode' : 'Dark mode'}
-            className="inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-xl border border-[#E2E6DF] bg-white text-[#526056] hover:text-[#18241C] hover:bg-[#EFF2EC] transition-colors cursor-pointer shrink-0"
+            className="inline-flex items-center justify-center w-9 h-9 rounded-xl border border-[#D8E5DA] bg-white text-[#4F6357] hover:text-[#1B5E37] hover:bg-[#EDF6F0] transition-colors cursor-pointer shrink-0"
           >
             {themeMode === 'dark' ? (
-              <Sun className="w-4 h-4 text-amber-400" />
+              <Sun className="w-4 h-4 text-[#F3CE73]" />
             ) : (
               <Moon className="w-4 h-4" />
             )}
@@ -103,18 +103,18 @@ export function Header({
             type="button"
             onClick={toggleLang}
             title={lang === 'vi' ? 'Switch to English' : 'Chuyển sang Tiếng Việt'}
-            className="inline-flex items-center justify-center gap-1 px-2 sm:px-2.5 h-8 sm:h-9 rounded-xl border border-[#E2E6DF] bg-white text-[11px] sm:text-xs font-bold text-[#18241C] hover:bg-[#EFF2EC] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center justify-center gap-1 px-2.5 h-9 rounded-xl border border-[#D8E5DA] bg-white text-xs font-bold text-[#1A2820] hover:bg-[#EDF6F0] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Globe className="hidden sm:block w-3.5 h-3.5 text-[#1E6B43]" />
+            <Globe className="hidden sm:block w-3.5 h-3.5 text-[#1B5E37]" />
             <span>{lang === 'vi' ? 'VI' : 'EN'}</span>
           </button>
           <button
             type="button"
             onClick={onOpenAccount}
             aria-label={isSignedIn ? t('Tài khoản', 'Account') : t('Đăng nhập', 'Sign in')}
-            className="inline-flex items-center justify-center gap-1.5 px-2 sm:px-3 h-8 sm:h-9 text-xs font-semibold text-[#18241C] bg-[#F7F8F5] border border-[#DCE7DF] rounded-xl hover:bg-[#EFF2EC] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 h-9 text-xs font-semibold text-[#1A2820] bg-[#EDF6F0] border border-[#BFD8C6] rounded-xl hover:bg-[#DCEEE2] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <User className="w-4 h-4 text-[#1E6B43] shrink-0" />
+            <User className="w-4 h-4 text-[#1B5E37] shrink-0" />
             <span className="hidden sm:inline max-w-[110px] truncate">
               {isSignedIn ? (userLabel || t('Tài khoản', 'Account')) : t('Đăng nhập', 'Sign in')}
             </span>
@@ -124,14 +124,14 @@ export function Header({
             data-cart-target="true"
             onClick={onOpenCart}
             aria-label={t('Giỏ hàng', 'Cart')}
-            className={`relative inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 h-8 sm:h-9 text-sm font-semibold text-white bg-gradient-to-r from-[#1E6B43] to-[#0D9488] rounded-xl hover:opacity-95 shadow-sm transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`relative inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 h-9 text-sm font-semibold text-white bg-gradient-to-r from-[#1B5E37] to-[#267346] rounded-xl hover:from-[#14482A] hover:to-[#1B5E37] shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer ${
               cartBump ? 'animate-cart-pop' : ''
             }`}
           >
             <ShoppingBag className="w-4 h-4 shrink-0" />
             <span className="hidden sm:inline">{t('Giỏ hàng', 'Cart')}</span>
             {cartCount > 0 && (
-              <span className="absolute -top-1.5 -right-1.5 inline-flex min-w-[19px] h-[19px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-extrabold text-white ring-2 ring-white tabular-nums shadow-sm">
+              <span className="absolute -top-1.5 -right-1.5 inline-flex min-w-[20px] h-[20px] items-center justify-center rounded-full bg-[#E5A922] px-1 text-[10px] font-extrabold text-[#1A2820] ring-2 ring-white tabular-nums shadow-xs">
                 {cartCount > 99 ? '99+' : cartCount}
               </span>
             )}
@@ -140,11 +140,11 @@ export function Header({
             type="button"
             aria-label="Mở menu"
             onClick={() => setMobileOpen((prev) => !prev)}
-            className="relative md:hidden inline-flex items-center justify-center w-8 h-8 rounded-lg border border-[#E2E6DF] bg-white text-[#18241C] hover:bg-[#EFF2EC] transition-colors cursor-pointer shrink-0"
+            className="relative md:hidden inline-flex items-center justify-center w-9 h-9 rounded-xl border border-[#D8E5DA] bg-white text-[#1A2820] hover:bg-[#EDF6F0] transition-colors cursor-pointer shrink-0"
           >
             {mobileOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             {isAdmin && adminBadgeCount > 0 && !mobileOpen && (
-              <span className="absolute -top-1 -right-1 h-3 w-3 rounded-full bg-red-600 ring-2 ring-white" />
+              <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-[#B42318] ring-2 ring-white" />
             )}
           </button>
         </div>

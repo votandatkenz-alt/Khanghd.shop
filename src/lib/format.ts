@@ -766,7 +766,7 @@ export function getVietnamToday(): Date {
   return new Date(Date.UTC(year, month - 1, day));
 }
 
-/** Converts an instant (e.g. Firestore Timestamp) into its UTC-midnight calendar day in Vietnam. */
+/** Converts an instant (e.g. Date or ISO timestamp) into its UTC-midnight calendar day in Vietnam. */
 export function toVietnamCalendarDate(instant: Date): Date {
   const { year, month, day } = getVietnamDateParts(instant);
   return new Date(Date.UTC(year, month - 1, day));

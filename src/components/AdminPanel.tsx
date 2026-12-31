@@ -495,7 +495,7 @@ export function AdminPanel({
     try {
       const res = await seedCatalogToFirestore();
       await onRefreshCatalog();
-      flashNotice(`Đã đồng bộ ${res.accounts} acc và ${res.services} gói dịch vụ lên Firestore.`);
+      flashNotice(`Đã đồng bộ ${res.accounts} acc và ${res.services} gói dịch vụ lên Supabase.`);
     } catch (err) {
       let detail = '';
       if (err instanceof Error && err.message) {
@@ -602,7 +602,7 @@ export function AdminPanel({
         });
       }
       await onRefreshCatalog();
-      flashNotice('Đã đồng bộ 4 gói Coin (Xu) vào Firestore.');
+      flashNotice('Đã đồng bộ 4 gói Coin (Xu) vào Supabase.');
     } catch {
       setError('Không thể thêm nhanh gói Coin (Xu).');
     } finally {
@@ -662,7 +662,7 @@ export function AdminPanel({
         sortOrder: 16,
       });
       await onRefreshCatalog();
-      flashNotice('Đã thêm Chén kem & Nhẫn kim cương vào Firestore.');
+      flashNotice('Đã thêm Chén kem & Nhẫn kim cương vào Supabase.');
     } catch {
       setError('Không thể thêm nhanh Chén kem & Nhẫn kim cương.');
     } finally {
@@ -1372,7 +1372,7 @@ export function AdminPanel({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#18241C]/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-[#0F1B1D]/55 backdrop-blur-[2px] flex items-center justify-center p-2.5 sm:p-4"
       onClick={onClose}
     >
       <div
@@ -1380,24 +1380,25 @@ export function AdminPanel({
         aria-modal="true"
         aria-label="Quản trị cửa hàng"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-5xl bg-white rounded-2xl border border-[#E2E6DF] max-h-[90vh] flex flex-col overflow-hidden"
+        className="w-full max-w-5xl bg-white rounded-2xl border border-[#D8E5DA] max-h-[92vh] sm:max-h-[90vh] flex flex-col overflow-hidden shadow-xl"
       >
-        <div className="px-6 py-4 border-b border-[#E2E6DF] flex items-center justify-between gap-4">
+        <div className="h-[3px] w-full bg-gradient-to-r from-[#1B5E37] via-[#E5A922] via-55% to-[#2D8A52] shrink-0" />
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[#D8E5DA] bg-[#FCFAF3] flex items-center justify-between gap-4">
           <div>
-            <h2 className="font-display text-lg font-bold text-[#18241C]">Quản trị cửa hàng</h2>
-            <p className="text-xs text-[#526056]">Quản lý đơn hàng, kho acc, gói dịch vụ và thông tin liên hệ</p>
+            <h2 className="font-display text-lg font-bold text-[#1A2820]">Quản trị cửa hàng</h2>
+            <p className="text-xs text-[#4F6357]">Quản lý đơn hàng, kho acc, gói dịch vụ và thông tin liên hệ</p>
           </div>
           <button
             type="button"
             aria-label="Đóng quản trị"
             onClick={onClose}
-            className="p-1.5 text-[#526056] hover:bg-[#EFF2EC] rounded-lg cursor-pointer"
+            className="w-9 h-9 flex items-center justify-center text-[#4F6357] hover:bg-[#EDF6F0] hover:text-[#1B5E37] rounded-xl transition-colors cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="px-4 sm:px-6 py-3 border-b border-[#E2E6DF] bg-[#F7F8F5] space-y-2.5">
+        <div className="px-4 sm:px-6 py-3 border-b border-[#D8E5DA] bg-[#FAF7EF] space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               {(
@@ -1431,21 +1432,21 @@ export function AdminPanel({
                   <span className="text-[10px] font-bold uppercase tracking-wider text-[#78857C]">
                     {sec.group}
                   </span>
-                  <div className="inline-flex flex-wrap p-0.5 bg-[#EFF2EC] rounded-lg border border-[#E2E6DF]">
+                  <div className="inline-flex flex-wrap p-0.5 bg-[#EDF6F0] rounded-xl border border-[#D8E5DA]">
                     {sec.items.map((t) => (
                       <button
                         key={t.value}
                         type="button"
                         onClick={() => setTab(t.value)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                           tab === t.value
-                            ? 'bg-white text-[#1E6B43] shadow-xs ring-1 ring-[#1E6B43]/15'
-                            : 'text-[#526056] hover:text-[#18241C]'
+                            ? 'bg-white text-[#1B5E37] shadow-xs ring-1 ring-[#1B5E37]/20'
+                            : 'text-[#4F6357] hover:text-[#1A2820]'
                         }`}
                       >
                         <span>{t.label}</span>
                         {t.badge > 0 && (
-                          <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold leading-none tabular-nums">
+                          <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[#B91C1C] text-white text-[10px] font-bold leading-none tabular-nums">
                             {t.badge > 99 ? '99+' : t.badge}
                           </span>
                         )}
@@ -1461,7 +1462,7 @@ export function AdminPanel({
                 type="button"
                 disabled={seeding}
                 onClick={() => void handleSeed()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1E6B43] rounded-lg hover:bg-[#175535] transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3.5 h-9 text-xs font-semibold text-white bg-[#1B5E37] rounded-xl hover:bg-[#14482a] transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Database className="w-3.5 h-3.5" />
                 <span>{seeding ? 'Đang đồng bộ...' : 'Đồng bộ dữ liệu mẫu để sửa'}</span>
@@ -2630,7 +2631,7 @@ export function AdminPanel({
                 <p className="text-xs text-[#526056]">
                   {usingTemplateCatalog
                     ? 'Đang xem dữ liệu mẫu. Nhấn "Đồng bộ dữ liệu mẫu để sửa" ở trên để chỉnh sửa/xoá từng acc.'
-                    : 'Dữ liệu đang lưu trực tiếp trên Firestore.'}
+                    : 'Dữ liệu đang lưu trực tiếp trên Supabase.'}
                 </p>
                 <button
                   type="button"

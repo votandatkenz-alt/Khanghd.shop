@@ -74,8 +74,8 @@ export function HeroSection({
   };
 
   return (
-    <section id="top" className="max-w-6xl mx-auto px-3 sm:px-6 pt-6 pb-10 sm:pt-12 sm:pb-16">
-      <div className="rounded-3xl overflow-hidden bg-gradient-to-br from-[#FFFBEB] via-[#F2FBF5] to-[#ECFEFF] border border-[#E2E6DF] p-4 sm:p-8 shadow-[0_14px_40px_-28px_rgba(24,36,28,0.45)]">
+    <section id="top" className="max-w-6xl mx-auto px-3.5 sm:px-6 pt-5 pb-8 sm:pt-10 sm:pb-12">
+      <div className="rounded-2xl sm:rounded-3xl overflow-hidden bg-gradient-to-br from-[#FCFAF3] via-[#F2F8F3] to-[#FAF4E3] border border-[#D8E5DA] p-4 sm:p-7 shadow-[0_12px_32px_-24px_rgba(27,94,55,0.3)]">
         <div className="flex flex-col">
           <div className="flex flex-col justify-between py-1 min-w-0">
             <div>
@@ -261,25 +261,25 @@ export function HeroSection({
                 </div>
               ) : null}
 
-              <p className="font-['Be_Vietnam_Pro',system-ui,sans-serif] text-[15px] sm:text-[16px] font-medium leading-[1.7] tracking-[-0.01em] text-[#284233] max-w-[46ch] mb-6">
+              <p className="font-sans text-[15px] sm:text-base font-medium leading-[1.65] text-[#284233] max-w-[50ch] mb-5 sm:mb-6">
                 Chuyên cung cấp tài khoản Hay Day và gói nâng kho Barn, Silo, mở rộng đất. Khách
                 hàng liên hệ zalo để shop tư vấn nhanh nhất.
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
               <button
                 type="button"
                 onClick={onOpenLookup}
-                className="inline-flex items-center gap-2.5 px-6 py-3.5 text-sm sm:text-base font-bold text-white bg-gradient-to-r from-[#0284C7] to-[#1D4ED8] rounded-xl hover:opacity-95 shadow-md transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 sm:py-3 min-h-[42px] text-sm font-bold text-white bg-gradient-to-r from-[#1B5E37] to-[#267346] rounded-xl hover:from-[#14482A] hover:to-[#1B5E37] shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <Search className="w-5 h-5 shrink-0" />
+                <Search className="w-4 h-4 shrink-0" />
                 <span>{t('Tra đơn hàng', 'Track Order')}</span>
               </button>
               <button
                 type="button"
                 onClick={onExploreAccounts}
-                className="inline-flex items-center gap-2 px-5 py-3.5 text-sm font-semibold text-white bg-gradient-to-r from-[#1E6B43] to-[#0D9488] rounded-xl hover:opacity-95 shadow-sm transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 px-4 sm:px-5 py-2.5 sm:py-3 min-h-[42px] text-sm font-semibold text-[#1B5E37] bg-[#EDF6F0] border border-[#BFD8C6] rounded-xl hover:bg-[#DCEEE2] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <span>Xem {availableAccountCount} acc có sẵn</span>
                 <ArrowDownRight className="w-4 h-4 shrink-0" />
@@ -287,7 +287,7 @@ export function HeroSection({
               <button
                 type="button"
                 onClick={onJumpToCalculator}
-                className="inline-flex items-center gap-2 px-4 py-3.5 text-sm font-semibold text-[#92400E] bg-[#FEF3C7] border border-[#FCD34D] rounded-xl hover:bg-[#FDE68A] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-3 min-h-[42px] text-sm font-semibold text-[#7C5206] bg-[#FBF3DC] border border-[#EAD28F] rounded-xl hover:bg-[#F5E6B8] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Calculator className="w-4 h-4 shrink-0" />
                 <span>Tính vật liệu nâng kho</span>

@@ -906,38 +906,38 @@ function Storefront() {
         {/* On-page quick category switcher */}
         <div
           aria-label={t('Chọn nhanh danh mục', 'Quick category switcher')}
-          className="sticky top-[68px] z-30 bg-gradient-to-r from-[#FFFDF2]/92 via-white/92 to-[#F0F9FF]/92 backdrop-blur-md border-y border-[#CDE0D3] shadow-[0_6px_22px_-14px_rgba(30,107,67,0.35)]"
+          className="sticky top-[63px] sm:top-[67px] z-30 bg-[#FCFAF3]/95 backdrop-blur-md border-b border-[#D8E5DA] shadow-[0_6px_20px_-14px_rgba(27,94,55,0.22)]"
         >
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-2.5 flex items-center gap-2 overflow-x-auto">
+          <div className="max-w-6xl mx-auto px-3.5 sm:px-6 py-2 sm:py-2.5 flex items-center gap-2 overflow-x-auto">
             {(
               [
                 {
                   value: 'all',
                   label: t('Tất cả', 'All'),
                   Icon: LayoutGrid,
-                  activeClass: 'bg-gradient-to-r from-[#1E6B43] to-[#0D9488] text-white border-transparent shadow-sm',
-                  idleClass: 'bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0] hover:bg-[#D1FAE5]',
+                  activeClass: 'bg-[#1B5E37] text-white border-[#1B5E37] shadow-xs',
+                  idleClass: 'bg-[#EDF6F0] text-[#1A2820] border-[#D8E5DA] hover:bg-[#E8F3EC] hover:border-[#BFD8C6]',
                 },
                 {
                   value: 'acc_kho',
                   label: t('Acc Kho', 'Storage Accounts'),
                   Icon: UserSquare2,
-                  activeClass: 'bg-gradient-to-r from-[#EA580C] to-[#E11D48] text-white border-transparent shadow-sm',
-                  idleClass: 'bg-[#FFF7ED] text-[#9A3412] border-[#FED7AA] hover:bg-[#FFEDD5]',
+                  activeClass: 'bg-[#1B5E37] text-white border-[#1B5E37] shadow-xs',
+                  idleClass: 'bg-white text-[#1A2820] border-[#D8E5DA] hover:bg-[#EDF6F0] hover:border-[#BFD8C6]',
                 },
                 {
                   value: 'services',
                   label: t('Nâng Kho - Mở đất', 'Upgrades & Land'),
                   Icon: Hammer,
-                  activeClass: 'bg-gradient-to-r from-[#0284C7] to-[#4F46E5] text-white border-transparent shadow-sm',
-                  idleClass: 'bg-[#F0F9FF] text-[#075985] border-[#BAE6FD] hover:bg-[#E0F2FE]',
+                  activeClass: 'bg-[#1B5E37] text-white border-[#1B5E37] shadow-xs',
+                  idleClass: 'bg-white text-[#1A2820] border-[#D8E5DA] hover:bg-[#EDF6F0] hover:border-[#BFD8C6]',
                 },
                 {
                   value: 'food_materials',
                   label: t('Food - Nguyên Liệu', 'Food & Materials'),
                   Icon: UtensilsCrossed,
-                  activeClass: 'bg-gradient-to-r from-[#16A34A] to-[#059669] text-white border-transparent shadow-sm',
-                  idleClass: 'bg-[#F0FDF4] text-[#166534] border-[#BBF7D0] hover:bg-[#DCFCE7]',
+                  activeClass: 'bg-[#1B5E37] text-white border-[#1B5E37] shadow-xs',
+                  idleClass: 'bg-white text-[#1A2820] border-[#D8E5DA] hover:bg-[#EDF6F0] hover:border-[#BFD8C6]',
                 },
                 {
                   value: 'coin',
@@ -946,8 +946,8 @@ function Storefront() {
                       ? t('Coin (Xu) · OFF', 'Coins · OFF')
                       : t('Coin (Xu)', 'Coins'),
                   Icon: Coins,
-                  activeClass: 'bg-gradient-to-r from-[#CA8A04] to-[#EA580C] text-white border-transparent shadow-sm',
-                  idleClass: 'bg-[#FEFCE8] text-[#854D0E] border-[#FDE047] hover:bg-[#FEF9C3]',
+                  activeClass: 'bg-[#1B5E37] text-white border-[#1B5E37] shadow-xs',
+                  idleClass: 'bg-[#FBF3DC] text-[#7C5206] border-[#EAD28F] hover:bg-[#FEF3C7]',
                 },
               ] as const
             ).map((item) => {
@@ -972,13 +972,13 @@ function Storefront() {
                       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     }, 30);
                   }}
-                  className={`group inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl border transition-all duration-200 whitespace-nowrap shrink-0 cursor-pointer hover:-translate-y-0.5 ${
+                  className={`group inline-flex items-center gap-1.5 px-3.5 sm:px-4 h-9 sm:h-10 text-xs sm:text-sm font-semibold rounded-xl border transition-all duration-200 whitespace-nowrap shrink-0 cursor-pointer ${
                     active ? item.activeClass : item.idleClass
                   }`}
                 >
                   <TabIcon
-                    className={`w-4 h-4 shrink-0 transition-transform duration-200 group-hover:scale-110 group-hover:-rotate-6 ${
-                      active ? 'scale-110' : ''
+                    className={`w-4 h-4 shrink-0 transition-transform duration-200 group-hover:scale-105 ${
+                      active ? 'text-[#F3CE73]' : item.value === 'coin' ? 'text-[#B45309]' : 'text-[#1B5E37]'
                     }`}
                   />
                   <span>{item.label}</span>
@@ -991,17 +991,17 @@ function Storefront() {
                 setOrdersInitialTab('all');
                 setOrdersOpen(true);
               }}
-              className="group inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold rounded-xl border border-[#86EFAC] bg-gradient-to-r from-[#ECFDF5] to-[#DCFCE7] text-[#166534] hover:from-[#D1FAE5] hover:to-[#BBF7D0] hover:-translate-y-0.5 shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              className="group inline-flex items-center gap-1.5 px-3.5 sm:px-4 h-9 sm:h-10 text-xs sm:text-sm font-semibold rounded-xl border border-[#BFD8C6] bg-[#EDF6F0] text-[#1B5E37] hover:bg-[#E8F3EC] transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <ClipboardList className="w-3.5 h-3.5 shrink-0 transition-transform duration-200 group-hover:scale-110" />
+              <ClipboardList className="w-4 h-4 shrink-0 transition-transform duration-200 group-hover:scale-105" />
               <span>{t('Đơn hàng của tôi', 'My Orders')}</span>
             </button>
           </div>
 
           {pageTab === 'acc_kho' && (
-            <div className="border-t border-[#CDE0D3] bg-[#FFFDF5]/85">
-              <div className="max-w-6xl mx-auto px-4 sm:px-6 py-2 flex items-center gap-2 overflow-x-auto">
-                <span className="text-xs font-semibold text-[#526056] whitespace-nowrap shrink-0 mr-1">
+            <div className="border-t border-[#D8E5DA] bg-[#FAF7EF]/90">
+              <div className="max-w-6xl mx-auto px-3.5 sm:px-6 py-2 flex items-center gap-2 overflow-x-auto">
+                <span className="text-xs font-semibold text-[#4F6357] whitespace-nowrap shrink-0 mr-1">
                   {t('Chọn loại Acc Kho:', 'Choose account type:')}
                 </span>
                 <button
@@ -1013,13 +1013,13 @@ function Storefront() {
                       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     }, 30);
                   }}
-                  className={`group inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`group inline-flex items-center gap-1.5 px-3.5 h-8 sm:h-9 text-xs font-semibold rounded-xl border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                     accKhoSubTab === 'kho_trong'
-                      ? 'bg-gradient-to-r from-[#D97706] to-[#F59E0B] text-white border-transparent shadow-xs'
-                      : 'bg-[#FFFBEB] text-[#92400E] border-[#FDE68A] hover:bg-[#FEF3C7]'
+                      ? 'bg-[#1B5E37] text-white border-[#1B5E37] shadow-xs'
+                      : 'bg-[#FBF3DC] text-[#7C5206] border-[#EAD28F] hover:bg-[#FEF3C7]'
                   }`}
                 >
-                  <PackageOpen className="w-3.5 h-3.5 shrink-0 transition-transform duration-200 group-hover:scale-110" />
+                  <PackageOpen className="w-3.5 h-3.5 shrink-0" />
                   <span>
                     {t('Kho Trống', 'Empty Storage')} (
                     {accounts.filter((a) => a.tier === 'kho_trong').length})
@@ -1034,13 +1034,13 @@ function Storefront() {
                       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     }, 30);
                   }}
-                  className={`group inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`group inline-flex items-center gap-1.5 px-3.5 h-8 sm:h-9 text-xs font-semibold rounded-xl border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                     accKhoSubTab === 'kho_co_do'
-                      ? 'bg-gradient-to-r from-[#EA580C] to-[#E11D48] text-white border-transparent shadow-xs'
-                      : 'bg-[#FFF7ED] text-[#9A3412] border-[#FED7AA] hover:bg-[#FFEDD5]'
+                      ? 'bg-[#1B5E37] text-white border-[#1B5E37] shadow-xs'
+                      : 'bg-[#EDF6F0] text-[#1B5E37] border-[#BFD8C6] hover:bg-[#E8F3EC]'
                   }`}
                 >
-                  <Package className="w-3.5 h-3.5 shrink-0 transition-transform duration-200 group-hover:scale-110" />
+                  <Package className="w-3.5 h-3.5 shrink-0" />
                   <span>
                     {t('Kho Có Đồ', 'Stocked Farms')} (
                     {accounts.filter((a) => a.tier !== 'kho_trong').length})

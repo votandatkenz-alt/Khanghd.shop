@@ -181,7 +181,7 @@ export function CartDrawer({
   const isLateHours = isAfter22hOrBefore7hVN();
   const conflictList = Object.values(tagConflicts);
 
-  // Debounced auto-check of active #tags against Firestore activeFarmTags
+  // Debounced auto-check of active #tags against Supabase active_farm_tags
   const candidateTagsKey = (() => {
     if (!open || step !== 'checkout' || !hasUpgradeOrLand) return '';
     const trimmed = farmTag.trim().toUpperCase();

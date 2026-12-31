@@ -133,24 +133,24 @@ export function MaterialCalculator({
     kind === 'barn' ? 'bu-lông, ván gỗ và băng keo' : 'đinh, bảng gỗ và ốc vít';
 
   return (
-    <div id="calculator" className="mt-12 bg-white border border-[#E2E6DF] rounded-2xl p-6 sm:p-8">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+    <div id="calculator" className="mt-10 sm:mt-12 bg-white border border-[#D8E5DA] rounded-2xl p-5 sm:p-8 shadow-[0_10px_28px_-20px_rgba(27,94,55,0.2)]">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
         <div className="lg:col-span-5">
-          <p className="text-xs font-medium text-[#526056] mb-2">Công cụ ước tính nhanh</p>
-          <h3 className="font-display text-xl sm:text-2xl font-bold text-[#18241C] mb-3">
+          <p className="text-xs font-semibold text-[#1B5E37] mb-1.5">Công cụ ước tính nhanh</p>
+          <h3 className="font-display text-xl sm:text-2xl font-bold text-[#1A2820] mb-2.5 sm:mb-3">
             Tính vật liệu nâng kho Barn / Silo
           </h3>
-          <p className="text-sm text-[#526056] leading-relaxed mb-6">
+          <p className="text-sm text-[#4F6357] leading-relaxed mb-5 sm:mb-6">
             Nhập sức chứa hiện tại và mục tiêu để xem số lần nâng, lượng vật phẩm từng loại và số bộ 89
             món cần đặt theo chuẩn Hay Day.
           </p>
 
-          <div className="inline-flex p-1 bg-[#EFF2EC] rounded-lg mb-5">
+          <div className="inline-flex p-1 bg-[#EDF6F0] border border-[#D8E5DA] rounded-xl mb-5">
             <button
               type="button"
               onClick={() => setKind('barn')}
-              className={`px-4 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                kind === 'barn' ? 'bg-white text-[#18241C] shadow-xs' : 'text-[#526056] hover:text-[#18241C]'
+              className={`px-4 h-9 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                kind === 'barn' ? 'bg-white text-[#1B5E37] shadow-xs' : 'text-[#4F6357] hover:text-[#1A2820]'
               }`}
             >
               Kho Barn
@@ -158,43 +158,43 @@ export function MaterialCalculator({
             <button
               type="button"
               onClick={() => setKind('silo')}
-              className={`px-4 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                kind === 'silo' ? 'bg-white text-[#18241C] shadow-xs' : 'text-[#526056] hover:text-[#18241C]'
+              className={`px-4 h-9 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                kind === 'silo' ? 'bg-white text-[#1B5E37] shadow-xs' : 'text-[#4F6357] hover:text-[#1A2820]'
               }`}
             >
               Kho Silo
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 gap-3.5 sm:gap-4">
             <label className="block">
-              <span className="block text-xs font-medium text-[#526056] mb-1.5">Hiện tại</span>
+              <span className="block text-xs font-semibold text-[#4F6357] mb-1.5">Hiện tại</span>
               <input
                 type="text"
                 inputMode="numeric"
                 placeholder="Ví dụ: 500"
                 value={currentInput}
                 onChange={(e) => handleNumericChange(e.target.value, setCurrentInput)}
-                className="w-full px-3 py-2.5 font-mono text-sm font-semibold tabular-nums bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg text-[#18241C] focus:outline-none focus:border-[#1E6B43]"
+                className="w-full px-3 h-11 font-mono text-sm font-semibold tabular-nums bg-[#FAF7EF] border border-[#D8E5DA] rounded-xl text-[#1A2820] focus:outline-none focus:border-[#1B5E37]"
               />
             </label>
             <label className="block">
-              <span className="block text-xs font-medium text-[#526056] mb-1.5">Mục tiêu</span>
+              <span className="block text-xs font-semibold text-[#4F6357] mb-1.5">Mục tiêu</span>
               <input
                 type="text"
                 inputMode="numeric"
                 placeholder="Ví dụ: 2000"
                 value={targetInput}
                 onChange={(e) => handleNumericChange(e.target.value, setTargetInput)}
-                className="w-full px-3 py-2.5 font-mono text-sm font-semibold tabular-nums bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg text-[#18241C] focus:outline-none focus:border-[#1E6B43]"
+                className="w-full px-3 h-11 font-mono text-sm font-semibold tabular-nums bg-[#FAF7EF] border border-[#D8E5DA] rounded-xl text-[#1A2820] focus:outline-none focus:border-[#1B5E37]"
               />
             </label>
           </div>
         </div>
 
-        <div className="lg:col-span-7 lg:pl-8 lg:border-l border-[#E2E6DF]">
+        <div className="lg:col-span-7 lg:pl-8 lg:border-l border-[#D8E5DA]">
           {isInvalid ? (
-            <div className="py-10 text-center text-sm text-[#526056]">
+            <div className="py-10 text-center text-sm text-[#4F6357]">
               {currentInput.trim() === '' || targetInput.trim() === ''
                 ? 'Hãy nhập sức chứa hiện tại (tối thiểu 50) và mục tiêu (tối đa 25.000).'
                 : parsedCurrent < 50
@@ -205,28 +205,28 @@ export function MaterialCalculator({
             </div>
           ) : (
             <div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-5 pb-6 border-b border-[#E2E6DF]">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-5 pb-5 sm:pb-6 border-b border-[#D8E5DA]">
                 <div>
-                  <p className="text-xs text-[#526056] mb-1">Số lần nâng</p>
-                  <p className="font-mono text-2xl font-semibold text-[#18241C] tabular-nums">
+                  <p className="text-xs text-[#4F6357] mb-1">Số lần nâng</p>
+                  <p className="font-mono text-2xl font-bold text-[#1A2820] tabular-nums">
                     {formatNumber(result.steps)}
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs text-[#526056] mb-1">Mỗi loại vật liệu</p>
-                  <p className="font-mono text-2xl font-semibold text-[#18241C] tabular-nums">
+                  <p className="text-xs text-[#4F6357] mb-1">Mỗi loại vật liệu</p>
+                  <p className="font-mono text-2xl font-bold text-[#1A2820] tabular-nums">
                     {formatNumber(result.perMaterial)}
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs text-[#526056] mb-1">Tổng vật phẩm</p>
-                  <p className="font-mono text-2xl font-semibold text-[#18241C] tabular-nums">
+                  <p className="text-xs text-[#4F6357] mb-1">Tổng vật phẩm</p>
+                  <p className="font-mono text-2xl font-bold text-[#1A2820] tabular-nums">
                     {formatNumber(result.totalItems)}
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs text-[#526056] mb-1">Số bộ 89 món</p>
-                  <p className="font-mono text-2xl font-semibold text-[#1E6B43] tabular-nums">
+                  <p className="text-xs text-[#4F6357] mb-1">Số bộ 89 món</p>
+                  <p className="font-mono text-2xl font-bold text-[#1B5E37] tabular-nums">
                     {formatNumber(result.setsOf89)} bộ
                   </p>
                 </div>
@@ -234,18 +234,18 @@ export function MaterialCalculator({
 
               <div className="pt-5 space-y-4">
                 <div>
-                  <p className="text-xs text-[#526056] mb-1.5">
+                  <p className="text-xs text-[#4F6357] mb-2">
                     Bao gồm {formatNumber(result.perMaterial)} món mỗi loại: {materialNames}.
                   </p>
                   {recommendation && (
-                    <div className="rounded-xl border border-[#1E6B43]/25 bg-[#F4FBF6] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="rounded-xl border border-[#BFD8C6] bg-[#EDF6F0] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="text-xs font-semibold text-[#145333]">
+                        <p className="text-xs font-semibold text-[#1B5E37]">
                           Đề xuất tương đương cho mục tiêu này
                         </p>
-                        <p className="text-sm sm:text-base font-extrabold text-[#18241C] mt-0.5">
+                        <p className="text-sm sm:text-base font-extrabold text-[#1A2820] mt-0.5">
                           Gói {recommendation.label}
-                          <span className="ml-2 font-price text-[#C2410C] tabular-nums">
+                          <span className="ml-2 font-price text-[#B45309] tabular-nums">
                             {formatVND(
                               getDiscountedPrice(
                                 recommendation.pkg.price,
@@ -254,14 +254,14 @@ export function MaterialCalculator({
                             )}
                           </span>
                         </p>
-                        <p className="text-[11px] text-[#526056] mt-0.5">
+                        <p className="text-xs text-[#4F6357] mt-0.5">
                           {recommendation.note} · Add cố định 1 acc - Úp tay
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={() => onAddServiceSets(recommendation.pkg, recommendation.qty)}
-                        className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-bold text-white bg-[#1E6B43] rounded-xl hover:bg-[#175535] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        className="inline-flex items-center justify-center gap-2 px-5 h-10 text-sm font-bold text-white bg-[#1B5E37] rounded-xl hover:bg-[#14482a] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         <ShoppingBag className="w-4 h-4 shrink-0" />
                         <span>Thêm gói {recommendation.label}</span>
@@ -272,7 +272,7 @@ export function MaterialCalculator({
 
                 {alternativePackages.length > 0 && (
                   <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <span className="text-xs text-[#526056] mr-1">Chọn nhanh gói khác:</span>
+                    <span className="text-xs text-[#4F6357] mr-1">Chọn nhanh gói khác:</span>
                     {alternativePackages.map(({ pkg, days }) => {
                       const price = getDiscountedPrice(pkg.price, pkg.discountPercent);
                       const isRecommended = recommendation?.pkg.id === pkg.id && recommendation.qty === 1;
@@ -281,14 +281,14 @@ export function MaterialCalculator({
                           key={pkg.id}
                           type="button"
                           onClick={() => onAddServiceSets(pkg, 1)}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                          className={`inline-flex items-center gap-1.5 px-3.5 h-9 text-xs font-semibold rounded-xl border transition-colors cursor-pointer ${
                             isRecommended
-                              ? 'border-[#1E6B43] bg-[#E8F3EC] text-[#145333]'
-                              : 'border-[#E2E6DF] bg-[#F7F8F5] text-[#18241C] hover:bg-[#EFF2EC]'
+                              ? 'border-[#BFD8C6] bg-[#EDF6F0] text-[#1B5E37]'
+                              : 'border-[#D8E5DA] bg-[#FAF7EF] text-[#1A2820] hover:bg-[#EDF6F0]'
                           }`}
                         >
                           <span>{days} ngày</span>
-                          <span className="font-price font-bold text-[#C2410C] tabular-nums">
+                          <span className="font-price font-bold text-[#B45309] tabular-nums">
                             {formatVND(price)}
                           </span>
                         </button>
