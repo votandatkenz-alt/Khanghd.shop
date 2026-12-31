@@ -128,7 +128,7 @@ export function CartDrawer({
   onOrderCreated,
   onOpenLookup,
 }: CartDrawerProps) {
-  const { user, customerUser, customerToken, isAdmin } = useAuth();
+  const { customerUser, customerToken, isAdmin } = useAuth();
 
   const [step, setStep] = useState<'cart' | 'checkout' | 'handoff'>('cart');
   const [farmTag, setFarmTag] = useState('');
@@ -144,8 +144,6 @@ export function CartDrawer({
   const resolvedCustomerName =
     customerUser?.displayName?.trim() ||
     customerUser?.email?.split('@')[0] ||
-    user?.displayName?.trim() ||
-    user?.email?.split('@')[0] ||
     '';
 
   useEffect(() => {
@@ -358,7 +356,7 @@ export function CartDrawer({
 
     // Create web order & order code ONLY for Upgrade / Land packages (Nâng Kho - Mở Đất)
     // All other items (accounts, food, materials, coin) are only summarized for Zalo/FB.
-    if (hasUpgradeOrLand && ((customerUser && customerToken) || (isAdmin && user))) {
+    if (hasUpgradeOrLand && customerUser) {
       let candidateCode = generateOrderCode();
       if (cleanedTagCode.length >= 4) {
         try {
@@ -420,7 +418,7 @@ export function CartDrawer({
           savedOnWeb = true;
           onOrderCreated(res.order.orderCode);
         }
-      } else if (isAdmin && user) {
+      } else if (isAdmin && customerUser) {
         try {
           await createOrder({
             orderCode: candidateCode,

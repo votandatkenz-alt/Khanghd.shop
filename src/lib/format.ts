@@ -26,7 +26,7 @@ export const ONE_DAY_BEFORE_22H_NOTICE =
 export const ORDER_WAITING_FRIEND_TEXT = 'Chờ giao hàng - shop gửi kết bạn trong ngày';
 export const ORDER_WAITING_STATUS_LEVEL_TEXT =
   'Shop sẽ thông báo thông tin Level + tên acc treo đồ ở mục trạng thái đơn hàng.';
-export const EXPIRING_SOON_DAYS = 2;
+export const EXPIRING_SOON_DAYS = 3;
 
 export function getPackageScheduleNotices(totalDays?: number | null): {
   primary: string;

@@ -500,6 +500,8 @@ export async function updateAccountQuickFields(
     hasWarranty?: boolean;
     hasLockWarranty60?: boolean;
     hasLockWarranty58?: boolean;
+    imageUrl?: string | null;
+    imageUrls?: string[];
   }
 ): Promise<void> {
   const sb = requireSupabase();
@@ -517,6 +519,14 @@ export async function updateAccountQuickFields(
   if (patch.hasWarranty !== undefined) row.has_warranty = Boolean(patch.hasWarranty);
   if (patch.hasLockWarranty60 !== undefined) row.has_lock_warranty_60 = Boolean(patch.hasLockWarranty60);
   if (patch.hasLockWarranty58 !== undefined) row.has_lock_warranty_58 = Boolean(patch.hasLockWarranty58);
+  if (patch.imageUrls !== undefined) {
+    const cleanUrls = patch.imageUrls.filter((u) => typeof u === 'string' && u.trim()).slice(0, 6);
+    row.image_urls = cleanUrls;
+    row.image_url =
+      patch.imageUrl !== undefined ? (patch.imageUrl ? patch.imageUrl.trim() : null) : cleanUrls[0] ?? null;
+  } else if (patch.imageUrl !== undefined) {
+    row.image_url = patch.imageUrl ? patch.imageUrl.trim() : null;
+  }
   const { error } = await sb.from('accounts').update(row).eq('id', id);
   if (error) throw new Error(error.message);
   invalidateSupabaseCache('accounts');
@@ -575,7 +585,7 @@ export async function saveServicePackage(input: UpsertServiceInput): Promise<voi
 
 export async function updateServiceQuickFields(
   id: string,
-  patch: { inStock?: boolean; discountPercent?: number; price?: number }
+  patch: { inStock?: boolean; discountPercent?: number; price?: number; imageUrl?: string | null }
 ): Promise<void> {
   const sb = requireSupabase();
   const row: Record<string, unknown> = { updated_at: new Date().toISOString() };
@@ -584,6 +594,9 @@ export async function updateServiceQuickFields(
     row.discount_percent = Math.max(0, Math.min(95, Math.round(patch.discountPercent)));
   }
   if (patch.price !== undefined) row.price = Math.max(0, Math.round(patch.price));
+  if (patch.imageUrl !== undefined) {
+    row.image_url = patch.imageUrl ? patch.imageUrl.trim() : null;
+  }
   const { error } = await sb.from('services').update(row).eq('id', id);
   if (error) throw new Error(error.message);
   invalidateSupabaseCache('services');

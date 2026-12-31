@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import type { User } from 'firebase/auth';
 import {
   AlertTriangle,
   CalendarDays,
@@ -39,7 +38,6 @@ import type { OrderLookupRecord, ShopSettings } from '../types/store';
 interface OrderLookupModalProps {
   open: boolean;
   initialCode?: string;
-  user: User | null;
   customerUserId?: string | null;
   settings: ShopSettings;
   onClose: () => void;
@@ -81,7 +79,6 @@ function buildLookupSchedule(record: OrderLookupRecord): OrderScheduleInfo | nul
 export const OrderLookupModal: React.FC<OrderLookupModalProps> = ({
   open,
   initialCode = '',
-  user,
   customerUserId = null,
   settings,
   onClose,
@@ -138,16 +135,13 @@ export const OrderLookupModal: React.FC<OrderLookupModalProps> = ({
 
   const schedule = result ? buildLookupSchedule(result) : null;
   const expiringSoon = isOrderExpiringSoon(schedule);
-  const isOwner = Boolean(
-    result &&
-      ((user && user.uid === result.userId) || (customerUserId && customerUserId === result.userId))
-  );
+  const isOwner = Boolean(result && customerUserId && customerUserId === result.userId);
   const isLateHours = isAfter22hOrBefore7hVN();
   const zaloHref = buildZaloHref(settings.zalo || SHOP_CONTACT.zalo);
 
   const handleReportMissing = async () => {
     if (!result) return;
-    if (!user) {
+    if (!customerUserId) {
       setReportFeedback('Vui lòng đăng nhập bằng email đã đặt đơn để gửi báo lỗi trực tiếp, hoặc nhắn Zalo bên dưới.');
       if (onRequireSignIn) onRequireSignIn();
       return;
@@ -178,7 +172,7 @@ export const OrderLookupModal: React.FC<OrderLookupModalProps> = ({
 
   const handleReportMissingItem = async () => {
     if (!result) return;
-    if (!user) {
+    if (!customerUserId) {
       setReportFeedback('Vui lòng đăng nhập bằng email đã đặt đơn để gửi báo lỗi trực tiếp, hoặc nhắn Zalo bên dưới.');
       if (onRequireSignIn) onRequireSignIn();
       return;
@@ -316,35 +310,85 @@ export const OrderLookupModal: React.FC<OrderLookupModalProps> = ({
                 </span>
               </div>
 
-              {/* Expiring soon alert (<= 2 days) */}
-              {expiringSoon && schedule && (
-                <div className="flex flex-col gap-2 rounded-xl border border-orange-300 bg-gradient-to-r from-orange-50 to-amber-50 p-3 text-orange-900 sm:flex-row sm:items-center sm:justify-between">
+              {/* Expired alert */}
+              {schedule && schedule.isExpired && result.status !== 'cancelled' && (
+                <div className="flex flex-col gap-2.5 rounded-xl border-2 border-red-300 bg-gradient-to-r from-red-50 to-rose-50 p-3.5 text-red-950 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                    <div className="text-xs leading-relaxed">
+                      <p className="font-extrabold text-red-900">
+                        Gói đã hết hạn {schedule.daysSinceExpired > 0 ? `${schedule.daysSinceExpired} ngày trước` : ''}
+                      </p>
+                      <p className="text-red-800">
+                        Ngày hết hạn: <strong>{result.endDateText}</strong>. Vui lòng gia hạn lại để shop tiếp tục treo đồ cho bạn nhé!
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 flex-wrap gap-1.5">
+                    {onGoRenew && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onGoRenew();
+                        }}
+                        className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-extrabold text-white transition hover:bg-red-700 cursor-pointer"
+                      >
+                        Gia hạn ngay
+                      </button>
+                    )}
+                    <a
+                      href={zaloHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#0068FF] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#0057D6]"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      <span>Zalo</span>
+                    </a>
+                  </div>
+                </div>
+              )}
+
+              {/* Expiring soon alert (<= 3 days) */}
+              {expiringSoon && schedule && !schedule.isExpired && result.status !== 'cancelled' && (
+                <div className="flex flex-col gap-2.5 rounded-xl border border-orange-300 bg-gradient-to-r from-orange-50 to-amber-50 p-3.5 text-orange-900 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex items-start gap-2">
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-orange-600" />
-                    <div className="text-xs">
+                    <div className="text-xs leading-relaxed">
                       <p className="font-extrabold">
                         {schedule.isLastDay
                           ? 'Gói sắp hết hạn hôm nay!'
                           : `Sắp hết gói — còn ${schedule.remainingDays} ngày`}
                       </p>
                       <p className="text-orange-800">
-                        Hết gói vào ngày <strong>{result.endDateText}</strong>. Vui lòng gia hạn
-                        sớm để không bị gián đoạn.
+                        Hết gói vào ngày <strong>{result.endDateText}</strong>. Gia hạn sớm để không bị gián đoạn nhé.
                       </p>
                     </div>
                   </div>
-                  {onGoRenew && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onGoRenew();
-                      }}
-                      className="shrink-0 rounded-lg bg-orange-600 px-3 py-1.5 text-xs font-extrabold text-white transition hover:bg-orange-700"
+                  <div className="flex shrink-0 flex-wrap gap-1.5">
+                    {onGoRenew && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onGoRenew();
+                        }}
+                        className="rounded-lg bg-orange-600 px-3 py-1.5 text-xs font-extrabold text-white transition hover:bg-orange-700 cursor-pointer"
+                      >
+                        Gia hạn ngay
+                      </button>
+                    )}
+                    <a
+                      href={zaloHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#0068FF] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#0057D6]"
                     >
-                      Gia hạn ngay
-                    </button>
-                  )}
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      <span>Zalo</span>
+                    </a>
+                  </div>
                 </div>
               )}
 

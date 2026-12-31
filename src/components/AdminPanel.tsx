@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Check,
   CheckCheck,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Copy,
   Database,
   Image as ImageIcon,
   ImagePlus,
@@ -205,7 +207,10 @@ export function AdminPanel({
   const [confirmingPaymentId, setConfirmingPaymentId] = useState<string | null>(null);
   const [confirmDeleteOrderId, setConfirmDeleteOrderId] = useState<string | null>(null);
   const [deletingOrderId, setDeletingOrderId] = useState<string | null>(null);
-  const [orderListFilter, setOrderListFilter] = useState<'active' | 'listed' | 'all'>('active');
+  const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
+  const [orderListFilter, setOrderListFilter] = useState<
+    'active' | 'expiring' | 'expired' | 'alerts' | 'listed' | 'all'
+  >('active');
   const [releasingTagOrderId, setReleasingTagOrderId] = useState<string | null>(null);
   const [expandedCustomerUid, setExpandedCustomerUid] = useState<string | null>(null);
   const [orderSearchQuery, setOrderSearchQuery] = useState('');
@@ -313,18 +318,76 @@ export function AdminPanel({
 
   const orderFilterCounts = useMemo(() => {
     let active = 0;
+    let running = 0;
+    let expiring = 0;
+    let expired = 0;
+    let alerts = 0;
     let listed = 0;
     for (const o of orders) {
+      const isClosed = o.status === 'completed' || o.status === 'cancelled';
+      const hasReport = Boolean(o.friendMissingReported || o.itemMissingReported);
+      if (!isClosed) {
+        running += 1;
+        if (hasReport) alerts += 1;
+        const schedule = extractOrderSchedule(o);
+        if (schedule) {
+          if (schedule.isExpired) expired += 1;
+          else if (isOrderExpiringSoon(schedule)) expiring += 1;
+        }
+      }
       if (o.isEmptyBarnOrder) {
-        if (o.status !== 'completed' && o.status !== 'cancelled') active += 1;
+        if (!isClosed) active += 1;
         continue;
       }
-      const hasReport = Boolean(o.friendMissingReported || o.itemMissingReported);
       if (o.itemsListed) listed += 1;
       if (!o.itemsListed || hasReport) active += 1;
     }
-    return { active, listed, all: orders.length };
+    return { active, running, expiring, expired, alerts, listed, all: orders.length };
   }, [orders]);
+
+  const handleCopyOrderZaloMessage = async (order: OrderRecord) => {
+    const schedule = order.status !== 'cancelled' ? extractOrderSchedule(order) : null;
+    const lines: string[] = [
+      `Shop Khang Hay Day gửi thông tin đơn hàng:`,
+      `• Mã đơn: #${order.orderCode}`,
+    ];
+    if (order.farmTag) lines.push(`• Tag trang trại: ${order.farmTag}`);
+    lines.push(`• Gói: ${order.itemsSummary}`);
+    if (schedule) {
+      const statusText = schedule.isExpired
+        ? `ĐÃ HẾT HẠN ${schedule.daysSinceExpired} ngày`
+        : schedule.isLastDay
+        ? 'Hết hạn hôm nay'
+        : `Còn ${schedule.remainingDays} ngày`;
+      lines.push(
+        `• Lịch gói: ${formatDateShort(schedule.startDate)} → ${formatDateShort(schedule.endDate)} (${statusText})`
+      );
+    }
+    if (order.friendRequestSent) {
+      const lv = (order.friendRequestLevel ?? '').trim();
+      lines.push(`• Acc gửi kết bạn: ${lv ? `Level ${lv}` : 'Đã gửi kết bạn'}`);
+    }
+    if (order.itemsListed) {
+      lines.push(
+        `• Trạng thái treo đồ: Đã treo đồ${order.listingDateText ? ` ngày ${order.listingDateText}` : ''}`
+      );
+    }
+    if (order.adminNote?.trim()) {
+      lines.push(`• Ghi chú shop: ${order.adminNote.trim()}`);
+    }
+    lines.push(`• Lưu ý: Mua 7:00–22:00, làm mới sau 23:00 (mua 9 trước, 80 sau).`);
+    const text = lines.join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedOrderId(order.id);
+      flashNotice(`Đã copy tin nhắn Zalo/FB cho đơn #${order.orderCode}!`);
+      window.setTimeout(() => {
+        setCopiedOrderId((prev) => (prev === order.id ? null : prev));
+      }, 2000);
+    } catch {
+      setError('Trình duyệt không cho phép copy tự động. Vui lòng thử lại.');
+    }
+  };
 
   const pendingActionOrderCount = useMemo(
     () =>
@@ -354,13 +417,21 @@ export function AdminPanel({
     >();
     for (const o of orders) {
       const hasReport = Boolean(o.friendMissingReported || o.itemMissingReported);
+      const isClosed = o.status === 'completed' || o.status === 'cancelled';
+      const schedule = !isClosed ? extractOrderSchedule(o) : null;
       const passesFilter =
         orderListFilter === 'all'
           ? true
           : orderListFilter === 'listed'
           ? !o.isEmptyBarnOrder && Boolean(o.itemsListed)
+          : orderListFilter === 'expiring'
+          ? Boolean(schedule && !schedule.isExpired && isOrderExpiringSoon(schedule))
+          : orderListFilter === 'expired'
+          ? Boolean(schedule && schedule.isExpired)
+          : orderListFilter === 'alerts'
+          ? !isClosed && hasReport
           : o.isEmptyBarnOrder
-          ? o.status !== 'completed' && o.status !== 'cancelled'
+          ? !isClosed
           : !o.itemsListed || hasReport;
       if (!passesFilter) continue;
       if (q) {
@@ -369,10 +440,7 @@ export function AdminPanel({
       }
       const key = o.userId || o.customerEmail || 'unknown';
       const existing = map.get(key);
-      const hasAlert =
-        o.status !== 'cancelled' &&
-        o.status !== 'completed' &&
-        hasReport;
+      const hasAlert = !isClosed && hasReport;
       if (existing) {
         existing.orders.push(o);
         if (hasAlert) existing.alertCount += 1;
@@ -1426,11 +1494,14 @@ export function AdminPanel({
             />
           )}
 
-          {/* SITE IMAGES TAB */}
+          {/* UNIFIED IMAGES TAB */}
           {tab === 'images' && (
             <AdminImagesTab
               siteImages={siteImages}
+              accounts={accounts}
+              services={services}
               onImagesChanged={onSiteImagesChanged}
+              onRefreshCatalog={onRefreshCatalog}
               onNotice={flashNotice}
               onError={(msg) => setError(msg)}
             />
@@ -1675,13 +1746,76 @@ export function AdminPanel({
                 <p className="text-center py-12 text-sm text-[#526056]">Chưa có đơn hàng nào từ khách.</p>
               ) : (
                 <div className="space-y-4">
+                  {/* Clickable Quick Stats Bar */}
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setOrderListFilter('all')}
+                      className={`text-left rounded-xl border px-3.5 py-2.5 transition cursor-pointer ${
+                        orderListFilter === 'all'
+                          ? 'border-[#1E6B43] bg-[#F4FBF6] ring-1 ring-[#1E6B43]'
+                          : 'border-[#DCE7DF] bg-white hover:bg-[#F4FBF6]'
+                      }`}
+                    >
+                      <p className="text-[11px] font-semibold text-[#526056]">Đang hoạt động</p>
+                      <p className="text-xl font-extrabold text-[#1E6B43] tabular-nums mt-0.5">
+                        {orderFilterCounts.running}
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOrderListFilter('expiring')}
+                      className={`text-left rounded-xl border px-3.5 py-2.5 transition cursor-pointer ${
+                        orderListFilter === 'expiring'
+                          ? 'border-orange-500 bg-orange-50 ring-1 ring-orange-500'
+                          : 'border-orange-200 bg-orange-50/50 hover:bg-orange-50'
+                      }`}
+                    >
+                      <p className="text-[11px] font-semibold text-orange-800">Sắp hết hạn (≤ 3 ngày)</p>
+                      <p className="text-xl font-extrabold text-orange-600 tabular-nums mt-0.5">
+                        {orderFilterCounts.expiring}
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOrderListFilter('expired')}
+                      className={`text-left rounded-xl border px-3.5 py-2.5 transition cursor-pointer ${
+                        orderListFilter === 'expired'
+                          ? 'border-red-500 bg-red-50 ring-1 ring-red-500'
+                          : 'border-red-200 bg-red-50/50 hover:bg-red-50'
+                      }`}
+                    >
+                      <p className="text-[11px] font-semibold text-red-800">Đã hết hạn</p>
+                      <p className="text-xl font-extrabold text-red-600 tabular-nums mt-0.5">
+                        {orderFilterCounts.expired}
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOrderListFilter('alerts')}
+                      className={`text-left rounded-xl border px-3.5 py-2.5 transition cursor-pointer ${
+                        orderListFilter === 'alerts'
+                          ? 'border-amber-500 bg-amber-50 ring-1 ring-amber-500'
+                          : 'border-amber-200 bg-amber-50/50 hover:bg-amber-50'
+                      }`}
+                    >
+                      <p className="text-[11px] font-semibold text-amber-900">Báo lỗi KB / treo đồ</p>
+                      <p className="text-xl font-extrabold text-amber-700 tabular-nums mt-0.5">
+                        {orderFilterCounts.alerts}
+                      </p>
+                    </button>
+                  </div>
+
                   <div className="flex flex-col gap-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div className="inline-flex flex-wrap p-1 bg-[#EFF2EC] rounded-lg border border-[#E2E6DF] w-fit">
                       {(
                         [
-                          { id: 'active', label: `Chưa treo / Có báo lỗi (${orderFilterCounts.active})` },
-                          { id: 'listed', label: `Đã treo đồ (${orderFilterCounts.listed})` },
+                          { id: 'active', label: `Chưa treo / Lỗi (${orderFilterCounts.active})` },
+                          { id: 'expiring', label: `Sắp hết (${orderFilterCounts.expiring})` },
+                          { id: 'expired', label: `Hết hạn (${orderFilterCounts.expired})` },
+                          { id: 'alerts', label: `Báo lỗi (${orderFilterCounts.alerts})` },
+                          { id: 'listed', label: `Đã treo (${orderFilterCounts.listed})` },
                           { id: 'all', label: `Tất cả (${orderFilterCounts.all})` },
                         ] as const
                       ).map((f) => (
@@ -1689,7 +1823,7 @@ export function AdminPanel({
                           key={f.id}
                           type="button"
                           onClick={() => setOrderListFilter(f.id)}
-                          className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                          className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                             orderListFilter === f.id
                               ? 'bg-white text-[#1E6B43] shadow-xs'
                               : 'text-[#526056] hover:text-[#18241C]'
@@ -1712,7 +1846,7 @@ export function AdminPanel({
                   </div>
                   <p className="text-xs text-[#526056]">
                     {orderListFilter === 'active'
-                      ? 'Đơn đã tích treo đồ sẽ tự ẩn khỏi mục này (trừ khi khách báo lỗi). Chọn "Đã treo đồ" để xem lại bất kỳ lúc nào.'
+                      ? 'Đơn đã tích treo đồ sẽ tự ẩn khỏi mục này (trừ khi khách báo lỗi). Chọn "Đã treo" để xem lại bất kỳ lúc nào.'
                       : `Đang hiển thị ${groupedCustomerOrders.length} tài khoản khách theo bộ lọc.`}
                   </p>
                 </div>
@@ -2054,6 +2188,27 @@ export function AdminPanel({
                                       )}
                                     </div>
                                     <div className="flex flex-wrap items-center gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleCopyOrderZaloMessage(order)}
+                                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold cursor-pointer transition ${
+                                          copiedOrderId === order.id
+                                            ? 'border-emerald-400 bg-emerald-50 text-emerald-800'
+                                            : 'border-[#93C5FD] bg-[#EFF6FF] text-[#1D4E89] hover:bg-[#DBEAFE]'
+                                        }`}
+                                      >
+                                        {copiedOrderId === order.id ? (
+                                          <>
+                                            <Check className="h-3 w-3" />
+                                            <span>Đã copy!</span>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Copy className="h-3 w-3" />
+                                            <span>Copy Zalo/FB</span>
+                                          </>
+                                        )}
+                                      </button>
                                       {isServiceOrder && order.status !== 'cancelled' && !paymentConfirmed && (
                                         <button
                                           type="button"

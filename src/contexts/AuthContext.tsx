@@ -1,28 +1,15 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import {
-  onAuthStateChanged,
-  sendPasswordResetEmail,
-  signInWithEmailAndPassword,
-  signOut as fbSignOut,
-  type User,
-} from 'firebase/auth';
 import { ADMIN_EMAIL } from '../lib/format';
-import { auth as fbAuth } from '../lib/firebase';
 import {
   supabaseLoginCustomer,
   supabaseRegisterCustomer,
   type SupabaseCustomerUser,
 } from '../lib/supabaseClient';
-import {
-  getSupabaseBrowserClient,
-  isSupabaseClientConfigured,
-} from '../lib/supabaseSdk';
+import { getSupabaseBrowserClient } from '../lib/supabaseSdk';
 
 export type AccountMode = 'guest' | 'customer' | 'admin';
 
 interface AuthContextValue {
-  /** Legacy Firebase user (used strictly during one-time Firestore backup/migration) */
-  user: User | null;
   /** Active Supabase customer/admin profile */
   customerUser: SupabaseCustomerUser | null;
   /** Active Bearer session token held in JS memory only */
@@ -44,8 +31,8 @@ interface AuthContextValue {
     email: string;
     password: string;
   }) => Promise<SupabaseCustomerUser | null>;
-  /** Sign in Admin (votandatkenz@gmail.com) via Supabase Auth, falling back to Firebase Auth during migration */
-  signInWithEmail: (email: string, password: string) => Promise<SupabaseCustomerUser | User | null>;
+  /** Sign in Admin (votandatkenz@gmail.com) via Supabase Auth */
+  signInWithEmail: (email: string, password: string) => Promise<SupabaseCustomerUser | null>;
   sendResetPassword: (email: string) => Promise<boolean>;
   continueAsGuest: () => void;
   logout: () => Promise<void>;
@@ -57,10 +44,6 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 function mapAuthError(error: unknown, fallback: string): string {
   const msg = error instanceof Error ? error.message : '';
-  const code =
-    typeof error === 'object' && error !== null && 'code' in error
-      ? String((error as { code?: unknown }).code)
-      : '';
   if (/invalid login credentials/i.test(msg)) return 'Email hoặc mật khẩu không đúng.';
   if (/user already registered|already exists/i.test(msg)) {
     return 'Email này đã được đăng ký. Vui lòng chuyển sang tab Đăng nhập.';
@@ -68,22 +51,16 @@ function mapAuthError(error: unknown, fallback: string): string {
   if (/email not confirmed/i.test(msg)) {
     return 'Vui lòng xác nhận email trong hộp thư trước khi đăng nhập.';
   }
-  switch (code) {
-    case 'auth/invalid-email':
-      return 'Địa chỉ email không hợp lệ.';
-    case 'auth/wrong-password':
-    case 'auth/user-not-found':
-    case 'auth/invalid-credential':
-      return 'Email hoặc mật khẩu không đúng.';
-    case 'auth/too-many-requests':
-      return 'Bạn thao tác quá nhiều lần. Vui lòng thử lại sau ít phút.';
-    default:
-      return msg || fallback;
+  if (/too many requests|rate limit/i.test(msg)) {
+    return 'Bạn thao tác quá nhiều lần. Vui lòng thử lại sau ít phút.';
   }
+  if (/invalid email/i.test(msg)) {
+    return 'Địa chỉ email không hợp lệ.';
+  }
+  return msg || fallback;
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
   const [customerUser, setCustomerUser] = useState<SupabaseCustomerUser | null>(null);
   const [customerToken, setCustomerToken] = useState<string | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -91,10 +68,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
 
-  // 1) Primary: Supabase Auth session listener
   useEffect(() => {
     const sb = getSupabaseBrowserClient();
-    if (!sb) return;
+    if (!sb) {
+      setAuthReady(true);
+      return;
+    }
     let active = true;
 
     const hydrateSession = async (
@@ -159,35 +138,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // 2) Secondary: Legacy Firebase Auth listener (strictly for Admin migration tool only)
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(fbAuth, (currentUser) => {
-      if (
-        currentUser &&
-        currentUser.email &&
-        currentUser.email.toLowerCase() !== ADMIN_EMAIL.toLowerCase()
-      ) {
-        void fbSignOut(fbAuth).catch(() => {});
-        setUser(null);
-      } else {
-        setUser(currentUser);
-      }
-      if (!isSupabaseClientConfigured()) {
-        setAuthReady(true);
-      }
-    });
-    return unsubscribe;
-  }, []);
-
-  const isSupabaseAdmin = Boolean(
+  const isAdmin = Boolean(
     customerUser &&
       (customerUser.role === 'admin' ||
         customerUser.email.toLowerCase() === ADMIN_EMAIL.toLowerCase())
   );
-  const isFirebaseAdmin = Boolean(
-    user && user.emailVerified && user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()
-  );
-  const isAdmin = isSupabaseAdmin || isFirebaseAdmin;
 
   const accountMode: AccountMode = isAdmin ? 'admin' : customerUser ? 'customer' : 'guest';
   const isSignedIn = isAdmin || Boolean(customerUser);
@@ -226,11 +181,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         };
         setCustomerUser(mapped);
         setCustomerToken(data.session?.access_token ?? null);
-        setAuthNotice('Đăng nhập Supabase thành công!');
+        setAuthNotice('Đăng nhập thành công!');
         return mapped;
       }
 
-      // Fallback API route if VITE_SUPABASE_ANON_KEY is not bundled yet
       const { data, error } = await supabaseLoginCustomer({ email: cleanEmail, password });
       if (error || !data) {
         setAuthError(error || 'Không thể đăng nhập lúc này.');
@@ -276,7 +230,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (data.session?.access_token) {
           setCustomerUser(mapped);
           setCustomerToken(data.session.access_token);
-          setAuthNotice('Đã tạo tài khoản trên Supabase thành công!');
+          setAuthNotice('Đã tạo tài khoản thành công!');
         } else {
           setAuthNotice(
             'Đã đăng ký! Vui lòng kiểm tra email để xác nhận tài khoản trước khi đăng nhập.'
@@ -292,7 +246,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       setCustomerUser(data.user);
       setCustomerToken(data.token);
-      setAuthNotice('Đã tạo tài khoản trên Supabase! Các đơn mua của bạn sẽ được lưu tại đây.');
+      setAuthNotice('Đã tạo tài khoản thành công! Các đơn mua của bạn sẽ được lưu tại đây.');
       return data.user;
     } finally {
       setSigningIn(false);
@@ -302,7 +256,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function signInWithEmail(
     email: string,
     password: string
-  ): Promise<SupabaseCustomerUser | User | null> {
+  ): Promise<SupabaseCustomerUser | null> {
     const cleanEmail = email.trim().toLowerCase();
     if (cleanEmail !== ADMIN_EMAIL.toLowerCase()) {
       setAuthError(
@@ -314,33 +268,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuthError(null);
     setAuthNotice(null);
     try {
-      // 1) Try Supabase Auth first
       const sb = getSupabaseBrowserClient();
-      if (sb) {
-        const { data, error } = await sb.auth.signInWithPassword({
-          email: cleanEmail,
-          password,
-        });
-        if (!error && data.user) {
-          const adminProfile: SupabaseCustomerUser = {
-            id: data.user.id,
-            email: cleanEmail,
-            displayName: 'Admin',
-            role: 'admin',
-          };
-          setCustomerUser(adminProfile);
-          setCustomerToken(data.session?.access_token ?? null);
-          setAuthNotice('Đăng nhập Quản trị viên (Supabase Auth) thành công!');
-          return adminProfile;
-        }
+      if (!sb) {
+        setAuthError('Chưa cấu hình kết nối Supabase trên môi trường này.');
+        return null;
       }
-
-      // 2) Fallback: Firebase Admin Auth (only while migrating existing Firestore data)
-      const cred = await signInWithEmailAndPassword(fbAuth, cleanEmail, password);
-      await cred.user.getIdToken(true);
-      setUser(cred.user);
+      const { data, error } = await sb.auth.signInWithPassword({
+        email: cleanEmail,
+        password,
+      });
+      if (error || !data.user) {
+        setAuthError(mapAuthError(error, 'Không thể đăng nhập quản trị viên lúc này.'));
+        return null;
+      }
+      const adminProfile: SupabaseCustomerUser = {
+        id: data.user.id,
+        email: cleanEmail,
+        displayName: 'Admin',
+        role: 'admin',
+      };
+      setCustomerUser(adminProfile);
+      setCustomerToken(data.session?.access_token ?? null);
       setAuthNotice('Đăng nhập Quản trị viên thành công!');
-      return cred.user;
+      return adminProfile;
     } catch (error) {
       setAuthError(mapAuthError(error, 'Không thể đăng nhập quản trị viên lúc này.'));
       return null;
@@ -359,17 +309,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuthNotice(null);
     try {
       const sb = getSupabaseBrowserClient();
-      if (sb) {
-        const { error } = await sb.auth.resetPasswordForEmail(clean);
-        if (error) {
-          setAuthError(mapAuthError(error, 'Không thể gửi email đặt lại mật khẩu.'));
-          return false;
-        }
-        setAuthNotice('Đã gửi liên kết đặt lại mật khẩu tới email của bạn.');
-        return true;
+      if (!sb) {
+        setAuthError('Chưa cấu hình kết nối Supabase.');
+        return false;
       }
-      await sendPasswordResetEmail(fbAuth, clean);
-      setAuthNotice('Đã gửi liên kết đặt lại mật khẩu tới email quản trị.');
+      const { error } = await sb.auth.resetPasswordForEmail(clean);
+      if (error) {
+        setAuthError(mapAuthError(error, 'Không thể gửi email đặt lại mật khẩu.'));
+        return false;
+      }
+      setAuthNotice('Đã gửi liên kết đặt lại mật khẩu tới email của bạn.');
       return true;
     } catch (error) {
       setAuthError(mapAuthError(error, 'Không thể gửi email đặt lại mật khẩu.'));
@@ -391,15 +340,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (sb) {
       await sb.auth.signOut().catch(() => {});
     }
-    if (fbAuth.currentUser) {
-      await fbSignOut(fbAuth).catch(() => {});
-    }
   }
 
   return (
     <AuthContext.Provider
       value={{
-        user,
         customerUser,
         customerToken,
         accountMode,

@@ -57,9 +57,9 @@ export function OrdersPanel({
   onRenewOrder,
   onOpenLookup,
 }: OrdersPanelProps) {
-  const { user, customerUser, customerToken, authReady, isAdmin, logout } = useAuth();
-  const activeSignedIn = Boolean((isAdmin && (customerUser || user)) || (customerUser && customerToken));
-  const activeEmail = isAdmin ? (customerUser?.email || user?.email) : customerUser?.email;
+  const { customerUser, customerToken, authReady, isAdmin, logout } = useAuth();
+  const activeSignedIn = Boolean(customerUser);
+  const activeEmail = customerUser?.email;
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [activeTab, setActiveTab] = useState<'all' | 'renewals'>(initialTab);
   const [loading, setLoading] = useState(false);
@@ -87,24 +87,30 @@ export function OrdersPanel({
         const data = await fetchSupabaseCustomerOrders(customerToken);
         setOrders(data);
       } catch {
-        setError('Không thể tải danh sách đơn hàng từ Supabase. Bạn hãy thử làm mới.');
+        // Fallback to direct Supabase store query
+        try {
+          const fallback = await fetchMyOrders(customerUser.id);
+          setOrders(fallback);
+        } catch {
+          setError('Không thể tải danh sách đơn hàng từ Supabase. Bạn hãy thử làm mới.');
+        }
       } finally {
         setLoading(false);
       }
       return;
     }
-    if (!user || !isAdmin) return;
+    if (!customerUser) return;
     setLoading(true);
     setError(null);
     try {
-      const data = await fetchMyOrders(user.uid);
+      const data = await fetchMyOrders(customerUser.id);
       setOrders(data);
     } catch {
       setError('Không thể tải danh sách đơn hàng. Bạn hãy thử làm mới.');
     } finally {
       setLoading(false);
     }
-  }, [user, customerUser, customerToken, isAdmin]);
+  }, [customerUser, customerToken]);
 
   useEffect(() => {
     if (open && authReady && activeSignedIn) {

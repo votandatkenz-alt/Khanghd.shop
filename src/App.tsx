@@ -64,7 +64,7 @@ import type {
 } from './types/store';
 
 function Storefront() {
-  const { user, customerUser, authReady, isAdmin, isSignedIn, displayLabel } = useAuth();
+  const { customerUser, authReady, isAdmin, isSignedIn, displayLabel } = useAuth();
   const { t } = useThemeLanguage();
 
   const [accounts, setAccounts] = useState<HayDayAccount[]>(TEMPLATE_ACCOUNTS);
@@ -384,7 +384,7 @@ function Storefront() {
 
   useEffect(() => {
     if (!authReady) return;
-    const activeUid = customerUser?.id || (user && user.emailVerified ? user.uid : null);
+    const activeUid = customerUser?.id ?? null;
     if (!activeUid) {
       setMyOrders([]);
       prevOrdersRef.current = null;
@@ -463,7 +463,7 @@ function Storefront() {
       active = false;
       unsubOrders();
     };
-  }, [authReady, user, customerUser]);
+  }, [authReady, customerUser]);
 
   // Live red notification badge for admin (orders needing action + unread customer messages)
   useEffect(() => {
@@ -1284,7 +1284,7 @@ function Storefront() {
         }}
         onOrderCreated={(code) => {
           showToast(`Đã lưu đơn #${code}`);
-          const activeUid = customerUser?.id || user?.uid;
+          const activeUid = customerUser?.id;
           if (activeUid) {
             fetchMyOrders(activeUid)
               .then((orders) => setMyOrders(orders))
@@ -1300,7 +1300,6 @@ function Storefront() {
       <OrderLookupModal
         open={lookupOpen}
         initialCode={lookupInitialCode}
-        user={user}
         customerUserId={customerUser?.id ?? null}
         settings={shopSettings}
         onClose={() => setLookupOpen(false)}
