@@ -58,8 +58,8 @@ export function OrdersPanel({
   onOpenLookup,
 }: OrdersPanelProps) {
   const { user, customerUser, customerToken, authReady, isAdmin, logout } = useAuth();
-  const activeSignedIn = Boolean((isAdmin && user) || (customerUser && customerToken));
-  const activeEmail = isAdmin ? user?.email : customerUser?.email;
+  const activeSignedIn = Boolean((isAdmin && (customerUser || user)) || (customerUser && customerToken));
+  const activeEmail = isAdmin ? (customerUser?.email || user?.email) : customerUser?.email;
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [activeTab, setActiveTab] = useState<'all' | 'renewals'>(initialTab);
   const [loading, setLoading] = useState(false);

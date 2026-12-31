@@ -299,12 +299,16 @@ export function AdminPanel({
 
   useEffect(() => {
     if (!open || !isAdmin) return;
-    return subscribeAllChatThreadsForAdmin(
-      (list) => setChatThreads(list),
-      () => {
-        // Ignore silent error while rules/index warm up
-      }
-    );
+    try {
+      return subscribeAllChatThreadsForAdmin(
+        (list) => setChatThreads(list),
+        () => {
+          // Ignore silent error while rules/index warm up
+        }
+      );
+    } catch {
+      return undefined;
+    }
   }, [open, isAdmin]);
 
   const orderFilterCounts = useMemo(() => {
@@ -3844,7 +3848,8 @@ export function AdminPanel({
 
                 {settingsForm.announcementEnabled !== false && (() => {
                   const previewTheme =
-                    ANNOUNCEMENT_THEMES[settingsForm.announcementColor ?? 'sunset'];
+                    ANNOUNCEMENT_THEMES[settingsForm.announcementColor ?? 'sunset'] ??
+                    ANNOUNCEMENT_THEMES.sunset;
                   const previewText =
                     (settingsForm.announcementText ?? '').trim() || DEFAULT_ANNOUNCEMENT_TEXT;
                   return (

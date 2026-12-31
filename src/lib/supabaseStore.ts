@@ -859,11 +859,11 @@ export function subscribeMyOrders(
   onData: (orders: OrderRecord[]) => void,
   onError?: (err: unknown) => void
 ): () => void {
-  if (!isSupabaseClientConfigured() || !uid) {
+  const sb = getSupabaseBrowserClient();
+  if (!sb || !uid) {
     onData([]);
     return () => {};
   }
-  const sb = requireSupabase();
   let active = true;
 
   const refresh = () => {
@@ -877,18 +877,29 @@ export function subscribeMyOrders(
   };
   refresh();
 
-  const channel = sb
-    .channel(`my-orders-${uid}`)
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'orders', filter: `user_id=eq.${uid}` },
-      () => refresh()
-    )
-    .subscribe();
+  let channel: ReturnType<typeof sb.channel> | null = null;
+  try {
+    channel = sb
+      .channel(`my-orders-${uid}-${Date.now()}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'orders', filter: `user_id=eq.${uid}` },
+        () => refresh()
+      )
+      .subscribe();
+  } catch (err) {
+    if (onError) onError(err);
+  }
 
   return () => {
     active = false;
-    void sb.removeChannel(channel);
+    if (channel) {
+      try {
+        void sb.removeChannel(channel);
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
   };
 }
 
@@ -908,11 +919,11 @@ export function subscribeAllOrdersForAdmin(
   onData: (orders: OrderRecord[]) => void,
   onError?: (err: unknown) => void
 ): () => void {
-  if (!isSupabaseClientConfigured()) {
+  const sb = getSupabaseBrowserClient();
+  if (!sb) {
     onData([]);
     return () => {};
   }
-  const sb = requireSupabase();
   let active = true;
 
   const refresh = () => {
@@ -926,14 +937,25 @@ export function subscribeAllOrdersForAdmin(
   };
   refresh();
 
-  const channel = sb
-    .channel('admin-all-orders')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => refresh())
-    .subscribe();
+  let channel: ReturnType<typeof sb.channel> | null = null;
+  try {
+    channel = sb
+      .channel(`admin-all-orders-${Date.now()}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => refresh())
+      .subscribe();
+  } catch (err) {
+    if (onError) onError(err);
+  }
 
   return () => {
     active = false;
-    void sb.removeChannel(channel);
+    if (channel) {
+      try {
+        void sb.removeChannel(channel);
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
   };
 }
 
@@ -1256,38 +1278,58 @@ export function subscribeAllChatThreadsForAdmin(
   onData: (threads: ChatThread[]) => void,
   onError?: (err: unknown) => void
 ): () => void {
-  if (!isSupabaseClientConfigured()) {
+  const sb = getSupabaseBrowserClient();
+  if (!sb) {
     onData([]);
     return () => {};
   }
-  const sb = requireSupabase();
   let active = true;
 
   const refresh = () => {
-    void sb
-      .from('chat_threads')
-      .select('*')
-      .order('updated_at', { ascending: false })
-      .limit(150)
-      .then(({ data, error }) => {
-        if (!active) return;
-        if (error) {
-          if (onError) onError(error);
-          return;
-        }
-        onData((data ?? []).map((r) => mapChatThread(r as Record<string, unknown>)));
-      });
+    try {
+      void sb
+        .from('chat_threads')
+        .select('*')
+        .order('updated_at', { ascending: false })
+        .limit(150)
+        .then(
+          ({ data, error }) => {
+            if (!active) return;
+            if (error) {
+              if (onError) onError(error);
+              return;
+            }
+            onData((data ?? []).map((r) => mapChatThread(r as Record<string, unknown>)));
+          },
+          (err) => {
+            if (active && onError) onError(err);
+          }
+        );
+    } catch (err) {
+      if (active && onError) onError(err);
+    }
   };
   refresh();
 
-  const channel = sb
-    .channel('admin-chat-threads')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_threads' }, () => refresh())
-    .subscribe();
+  let channel: ReturnType<typeof sb.channel> | null = null;
+  try {
+    channel = sb
+      .channel(`admin-chat-threads-${Date.now()}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_threads' }, () => refresh())
+      .subscribe();
+  } catch (err) {
+    if (onError) onError(err);
+  }
 
   return () => {
     active = false;
-    void sb.removeChannel(channel);
+    if (channel) {
+      try {
+        void sb.removeChannel(channel);
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
   };
 }
 
@@ -1296,43 +1338,63 @@ export function subscribeChatMessages(
   onData: (messages: ChatMessage[]) => void,
   onError?: (err: unknown) => void
 ): () => void {
-  if (!isSupabaseClientConfigured() || !threadId) {
+  const sb = getSupabaseBrowserClient();
+  if (!sb || !threadId) {
     onData([]);
     return () => {};
   }
-  const sb = requireSupabase();
   let active = true;
 
   const refresh = () => {
-    void sb
-      .from('chat_messages')
-      .select('*')
-      .eq('thread_id', threadId)
-      .order('created_at', { ascending: true })
-      .limit(200)
-      .then(({ data, error }) => {
-        if (!active) return;
-        if (error) {
-          if (onError) onError(error);
-          return;
-        }
-        onData((data ?? []).map((r) => mapChatMessage(r as Record<string, unknown>)));
-      });
+    try {
+      void sb
+        .from('chat_messages')
+        .select('*')
+        .eq('thread_id', threadId)
+        .order('created_at', { ascending: true })
+        .limit(200)
+        .then(
+          ({ data, error }) => {
+            if (!active) return;
+            if (error) {
+              if (onError) onError(error);
+              return;
+            }
+            onData((data ?? []).map((r) => mapChatMessage(r as Record<string, unknown>)));
+          },
+          (err) => {
+            if (active && onError) onError(err);
+          }
+        );
+    } catch (err) {
+      if (active && onError) onError(err);
+    }
   };
   refresh();
 
-  const channel = sb
-    .channel(`chat-messages-${threadId}`)
-    .on(
-      'postgres_changes',
-      { event: 'INSERT', schema: 'public', table: 'chat_messages', filter: `thread_id=eq.${threadId}` },
-      () => refresh()
-    )
-    .subscribe();
+  let channel: ReturnType<typeof sb.channel> | null = null;
+  try {
+    channel = sb
+      .channel(`chat-messages-${threadId}-${Date.now()}`)
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'chat_messages', filter: `thread_id=eq.${threadId}` },
+        () => refresh()
+      )
+      .subscribe();
+  } catch (err) {
+    if (onError) onError(err);
+  }
 
   return () => {
     active = false;
-    void sb.removeChannel(channel);
+    if (channel) {
+      try {
+        void sb.removeChannel(channel);
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
   };
 }
 

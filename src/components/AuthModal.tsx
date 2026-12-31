@@ -80,7 +80,7 @@ export function AuthPanel({ onSuccess, compact = false }: AuthPanelProps) {
     }, 3000);
   };
 
-  if (isAdmin && user) {
+  if (isAdmin && (customerUser || user)) {
     return (
       <div className="rounded-2xl border border-[#DCE7DF] bg-[#F4FBF6] p-5 text-center space-y-3">
         <div className="w-11 h-11 rounded-full bg-[#E8F3EC] text-[#1E6B43] flex items-center justify-center mx-auto">
@@ -90,7 +90,7 @@ export function AuthPanel({ onSuccess, compact = false }: AuthPanelProps) {
           <h3 className="font-display text-base font-bold text-[#18241C]">
             Quản trị viên (Admin)
           </h3>
-          <p className="text-xs text-[#526056] break-all">{user.email}</p>
+          <p className="text-xs text-[#526056] break-all">{customerUser?.email || user?.email}</p>
         </div>
         <p className="text-xs text-[#145333] leading-relaxed">
           Bạn đang đăng nhập bằng quyền Quản trị viên. Có thể quản lý acc kho, đơn hàng khách và đồng bộ Supabase.

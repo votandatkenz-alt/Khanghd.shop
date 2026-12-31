@@ -32,9 +32,14 @@ export class ErrorBoundary extends Component<Props, State> {
         <div className="min-h-screen bg-[#F7F8F5] flex items-center justify-center p-6">
           <div className="max-w-md w-full bg-white border border-[#E2E6DF] rounded-xl p-8 text-center">
             <h1 className="text-xl font-bold text-[#18241C] mb-2">Có sự cố khi tải trang</h1>
-            <p className="text-sm text-[#526056] mb-6 leading-relaxed">
+            <p className="text-sm text-[#526056] mb-4 leading-relaxed">
               Không thể hiển thị nội dung lúc này. Bạn hãy thử tải lại trang hoặc kiểm tra kết nối mạng.
             </p>
+            {this.state.message && (
+              <p className="text-[11px] font-mono text-[#912018] bg-[#FEF3F2] border border-[#FECDCA] rounded-lg px-3 py-2 mb-5 break-words text-left">
+                {this.state.message}
+              </p>
+            )}
             <button
               type="button"
               onClick={() => window.location.reload()}

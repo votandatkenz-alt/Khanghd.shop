@@ -1,10 +1,12 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { onAuthStateChanged, signInWithEmailAndPassword } from 'firebase/auth';
 import {
   AlertTriangle,
   CheckCircle2,
   CloudUpload,
   Database,
   Download,
+  Lock,
   RefreshCw,
   Trash2,
   Users,
@@ -20,6 +22,7 @@ import {
   adminDeleteSupabaseUser,
   adminFetchSupabaseUsers,
   adminResetSupabaseCustomers,
+  uploadImageToSupabaseStorage,
   type SupabaseCustomerUser,
 } from '../lib/supabaseClient';
 
@@ -31,7 +34,8 @@ interface HealthResult {
   message: string;
 }
 
-const CHUNK_SIZE = 25;
+const MAX_BATCH_ROWS = 15;
+const MAX_BATCH_BYTES = 1_200_000; // Stay safely under Vercel's 4.5 MB request body limit
 
 async function getBestAdminToken(): Promise<string | null> {
   const sbToken = await getSupabaseAccessToken();
@@ -39,25 +43,157 @@ async function getBestAdminToken(): Promise<string | null> {
   return (await fbAuth.currentUser?.getIdToken().catch(() => null)) ?? null;
 }
 
-async function postSyncBatch(token: string, table: string, rows: unknown[]): Promise<number> {
-  if (rows.length === 0) return 0;
-  let total = 0;
-  for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
-    const chunk = rows.slice(i, i + CHUNK_SIZE);
-    const resp = await fetch('/api/supabase/sync', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ table, rows: chunk }),
+function isDataImageUrl(val: unknown): val is string {
+  return typeof val === 'string' && val.startsWith('data:image/') && val.length > 4000;
+}
+
+async function migrateBase64ToStorageIfNeeded(
+  token: string,
+  table: string,
+  row: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  const folder: 'accounts' | 'services' | 'site' | null =
+    table === 'accounts'
+      ? 'accounts'
+      : table === 'services'
+      ? 'services'
+      : table === 'site_images'
+      ? 'site'
+      : null;
+  if (!folder) return row;
+
+  const prefix = String(row.code || row.imageKey || row.id || 'img')
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]/g, '')
+    .slice(0, 24) || 'img';
+
+  const next: Record<string, unknown> = { ...row };
+
+  const uploadOne = async (dataUrl: string, suffix: string): Promise<string> => {
+    const res = await uploadImageToSupabaseStorage({
+      firebaseIdToken: token,
+      dataUrl,
+      folder,
+      fileNamePrefix: `${prefix}-${suffix}`,
     });
-    const data = (await resp.json().catch(() => ({}))) as { synced?: number; error?: string };
-    if (!resp.ok) {
-      throw new Error(data.error || `Đồng bộ bảng ${table} thất bại (HTTP ${resp.status})`);
-    }
-    total += data.synced ?? chunk.length;
+    return res.url;
+  };
+
+  if (isDataImageUrl(next.imageUrl)) {
+    next.imageUrl = await uploadOne(next.imageUrl, 'main');
   }
+  if (isDataImageUrl(next.url)) {
+    next.url = await uploadOne(next.url, 'main');
+  }
+  if (Array.isArray(next.imageUrls)) {
+    const updatedUrls: unknown[] = [];
+    for (let i = 0; i < next.imageUrls.length; i++) {
+      const item = next.imageUrls[i];
+      if (isDataImageUrl(item)) {
+        updatedUrls.push(await uploadOne(item, `g${i + 1}`));
+      } else {
+        updatedUrls.push(item);
+      }
+    }
+    next.imageUrls = updatedUrls;
+    if (!next.imageUrl && typeof updatedUrls[0] === 'string') {
+      next.imageUrl = updatedUrls[0];
+    }
+  }
+
+  return next;
+}
+
+async function sendChunk(token: string, table: string, chunk: unknown[]): Promise<number> {
+  const resp = await fetch('/api/supabase/sync', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ table, rows: chunk }),
+  });
+
+  if (resp.status === 413 && chunk.length > 1) {
+    // Payload too large — automatically split and send smaller chunks
+    const mid = Math.ceil(chunk.length / 2);
+    const left = await sendChunk(token, table, chunk.slice(0, mid));
+    const right = await sendChunk(token, table, chunk.slice(mid));
+    return left + right;
+  }
+
+  const data = (await resp.json().catch(() => ({}))) as { synced?: number; error?: string };
+  if (!resp.ok) {
+    if (resp.status === 413) {
+      throw new Error(
+        `Một bản ghi ở bảng ${table} chứa ảnh quá lớn (HTTP 413). Hãy nén ảnh hoặc kiểm tra bucket Storage shop-images.`
+      );
+    }
+    throw new Error(data.error || `Đồng bộ bảng ${table} thất bại (HTTP ${resp.status})`);
+  }
+  return data.synced ?? chunk.length;
+}
+
+function stripRowImages(row: Record<string, unknown>): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...row };
+  if ('imageUrl' in next) next.imageUrl = '';
+  if ('imageUrls' in next) next.imageUrls = [];
+  if ('url' in next) next.url = '';
+  if ('listingPhotoUrl' in next) next.listingPhotoUrl = '';
+  return next;
+}
+
+async function postSyncBatch(
+  token: string,
+  table: string,
+  rawRows: unknown[],
+  options: {
+    skipImages?: boolean;
+    onProgress?: (done: number, total: number) => void;
+  } = {}
+): Promise<number> {
+  if (rawRows.length === 0) return 0;
+
+  // 1) Either strip images (ultra-lightweight migration) or move inline base64 to Storage
+  const rows: unknown[] = [];
+  for (let i = 0; i < rawRows.length; i++) {
+    const r = rawRows[i];
+    if (r && typeof r === 'object' && !Array.isArray(r)) {
+      rows.push(
+        options.skipImages
+          ? stripRowImages(r as Record<string, unknown>)
+          : await migrateBase64ToStorageIfNeeded(token, table, r as Record<string, unknown>)
+      );
+    } else {
+      rows.push(r);
+    }
+    if (options.onProgress && (i === 0 || (i + 1) % 3 === 0 || i + 1 === rawRows.length)) {
+      options.onProgress(i + 1, rawRows.length);
+    }
+  }
+
+  // 2) Pack rows into byte-budgeted batches (< 1.2 MB each)
+  let total = 0;
+  let current: unknown[] = [];
+  let currentBytes = 64;
+
+  const flush = async () => {
+    if (current.length === 0) return;
+    const toSend = current;
+    current = [];
+    currentBytes = 64;
+    total += await sendChunk(token, table, toSend);
+  };
+
+  for (const row of rows) {
+    const size = JSON.stringify(row).length + 2;
+    if (current.length > 0 && (current.length >= MAX_BATCH_ROWS || currentBytes + size > MAX_BATCH_BYTES)) {
+      await flush();
+    }
+    current.push(row);
+    currentBytes += size;
+  }
+  await flush();
   return total;
 }
 
@@ -73,6 +209,52 @@ export function AdminSupabaseCard() {
   const [sbUsers, setSbUsers] = useState<SupabaseCustomerUser[] | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [fbAdminReady, setFbAdminReady] = useState<boolean>(() =>
+    Boolean(
+      fbAuth.currentUser?.emailVerified &&
+        fbAuth.currentUser.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()
+    )
+  );
+  const [fbPassword, setFbPassword] = useState('');
+  const [fbSigningIn, setFbSigningIn] = useState(false);
+  const [skipImages, setSkipImages] = useState(true);
+
+  useEffect(() => {
+    return onAuthStateChanged(fbAuth, (u) => {
+      setFbAdminReady(
+        Boolean(u && u.emailVerified && u.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase())
+      );
+    });
+  }, []);
+
+  const handleUnlockFirebase = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!fbPassword.trim()) {
+      setErrorMsg('Vui lòng nhập mật khẩu Firebase Admin.');
+      return;
+    }
+    setFbSigningIn(true);
+    setErrorMsg(null);
+    try {
+      const cred = await signInWithEmailAndPassword(fbAuth, ADMIN_EMAIL, fbPassword);
+      await cred.user.getIdToken(true);
+      if (!cred.user.emailVerified) {
+        setErrorMsg('Email quản trị trên Firebase chưa xác minh (email_verified = false).');
+        return;
+      }
+      setFbAdminReady(true);
+      setFbPassword('');
+      setStatusMsg('Đã kết nối Firebase Admin! Giờ bạn có thể bấm Sao lưu & Chuyển sang Supabase.');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error && /invalid-credential|wrong-password/i.test(err.message)
+          ? 'Mật khẩu Firebase Admin không đúng.'
+          : 'Không thể kết nối Firebase Admin lúc này.'
+      );
+    } finally {
+      setFbSigningIn(false);
+    }
+  };
 
   const checkHealth = useCallback(async () => {
     const token = await getBestAdminToken();
@@ -174,7 +356,7 @@ export function AdminSupabaseCard() {
       ['accounts', 'Acc kho', backup.data.accounts],
       ['services', 'Gói dịch vụ', backup.data.services],
       ['shop_settings', 'Cài đặt shop', backup.data.shop_settings],
-      ['site_images', 'Ảnh giao diện', backup.data.site_images],
+      ...(skipImages ? [] : ([['site_images', 'Ảnh giao diện', backup.data.site_images]] as Array<[string, string, unknown[]]>)),
       ['orders', 'Đơn hàng', backup.data.orders],
       ['active_farm_tags', 'Tag theo dõi', backup.data.active_farm_tags],
       ['chat_threads', 'Hội thoại tin nhắn', backup.data.chat_threads],
@@ -185,7 +367,12 @@ export function AdminSupabaseCard() {
     for (const [table, label, rows] of steps) {
       if (rows.length === 0) continue;
       setStatusMsg(`Đang chuyển ${label} (${rows.length}) sang Supabase...`);
-      const synced = await postSyncBatch(token, table, rows);
+      const synced = await postSyncBatch(token, table, rows, {
+        skipImages,
+        onProgress: (done, total) => {
+          setStatusMsg(`Đang chuyển ${label} (${done}/${total}) sang Supabase...`);
+        },
+      });
       if (synced > 0) {
         summaryParts.push(`${label}: ${synced}`);
       }
@@ -262,6 +449,54 @@ export function AdminSupabaseCard() {
           Dùng nút <strong>Sao lưu JSON</strong> trước khi chuyển dữ liệu; Firestore gốc luôn được giữ nguyên an toàn.
         </p>
       </div>
+
+      {!fbAdminReady ? (
+        <form
+          onSubmit={(e) => void handleUnlockFirebase(e)}
+          className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2 text-xs"
+        >
+          <p className="font-bold text-amber-950 flex items-center gap-1.5">
+            <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+            <span>Kết nối Firebase Admin để đọc đơn hàng &amp; tin nhắn cũ</span>
+          </p>
+          <p className="text-[11px] text-amber-900/90 leading-relaxed">
+            Bạn đang dùng phiên <strong>Supabase Auth</strong> nên trình duyệt chưa có phiên Firebase cũ. Nhập mật khẩu Firebase của <strong>{ADMIN_EMAIL}</strong> để mở quyền sao lưu &amp; chuyển dữ liệu (chỉ đọc, không xoá Firestore).
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="password"
+              value={fbPassword}
+              onChange={(e) => setFbPassword(e.target.value)}
+              placeholder="Mật khẩu Firebase Admin..."
+              className="flex-1 min-w-[180px] px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-xs text-[#18241C] focus:outline-none focus:border-amber-600"
+            />
+            <button
+              type="submit"
+              disabled={fbSigningIn}
+              className="px-3.5 py-1.5 rounded-lg bg-amber-600 text-white font-bold hover:bg-amber-700 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+            >
+              {fbSigningIn ? 'Đang kết nối...' : 'Kết nối Firebase'}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <p className="text-[11px] font-semibold text-emerald-800 inline-flex items-center gap-1.5">
+          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+          <span>Đã kết nối Firebase Admin ({ADMIN_EMAIL}) — sẵn sàng sao lưu &amp; chuyển dữ liệu.</span>
+        </p>
+      )}
+
+      <label className="flex items-start gap-2 rounded-lg border border-[#BBF7D0] bg-white px-3 py-2 text-xs text-[#18241C] cursor-pointer select-none">
+        <input
+          type="checkbox"
+          checked={skipImages}
+          onChange={(e) => setSkipImages(e.target.checked)}
+          className="mt-0.5 h-4 w-4 accent-[#1E6B43] shrink-0"
+        />
+        <span className="leading-snug">
+          <strong>Bỏ qua toàn bộ ảnh cũ khi chuyển sang Supabase</strong> (chuyển siêu nhanh, không bao giờ lỗi HTTP 413 — bạn tự thêm ảnh mới lên Supabase Storage sau). Dữ liệu ảnh gốc trên Firestore vẫn giữ nguyên.
+        </span>
+      </label>
 
       <div className="flex flex-wrap items-center gap-2">
         <button

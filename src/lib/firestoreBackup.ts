@@ -45,14 +45,33 @@ function serializeValue(val: unknown): unknown {
 }
 
 export async function readAllFirestoreDataForMigration(): Promise<FirestoreBackupPayload> {
-  const [accSnap, svcSnap, setSnap, imgSnap, ordSnap, threadSnap] = await Promise.all([
+  const [accSnap, svcSnap, setSnap, imgSnap] = await Promise.all([
     getDocs(query(collection(db, 'accounts'), limit(300))),
-    getDocs(query(collection(db, 'services'), limit(300))),
+    getDocs(query(collection(db, 'servicePackages'), limit(300))),
     getDoc(doc(db, 'settings', 'shop')).catch(() => null),
     getDocs(query(collection(db, 'siteImages'), limit(100))).catch(() => null),
-    getDocs(query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(500))),
-    getDocs(query(collection(db, 'chatThreads'), limit(200))).catch(() => null),
   ]);
+
+  let ordDocs: Array<{ id: string; data: () => Record<string, unknown> }> = [];
+  let threadDocs: Array<{ id: string; data: () => Record<string, unknown> }> = [];
+  try {
+    const [ordSnap, threadSnap] = await Promise.all([
+      getDocs(query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(500))),
+      getDocs(query(collection(db, 'chatThreads'), limit(200))).catch(() => null),
+    ]);
+    ordDocs = ordSnap.docs as Array<{ id: string; data: () => Record<string, unknown> }>;
+    if (threadSnap) {
+      threadDocs = threadSnap.docs as Array<{ id: string; data: () => Record<string, unknown> }>;
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    if (/permission/i.test(msg)) {
+      throw new Error(
+        'Chưa có quyền đọc đơn hàng/tin nhắn trên Firestore. Vui lòng nhập mật khẩu Firebase Admin (votandatkenz@gmail.com) ở ô "Kết nối Firebase" ngay phía trên rồi thử lại.'
+      );
+    }
+    throw err;
+  }
 
   const accounts = accSnap.docs.map((d) => ({ id: d.id, ...(serializeValue(d.data()) as object) }));
   const services = svcSnap.docs.map((d) => ({ id: d.id, ...(serializeValue(d.data()) as object) }));
@@ -72,7 +91,7 @@ export async function readAllFirestoreDataForMigration(): Promise<FirestoreBacku
     }
   }
 
-  const rawOrders = ordSnap.docs.map((d) => ({ id: d.id, ...(serializeValue(d.data()) as object) })) as Array<
+  const rawOrders = ordDocs.map((d) => ({ id: d.id, ...(serializeValue(d.data()) as object) })) as Array<
     Record<string, unknown>
   >;
 
@@ -143,21 +162,19 @@ export async function readAllFirestoreDataForMigration(): Promise<FirestoreBacku
 
   const chat_threads: Array<Record<string, unknown>> = [];
   const chat_messages: Array<Record<string, unknown>> = [];
-  if (threadSnap) {
-    for (const td of threadSnap.docs) {
-      chat_threads.push({ id: td.id, ...(serializeValue(td.data()) as object) });
-      try {
-        const msgSnap = await getDocs(query(collection(db, 'chatThreads', td.id, 'messages'), limit(200)));
-        for (const md of msgSnap.docs) {
-          chat_messages.push({
-            id: md.id,
-            threadId: td.id,
-            ...(serializeValue(md.data()) as object),
-          });
-        }
-      } catch {
-        // Skip unreadable subcollection
+  for (const td of threadDocs) {
+    chat_threads.push({ id: td.id, ...(serializeValue(td.data()) as object) });
+    try {
+      const msgSnap = await getDocs(query(collection(db, 'chatThreads', td.id, 'messages'), limit(200)));
+      for (const md of msgSnap.docs) {
+        chat_messages.push({
+          id: md.id,
+          threadId: td.id,
+          ...(serializeValue(md.data()) as object),
+        });
       }
+    } catch {
+      // Skip unreadable subcollection
     }
   }
 
