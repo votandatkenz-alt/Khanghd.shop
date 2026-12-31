@@ -10,6 +10,70 @@ import {
 
 const MAX_ROWS_PER_BATCH = 500;
 
+const UNIQUE_SECONDARY_KEY = {
+  accounts: 'code',
+  services: 'code',
+  orders: 'order_code',
+};
+
+function dedupeByKey(rows, keyName) {
+  if (!keyName) return rows;
+  const seen = new Set();
+  const out = [];
+  for (const row of rows) {
+    const rawVal = row[keyName];
+    const norm = typeof rawVal === 'string' ? rawVal.trim().toUpperCase() : '';
+    if (!norm) {
+      out.push(row);
+      continue;
+    }
+    if (seen.has(norm)) continue;
+    seen.add(norm);
+    out.push(row);
+  }
+  return out;
+}
+
+async function alignExistingIdsByUniqueKey(table, conflictCol, uniqueCol, rows) {
+  if (!uniqueCol || rows.length === 0) return rows;
+  const values = Array.from(
+    new Set(
+      rows
+        .map((r) => (typeof r[uniqueCol] === 'string' ? r[uniqueCol].trim() : ''))
+        .filter((v) => v.length > 0)
+    )
+  );
+  if (values.length === 0) return rows;
+
+  const encodedList = values
+    .map((v) => `"${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`)
+    .join(',');
+  const lookupResp = await supabaseRestFetch(
+    `/${table}?select=${encodeURIComponent(conflictCol)},${encodeURIComponent(uniqueCol)}&${encodeURIComponent(uniqueCol)}=in.(${encodeURIComponent(encodedList)})`,
+    { method: 'GET' }
+  );
+  if (!lookupResp.ok) return rows;
+
+  const existing = await lookupResp.json().catch(() => []);
+  if (!Array.isArray(existing) || existing.length === 0) return rows;
+
+  const idByUnique = new Map();
+  for (const ex of existing) {
+    if (ex && typeof ex[uniqueCol] === 'string' && typeof ex[conflictCol] === 'string') {
+      idByUnique.set(ex[uniqueCol].trim().toUpperCase(), ex[conflictCol]);
+    }
+  }
+
+  return rows.map((row) => {
+    const val = typeof row[uniqueCol] === 'string' ? row[uniqueCol].trim().toUpperCase() : '';
+    const existingId = val ? idByUnique.get(val) : undefined;
+    if (existingId && row[conflictCol] !== existingId) {
+      return { ...row, [conflictCol]: existingId };
+    }
+    return row;
+  });
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     sendJson(res, 405, { error: 'Method not allowed' });
@@ -56,18 +120,22 @@ export default async function handler(req, res) {
     return;
   }
 
-  const sanitized = [];
+  const sanitizedRaw = [];
   for (const row of body.rows) {
     const clean = sanitizeRowForTable(table, row);
-    if (clean) sanitized.push(clean);
+    if (clean) sanitizedRaw.push(clean);
   }
 
-  if (sanitized.length === 0) {
+  const uniqueCol = UNIQUE_SECONDARY_KEY[table];
+  const deduped = dedupeByKey(sanitizedRaw, uniqueCol);
+
+  if (deduped.length === 0) {
     sendJson(res, 200, { table, synced: 0 });
     return;
   }
 
   try {
+    const prepared = await alignExistingIdsByUniqueKey(table, conflictCol, uniqueCol, deduped);
     const resp = await supabaseRestFetch(
       `/${table}?on_conflict=${encodeURIComponent(conflictCol)}`,
       {
@@ -75,7 +143,7 @@ export default async function handler(req, res) {
         headers: {
           Prefer: 'resolution=merge-duplicates,return=minimal',
         },
-        body: JSON.stringify(sanitized),
+        body: JSON.stringify(prepared),
       }
     );
 
@@ -87,7 +155,7 @@ export default async function handler(req, res) {
       return;
     }
 
-    sendJson(res, 200, { table, synced: sanitized.length });
+    sendJson(res, 200, { table, synced: prepared.length });
   } catch {
     sendJson(res, 502, { error: `Không thể ghi bảng ${table} lên Supabase.` });
   }
