@@ -19,7 +19,7 @@ import {
   checkActiveFarmTag,
   createOrder,
   lookupOrderByCodeOrFarmTag,
-} from '../lib/firestoreStore';
+} from '../lib/supabaseStore';
 import { createSupabaseOrder } from '../lib/supabaseClient';
 import {
   buildZaloHref,
@@ -33,6 +33,7 @@ import {
   getServiceImage,
   getShortUpgradeProductName,
   isAfter22hOrBefore7hVN,
+  isValidFarmTag,
   normalizeFarmTag,
   parseVietnamDateInput,
   SHOP_CONTACT,
@@ -120,10 +121,10 @@ export function CartDrawer({
   prefillFarmTag,
   onClose,
   onUpdateQuantity,
-  onUpdateItemTag,
+  onUpdateItemTag: _onUpdateItemTag,
   onRemoveItem,
   onClearCart,
-  onAddAnotherTagPackage,
+  onAddAnotherTagPackage: _onAddAnotherTagPackage,
   onOrderCreated,
   onOpenLookup,
 }: CartDrawerProps) {
@@ -171,31 +172,23 @@ export function CartDrawer({
     (i) => i.kind === 'service' && i.serviceCategory === 'land'
   );
   const hasUpgradeOrLand = hasBarnOrSilo || hasLand;
+  const upgradeItemsCount = items.filter(
+    (i) =>
+      i.kind === 'service' &&
+      (i.serviceCategory === 'barn' ||
+        i.serviceCategory === 'silo' ||
+        i.serviceCategory === 'combo_kho' ||
+        i.serviceCategory === 'land')
+  ).length;
   const isLateHours = isAfter22hOrBefore7hVN();
   const conflictList = Object.values(tagConflicts);
 
   // Debounced auto-check of active #tags against Firestore activeFarmTags
   const candidateTagsKey = (() => {
     if (!open || step !== 'checkout' || !hasUpgradeOrLand) return '';
-    const defaultTag = normalizeFarmTag(farmTag);
-    const set = new Set<string>();
-    for (const item of items) {
-      if (item.kind !== 'service') continue;
-      if (
-        item.serviceCategory !== 'barn' &&
-        item.serviceCategory !== 'silo' &&
-        item.serviceCategory !== 'combo_kho' &&
-        item.serviceCategory !== 'land'
-      ) {
-        continue;
-      }
-      const t = normalizeFarmTag(item.farmTag || '') || defaultTag;
-      if (/^#[A-Z0-9]{5,15}$/.test(t)) set.add(toFarmTagKey(t));
-    }
-    if (set.size === 0 && /^#[A-Z0-9]{5,15}$/.test(defaultTag)) {
-      set.add(toFarmTagKey(defaultTag));
-    }
-    return Array.from(set).sort().join(',');
+    const trimmed = farmTag.trim().toUpperCase();
+    if (!isValidFarmTag(trimmed)) return '';
+    return toFarmTagKey(trimmed);
   })();
 
   useEffect(() => {
@@ -274,35 +267,24 @@ export function CartDrawer({
   };
 
   const resolveCombinedTags = (): { combined: string; invalidMsg: string | null } => {
-    const defaultTag = normalizeFarmTag(farmTag);
+    const rawTrimmed = farmTag.trim().toUpperCase();
     if (!hasUpgradeOrLand) {
-      return { combined: defaultTag, invalidMsg: null };
+      return { combined: rawTrimmed ? normalizeFarmTag(rawTrimmed) : '', invalidMsg: null };
     }
-    const uniqueTags: string[] = [];
-    for (const item of items) {
-      const isUpgradeItem =
-        item.kind === 'service' &&
-        (item.serviceCategory === 'barn' ||
-          item.serviceCategory === 'silo' ||
-          item.serviceCategory === 'combo_kho' ||
-          item.serviceCategory === 'land');
-      if (!isUpgradeItem) continue;
-      const itemTag = normalizeFarmTag(item.farmTag || '') || defaultTag;
-      if (!/^#[A-Z0-9]{5,15}$/.test(itemTag)) {
-        return {
-          combined: '',
-          invalidMsg:
-            'Vui lòng nhập đúng mã #tag trang trại cho gói nâng kho / mở đất (ví dụ: #YUL86U0LJ).',
-        };
-      }
-      if (itemTag && !uniqueTags.includes(itemTag)) {
-        uniqueTags.push(itemTag);
-      }
+    if (!rawTrimmed.startsWith('#')) {
+      return {
+        combined: '',
+        invalidMsg: 'Mã #tag trang trại phải bắt đầu bằng dấu # (ví dụ: #YUL86U0LJ).',
+      };
     }
-    if (uniqueTags.length === 0 && defaultTag) {
-      uniqueTags.push(defaultTag);
+    if (!isValidFarmTag(rawTrimmed)) {
+      return {
+        combined: '',
+        invalidMsg:
+          'Mã #tag trang trại phải gồm đúng 7–10 ký tự (bắt đầu bằng # và chỉ chứa chữ/số, ví dụ: #YUL86U0LJ).',
+      };
     }
-    return { combined: uniqueTags.join(', ').slice(0, 120), invalidMsg: null };
+    return { combined: rawTrimmed, invalidMsg: null };
   };
 
   const handleProceedToZalo = async (e: React.FormEvent) => {
@@ -311,6 +293,13 @@ export function CartDrawer({
 
     if (!shopSettings.isOpen) {
       setFormError('Shop đang tạm nghỉ (OFF) — tạm ngừng nhận đơn mới.');
+      return;
+    }
+
+    if (upgradeItemsCount > 1) {
+      setFormError(
+        'Mỗi đơn chỉ được chọn 1 gói Barn, Silo hoặc Land vì game giới hạn lượt mua 89 món/ngày. Vui lòng quay lại giỏ hàng để xoá bớt.'
+      );
       return;
     }
 
@@ -367,11 +356,11 @@ export function CartDrawer({
       .replace(/[^A-Z0-9]/g, '')
       .slice(0, 18);
 
-    // Save a trackable order ONLY when customer has a registered Supabase account (or Admin)
-    // Guests send the concise order message to Zalo/FB and track the code once Admin creates it.
-    if ((customerUser && customerToken) || (isAdmin && user)) {
+    // Create web order & order code ONLY for Upgrade / Land packages (Nâng Kho - Mở Đất)
+    // All other items (accounts, food, materials, coin) are only summarized for Zalo/FB.
+    if (hasUpgradeOrLand && ((customerUser && customerToken) || (isAdmin && user))) {
       let candidateCode = generateOrderCode();
-      if (hasUpgradeOrLand && cleanedTagCode.length >= 4) {
+      if (cleanedTagCode.length >= 4) {
         try {
           const existingLookup = await lookupOrderByCodeOrFarmTag(cleanedTagCode);
           if (!existingLookup) {
@@ -458,17 +447,19 @@ export function CartDrawer({
       }
     }
 
-    const displayOrderCode = savedOrderCode || (cleanedTagCode.length >= 4 ? cleanedTagCode : null);
+    const displayOrderCode = hasUpgradeOrLand
+      ? savedOrderCode || (cleanedTagCode.length >= 6 ? cleanedTagCode : null)
+      : null;
     const summaryMessage = buildCartSummaryMessage({
       orderCode: displayOrderCode,
       items,
       totalPrice: fullTotal,
       customerName: resolvedCustomerName || undefined,
-      farmTag: combinedTags || undefined,
+      farmTag: hasUpgradeOrLand ? combinedTags || undefined : undefined,
       zaloPhone: cleanZaloPhone || undefined,
-      planScheduleText,
+      planScheduleText: hasUpgradeOrLand ? planScheduleText : null,
       note: note.trim() || undefined,
-      defaultTag: normalizeFarmTag(farmTag),
+      defaultTag: hasUpgradeOrLand ? normalizeFarmTag(farmTag) : undefined,
     });
 
     try {
@@ -748,41 +739,15 @@ export function CartDrawer({
                           </div>
                         </div>
 
-                        {isUpgradeItem && items.length > 1 && (
-                          <div className="flex items-center gap-2 pl-[78px]">
-                            <span className="text-[11px] font-semibold text-[#526056] shrink-0">
-                              #Tag gói này:
-                            </span>
-                            <input
-                              type="text"
-                              maxLength={20}
-                              value={item.farmTag ?? ''}
-                              onChange={(e) =>
-                                onUpdateItemTag(item.id, normalizeFarmTag(e.target.value))
-                              }
-                              placeholder={farmTag || '#YUL86U0LJ'}
-                              className="w-full px-2.5 py-1 font-mono text-xs bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
-                            />
-                          </div>
+                        {isUpgradeItem && (
+                          <p className="text-[11px] font-medium text-[#145333] pl-[78px]">
+                            Chỉ chọn 1 gói Barn/Silo/Land vì giới hạn 89 món/ngày.
+                          </p>
                         )}
                       </li>
                     );
                   })}
                 </ul>
-
-                {hasUpgradeOrLand && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onAddAnotherTagPackage();
-                    }}
-                    className="w-full py-2.5 px-3 rounded-xl border border-dashed border-[#1E6B43]/50 bg-[#E8F3EC]/50 text-xs font-bold text-[#1E6B43] hover:bg-[#E8F3EC] transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>Mua thêm gói cho mã tag khác</span>
-                  </button>
-                )}
               </div>
             )
           ) : (
@@ -852,17 +817,32 @@ export function CartDrawer({
                 <div className="space-y-2">
                   <label className="block">
                     <span className="block text-xs font-semibold text-[#18241C] mb-1.5">
-                      Tag trang trại * (ví dụ: #YUL86U0LJ)
+                      Mã #tag trang trại * (bắt đầu bằng #, 7–10 ký tự)
                     </span>
                     <input
                       type="text"
                       required
-                      maxLength={20}
+                      maxLength={12}
                       value={farmTag}
-                      onChange={(e) => setFarmTag(normalizeFarmTag(e.target.value))}
+                      onChange={(e) => setFarmTag(e.target.value)}
                       placeholder="#YUL86U0LJ"
-                      className="w-full px-3 py-2.5 font-mono text-sm bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
+                      className={`w-full px-3 py-2.5 font-mono text-sm bg-[#F7F8F5] border rounded-lg focus:outline-none ${
+                        farmTag.trim() && !isValidFarmTag(farmTag)
+                          ? 'border-rose-400 focus:border-rose-500'
+                          : 'border-[#E2E6DF] focus:border-[#1E6B43]'
+                      }`}
                     />
+                    {farmTag.trim() && !isValidFarmTag(farmTag) ? (
+                      <span className="block text-[11px] font-semibold text-rose-600 mt-1">
+                        {!farmTag.trim().startsWith('#')
+                          ? 'Phải bắt đầu bằng dấu # (ví dụ: #YUL86U0LJ).'
+                          : 'Độ dài phải từ 7 đến 10 ký tự gồm dấu # và chữ/số.'}
+                      </span>
+                    ) : farmTag.trim() ? (
+                      <span className="block text-[11px] font-semibold text-[#1E6B43] mt-1">
+                        Mã #tag hợp lệ ({farmTag.trim().length} ký tự).
+                      </span>
+                    ) : null}
                   </label>
 
                   <label className="block pt-1">

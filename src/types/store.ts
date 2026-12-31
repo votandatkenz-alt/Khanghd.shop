@@ -239,6 +239,7 @@ export interface ShopSettings {
   walletPaymentEnabled?: boolean;
   minTopupAmount?: number;
   seasonTheme?: SeasonTheme;
+  showIllustrationLabel?: boolean;
 }
 
 export interface ChatThread {

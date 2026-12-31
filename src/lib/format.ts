@@ -17,14 +17,15 @@ export const ADMIN_EMAIL = 'votandatkenz@gmail.com';
 export const EMPTY_WAREHOUSE_DEPOSIT = 100_000;
 export const VIETNAM_TIMEZONE = 'Asia/Ho_Chi_Minh';
 export const UPGRADE_SERVICE_NOTICE =
-  'Hàng add cố định 1acc - Úp tay. Mua từ 7h sáng đến 22h tối cùng ngày';
+  'Treo cố định 1acc - mỗi ngày qua mua - Shop treo thủ công, không sử dụng bot/auto nếu có sai sót liên hệ qua Zalo / Facebook để được hỗ trợ.';
 export const BEFORE_22H_NOTICE =
-  'Lưu ý: Vui lòng mua trước 22h tối, đồ được treo lại sau 7:00 sáng mỗi ngày';
+  'Quy định: Vui lòng mua từ 7:00 giờ sáng đến 22:00 giờ tối cùng ngày, đồ được làm mới sau 23:00 giờ tối cùng ngày.';
 export const AFTER_22H_NOTICE = 'Mua đồ sau 22:00 tối hôm sau sẽ không có đồ';
-export const ONE_DAY_BEFORE_22H_NOTICE = 'Lưu ý: Mua trước 22:00 tối cùng ngày.';
+export const ONE_DAY_BEFORE_22H_NOTICE =
+  'Quy định: Vui lòng mua từ 7:00 giờ sáng đến 22:00 giờ tối cùng ngày, đồ được làm mới sau 23:00 giờ tối cùng ngày.';
 export const ORDER_WAITING_FRIEND_TEXT = 'Chờ giao hàng - shop gửi kết bạn trong ngày';
 export const ORDER_WAITING_STATUS_LEVEL_TEXT =
-  'Shop sẽ thông báo level treo đồ ở mục trạng thái đơn hàng.';
+  'Shop sẽ thông báo thông tin Level + tên acc treo đồ ở mục trạng thái đơn hàng.';
 export const EXPIRING_SOON_DAYS = 2;
 
 export function getPackageScheduleNotices(totalDays?: number | null): {
@@ -605,7 +606,15 @@ export function getServiceListingStatusText(order: {
 export function normalizeFarmTag(raw: string): string {
   const cleaned = raw.trim().toUpperCase().replace(/[^#A-Z0-9]/g, '');
   if (!cleaned) return '';
-  return cleaned.startsWith('#') ? cleaned.slice(0, 20) : `#${cleaned.slice(0, 19)}`;
+  return cleaned.startsWith('#') ? cleaned.slice(0, 10) : `#${cleaned.slice(0, 9)}`;
+}
+
+/** Validates free-typed Hay Day farm tag: must start with '#' and be 7 to 10 characters total. */
+export function isValidFarmTag(raw: string): boolean {
+  const trimmed = raw.trim().toUpperCase();
+  if (!trimmed.startsWith('#')) return false;
+  if (trimmed.length < 7 || trimmed.length > 10) return false;
+  return /^#[A-Z0-9]{6,9}$/.test(trimmed);
 }
 
 export function toFarmTagKey(raw: string): string {

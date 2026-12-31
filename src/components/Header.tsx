@@ -7,6 +7,7 @@ export type ActiveSection = 'home' | 'accounts' | 'services' | 'orders' | 'admin
 interface HeaderProps {
   brand: string;
   cartCount: number;
+  cartBump?: boolean;
   isAdmin: boolean;
   adminBadgeCount?: number;
   isSignedIn: boolean;
@@ -21,6 +22,7 @@ interface HeaderProps {
 export function Header({
   brand,
   cartCount,
+  cartBump = false,
   isAdmin,
   adminBadgeCount = 0,
   isSignedIn,
@@ -119,14 +121,19 @@ export function Header({
           </button>
           <button
             type="button"
+            data-cart-target="true"
             onClick={onOpenCart}
             aria-label={t('Giỏ hàng', 'Cart')}
-            className="inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 h-8 sm:h-9 text-sm font-semibold text-white bg-gradient-to-r from-[#1E6B43] to-[#0D9488] rounded-xl hover:opacity-95 shadow-sm transition-all whitespace-nowrap shrink-0 cursor-pointer"
+            className={`relative inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 h-8 sm:h-9 text-sm font-semibold text-white bg-gradient-to-r from-[#1E6B43] to-[#0D9488] rounded-xl hover:opacity-95 shadow-sm transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+              cartBump ? 'animate-cart-pop' : ''
+            }`}
           >
             <ShoppingBag className="w-4 h-4 shrink-0" />
             <span className="hidden sm:inline">{t('Giỏ hàng', 'Cart')}</span>
             {cartCount > 0 && (
-              <span className="font-mono text-[11px] sm:text-xs tabular-nums opacity-95">({cartCount})</span>
+              <span className="absolute -top-1.5 -right-1.5 inline-flex min-w-[19px] h-[19px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-extrabold text-white ring-2 ring-white tabular-nums shadow-sm">
+                {cartCount > 99 ? '99+' : cartCount}
+              </span>
             )}
           </button>
           <button

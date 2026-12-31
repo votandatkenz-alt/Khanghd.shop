@@ -1,5 +1,6 @@
-import { ADMIN_EMAIL, isAdminToken, sendJson, verifyBearerToken } from '../sepay/_shared.js';
+import { ADMIN_EMAIL, sendJson } from '../sepay/_shared.js';
 import {
+  authenticateRequest,
   extractSafeErrorDetail,
   getSupabaseServerConfig,
   readJsonBodyLarge,
@@ -14,8 +15,8 @@ export default async function handler(req, res) {
     return;
   }
 
-  const fbAuth = await verifyBearerToken(req);
-  if (!fbAuth.token || !isAdminToken(fbAuth.token)) {
+  const auth = await authenticateRequest(req);
+  if (auth.kind === 'none' || auth.kind === 'invalid' || !auth.isAdmin) {
     sendJson(res, 403, {
       error: 'Chỉ quản trị viên mới có quyền xóa tài khoản khách và thiết lập lại đồng bộ.',
     });

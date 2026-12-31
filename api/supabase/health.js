@@ -1,12 +1,13 @@
-import { isAdminToken, sendJson, verifyBearerToken } from '../sepay/_shared.js';
+import { sendJson } from '../sepay/_shared.js';
 import {
+  authenticateRequest,
   extractSafeErrorDetail,
   getSupabaseServerConfig,
   inspectSupabaseKeyKind,
   supabaseRestFetch,
 } from './_shared.js';
 
-const COUNT_TABLES = ['accounts', 'services', 'orders', 'user_accounts', 'active_farm_tags'];
+const COUNT_TABLES = ['accounts', 'services', 'orders', 'user_accounts', 'active_farm_tags', 'chat_threads', 'profiles'];
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') {
@@ -14,12 +15,12 @@ export default async function handler(req, res) {
     return;
   }
 
-  const authResult = await verifyBearerToken(req);
-  if (!authResult.token) {
-    sendJson(res, authResult.status ?? 401, { error: authResult.error ?? 'Unauthorized' });
+  const authResult = await authenticateRequest(req);
+  if (authResult.kind === 'none' || authResult.kind === 'invalid' || !authResult.user) {
+    sendJson(res, 401, { error: 'Vui lòng đăng nhập quản trị để kiểm tra kết nối.' });
     return;
   }
-  if (!isAdminToken(authResult.token)) {
+  if (!authResult.isAdmin) {
     sendJson(res, 403, { error: 'Chỉ quản trị viên mới có quyền kiểm tra kết nối Supabase.' });
     return;
   }

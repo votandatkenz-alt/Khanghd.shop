@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Minus, Plus, ShoppingBag } from 'lucide-react';
+import { Minus, Plus, ShoppingBag, Zap } from 'lucide-react';
 import type { ServicePackage, SiteImageMap } from '../types/store';
 import {
   formatVND,
@@ -16,7 +16,8 @@ interface FoodAndMaterialsSectionsProps {
   services: ServicePackage[];
   siteImages: SiteImageMap;
   loading: boolean;
-  onAddService: (pkg: ServicePackage, quantity: number) => void;
+  onAddService: (pkg: ServicePackage, quantity: number, sourceEl?: HTMLElement | null) => void;
+  onBuyNowService: (pkg: ServicePackage, quantity: number, sourceEl?: HTMLElement | null) => void;
 }
 
 export function FoodAndMaterialsSections({
@@ -24,6 +25,7 @@ export function FoodAndMaterialsSections({
   siteImages,
   loading,
   onAddService,
+  onBuyNowService,
 }: FoodAndMaterialsSectionsProps) {
   const [qtyMap, setQtyMap] = useState<Record<string, number>>({});
 
@@ -150,8 +152,6 @@ export function FoodAndMaterialsSections({
                   </div>
                   <div className="p-2.5 sm:p-5 flex-1 flex flex-col min-w-0">
                     <div className="flex flex-wrap items-center gap-1 sm:gap-2 text-[10px] sm:text-xs text-[#526056] mb-1 sm:mb-1.5">
-                      <span className="font-mono font-semibold text-[#18241C] truncate">{pkg.code}</span>
-                      <span aria-hidden="true" className="hidden sm:inline">·</span>
                       <span className="text-[#9A660C] font-semibold">
                         {isSmallCombo ? pkg.unitLabel : 'LV 100+'}
                       </span>
@@ -208,19 +208,34 @@ export function FoodAndMaterialsSections({
                             <Plus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                           </button>
                         </div>
-                        <button
-                          type="button"
-                          disabled={!inStock}
-                          onClick={() => onAddService(pkg, qty)}
-                          className={`flex-1 inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-white rounded-lg sm:rounded-xl transition-all whitespace-nowrap ${
-                            inStock
-                              ? 'bg-gradient-to-r from-[#EA580C] to-[#F59E0B] hover:opacity-95 shadow-xs cursor-pointer'
-                              : 'bg-slate-400 cursor-not-allowed'
-                          }`}
-                        >
-                          <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                          <span>{inStock ? 'Mua' : 'Hết hàng'}</span>
-                        </button>
+                        <div className="grid grid-cols-2 gap-1.5 flex-1">
+                          <button
+                            type="button"
+                            disabled={!inStock}
+                            onClick={(e) => onAddService(pkg, qty, e.currentTarget)}
+                            className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold rounded-lg sm:rounded-xl border transition-all whitespace-nowrap ${
+                              inStock
+                                ? 'bg-[#FFF7ED] text-[#C2410C] border-[#FB923C]/50 hover:bg-[#FFEDD5] cursor-pointer'
+                                : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                            }`}
+                          >
+                            <ShoppingBag className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                            <span>{inStock ? 'Thêm giỏ' : 'Hết'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!inStock}
+                            onClick={(e) => onBuyNowService(pkg, qty, e.currentTarget)}
+                            className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold text-white rounded-lg sm:rounded-xl transition-all whitespace-nowrap ${
+                              inStock
+                                ? 'bg-gradient-to-r from-[#EA580C] to-[#F59E0B] hover:opacity-95 shadow-xs cursor-pointer'
+                                : 'bg-slate-400 cursor-not-allowed'
+                            }`}
+                          >
+                            <Zap className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                            <span>{inStock ? 'Mua ngay' : 'Hết'}</span>
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -308,23 +323,36 @@ export function FoodAndMaterialsSections({
                     const matPct = Math.max(0, Math.min(90, Math.round(group.pkg.discountPercent ?? 0)));
                     const matPrice = getDiscountedPrice(group.pkg.price, matPct);
                     return (
-                      <button
-                        type="button"
-                        disabled={!matInStock}
-                        onClick={() => onAddService(group.pkg!, 1)}
-                        className={`mt-auto w-full inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-4 py-1.5 sm:py-2.5 text-[10px] sm:text-xs font-semibold text-white rounded-lg sm:rounded-xl transition-all ${
-                          matInStock
-                            ? `bg-gradient-to-r hover:opacity-95 shadow-xs cursor-pointer ${matTheme.btn}`
-                            : 'bg-slate-400 cursor-not-allowed'
-                        }`}
-                      >
-                        <ShoppingBag className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                        <span className="font-price truncate">
-                          {matInStock
-                            ? `${formatVND(matPrice)}${matPct > 0 ? ` -${matPct}%` : ''}`
-                            : 'Hết hàng'}
-                        </span>
-                      </button>
+                      <div className="mt-auto grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          disabled={!matInStock}
+                          onClick={(e) => onAddService(group.pkg!, 1, e.currentTarget)}
+                          className={`inline-flex items-center justify-center gap-1 px-2 py-2 text-[10px] sm:text-xs font-bold rounded-lg sm:rounded-xl border transition-all ${
+                            matInStock
+                              ? 'bg-[#F7F8F5] text-[#18241C] border-[#DCE7DF] hover:bg-[#EFF2EC] cursor-pointer'
+                              : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                          }`}
+                        >
+                          <ShoppingBag className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                          <span className="truncate">{matInStock ? 'Thêm giỏ' : 'Hết'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!matInStock}
+                          onClick={(e) => onBuyNowService(group.pkg!, 1, e.currentTarget)}
+                          className={`inline-flex items-center justify-center gap-1 px-2 py-2 text-[10px] sm:text-xs font-bold text-white rounded-lg sm:rounded-xl transition-all ${
+                            matInStock
+                              ? `bg-gradient-to-r hover:opacity-95 shadow-xs cursor-pointer ${matTheme.btn}`
+                              : 'bg-slate-400 cursor-not-allowed'
+                          }`}
+                        >
+                          <Zap className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                          <span className="font-price truncate">
+                            {matInStock ? formatVND(matPrice) : 'Hết'}
+                          </span>
+                        </button>
+                      </div>
                     );
                   })()}
                 </div>

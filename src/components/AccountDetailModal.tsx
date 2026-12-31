@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, ShieldCheck, ShieldOff, ShoppingBag, X, ZoomIn } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Image as ImageIcon, ShieldCheck, ShieldOff, ShoppingBag, X, Zap, ZoomIn } from 'lucide-react';
 import type { HayDayAccount, ShopSettings, SiteImageMap } from '../types/store';
 import {
   DEFAULT_FARM_INFO_LINES,
@@ -19,16 +19,20 @@ interface AccountDetailModalProps {
   account: HayDayAccount | null;
   siteImages: SiteImageMap;
   shopSettings?: ShopSettings;
+  showIllustrationLabel?: boolean;
   onClose: () => void;
-  onAddToCart: (account: HayDayAccount) => void;
+  onAddToCart: (account: HayDayAccount, sourceEl?: HTMLElement | null) => void;
+  onBuyNow: (account: HayDayAccount, sourceEl?: HTMLElement | null) => void;
 }
 
 export function AccountDetailModal({
   account,
   siteImages,
-  shopSettings,
+  shopSettings: _shopSettings,
+  showIllustrationLabel = true,
   onClose,
   onAddToCart,
+  onBuyNow,
 }: AccountDetailModalProps) {
   const [activeIdx, setActiveIdx] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
@@ -78,19 +82,19 @@ export function AccountDetailModal({
         <div className="grid grid-cols-1 md:grid-cols-12">
           {/* Left media gallery column */}
           <div className="md:col-span-5 bg-[#EFF2EC] flex flex-col">
-            <div className="relative flex-1 min-h-[220px] md:min-h-[320px] bg-[#F4F6F2] flex items-center justify-center overflow-hidden p-2.5 sm:p-3">
+            <div className="relative aspect-[4/3] w-full bg-[#F4F6F2] flex items-center justify-center overflow-hidden">
               <button
                 type="button"
                 aria-label="Xem ảnh kích thước gốc"
                 onClick={() => setLightboxOpen(true)}
-                className="w-full flex items-center justify-center cursor-zoom-in focus:outline-none"
+                className="w-full h-full flex items-center justify-center cursor-zoom-in focus:outline-none"
               >
                 <SafeImage
                   key={images[safeIdx]}
                   src={images[safeIdx]}
                   alt={`${account.title} - ảnh ${safeIdx + 1}`}
                   fallbackLabel={`${account.code} · Level ${account.level}`}
-                  className="max-w-full max-h-[55vh] md:max-h-[65vh] w-auto h-auto object-contain rounded-lg"
+                  className="w-full h-full object-cover"
                 />
               </button>
               <button
@@ -125,6 +129,12 @@ export function AccountDetailModal({
                 </>
               )}
             </div>
+            {showIllustrationLabel && (
+              <div className="flex items-center justify-center gap-1.5 px-3 py-1.5 bg-[#F7F8F5] border-t border-[#E2E6DF] text-[11px] font-medium text-[#526056]">
+                <ImageIcon className="w-3.5 h-3.5 text-[#1E6B43] shrink-0" />
+                <span>Ảnh minh họa</span>
+              </div>
+            )}
             {hasMultipleImages && (
               <div className="grid grid-cols-3 gap-2 p-2.5 bg-white border-t border-[#E2E6DF]">
                 {images.map((src, idx) => (
@@ -339,27 +349,42 @@ export function AccountDetailModal({
               )}
             </div>
 
-            <div className="mt-auto flex flex-wrap items-center gap-2.5">
+            <div className="mt-auto grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 disabled={!isAvailable}
-                onClick={() => {
-                  onAddToCart(account);
-                  onClose();
+                onClick={(e) => {
+                  onAddToCart(account, e.currentTarget);
                 }}
-                className={`flex-1 min-w-[120px] inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                className={`sm:flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-3 text-xs sm:text-sm font-bold rounded-xl border transition-colors whitespace-nowrap ${
                   isAvailable
-                    ? 'bg-[#1E6B43] text-white hover:bg-[#175535] cursor-pointer'
-                    : 'bg-[#EFF2EC] text-[#78857C] cursor-not-allowed'
+                    ? 'bg-[#E8F3EC] text-[#145333] border-[#1E6B43]/30 hover:bg-[#d8ebdf] cursor-pointer'
+                    : 'bg-[#EFF2EC] text-[#78857C] border-[#E2E6DF] cursor-not-allowed'
                 }`}
               >
                 <ShoppingBag className="w-4 h-4 shrink-0" />
-                <span>{isAvailable ? 'Thêm vào giỏ' : statusLabel}</span>
+                <span>{isAvailable ? 'Thêm giỏ hàng' : statusLabel}</span>
+              </button>
+              <button
+                type="button"
+                disabled={!isAvailable}
+                onClick={(e) => {
+                  onBuyNow(account, e.currentTarget);
+                  onClose();
+                }}
+                className={`sm:flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-3 text-xs sm:text-sm font-bold rounded-xl transition-colors whitespace-nowrap ${
+                  isAvailable
+                    ? 'bg-gradient-to-r from-[#1E6B43] to-[#0D9488] text-white hover:opacity-95 cursor-pointer'
+                    : 'bg-[#EFF2EC] text-[#78857C] cursor-not-allowed'
+                }`}
+              >
+                <Zap className="w-4 h-4 shrink-0" />
+                <span>{isAvailable ? 'Mua ngay' : statusLabel}</span>
               </button>
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-3 text-sm font-semibold text-[#526056] border border-[#E2E6DF] rounded-lg hover:bg-[#EFF2EC] hover:text-[#18241C] transition-colors whitespace-nowrap cursor-pointer"
+                className="col-span-2 sm:col-span-1 px-4 py-3 text-sm font-semibold text-[#526056] border border-[#E2E6DF] rounded-xl hover:bg-[#EFF2EC] hover:text-[#18241C] transition-colors whitespace-nowrap cursor-pointer"
               >
                 Đóng
               </button>

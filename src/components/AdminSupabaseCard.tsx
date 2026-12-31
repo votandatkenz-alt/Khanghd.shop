@@ -1,23 +1,21 @@
 import { useCallback, useState } from 'react';
-import { doc, getDoc } from 'firebase/firestore';
 import {
   AlertTriangle,
   CheckCircle2,
   CloudUpload,
   Database,
+  Download,
   RefreshCw,
   Trash2,
   Users,
 } from 'lucide-react';
-import { auth, db } from '../lib/firebase';
-import { ADMIN_EMAIL, toFarmTagKey } from '../lib/format';
+import { auth as fbAuth } from '../lib/firebase';
 import {
-  fetchAccounts,
-  fetchAllOrdersForAdmin,
-  fetchServicePackages,
-  fetchShopSettings,
-  fetchSiteImages,
-} from '../lib/firestoreStore';
+  downloadBackupJson,
+  readAllFirestoreDataForMigration,
+} from '../lib/firestoreBackup';
+import { ADMIN_EMAIL } from '../lib/format';
+import { getSupabaseAccessToken } from '../lib/supabaseSdk';
 import {
   adminDeleteSupabaseUser,
   adminFetchSupabaseUsers,
@@ -34,6 +32,12 @@ interface HealthResult {
 }
 
 const CHUNK_SIZE = 25;
+
+async function getBestAdminToken(): Promise<string | null> {
+  const sbToken = await getSupabaseAccessToken();
+  if (sbToken) return sbToken;
+  return (await fbAuth.currentUser?.getIdToken().catch(() => null)) ?? null;
+}
 
 async function postSyncBatch(token: string, table: string, rows: unknown[]): Promise<number> {
   if (rows.length === 0) return 0;
@@ -59,6 +63,7 @@ async function postSyncBatch(token: string, table: string, rows: unknown[]): Pro
 
 export function AdminSupabaseCard() {
   const [checking, setChecking] = useState(false);
+  const [backingUp, setBackingUp] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [loadingUsers, setLoadingUsers] = useState(false);
@@ -70,15 +75,14 @@ export function AdminSupabaseCard() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const checkHealth = useCallback(async () => {
-    const user = auth.currentUser;
-    if (!user) {
+    const token = await getBestAdminToken();
+    if (!token) {
       setErrorMsg('Vui lòng đăng nhập lại tài khoản quản trị.');
       return;
     }
     setChecking(true);
     setErrorMsg(null);
     try {
-      const token = await user.getIdToken();
       const resp = await fetch('/api/supabase/health', {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -104,15 +108,14 @@ export function AdminSupabaseCard() {
   }, []);
 
   const loadSupabaseUsers = useCallback(async () => {
-    const user = auth.currentUser;
-    if (!user) {
+    const token = await getBestAdminToken();
+    if (!token) {
       setErrorMsg('Vui lòng đăng nhập lại tài khoản quản trị.');
       return;
     }
     setLoadingUsers(true);
     setErrorMsg(null);
     try {
-      const token = await user.getIdToken();
       const res = await adminFetchSupabaseUsers(token);
       if (res.error) {
         setErrorMsg(res.error);
@@ -129,10 +132,9 @@ export function AdminSupabaseCard() {
       setErrorMsg('Không thể xóa tài khoản quản trị viên (Admin).');
       return;
     }
-    const user = auth.currentUser;
-    if (!user) return;
+    const token = await getBestAdminToken();
+    if (!token) return;
     setErrorMsg(null);
-    const token = await user.getIdToken();
     const res = await adminDeleteSupabaseUser(token, target.id);
     if (!res.ok) {
       setErrorMsg(res.error || 'Không xóa được tài khoản.');
@@ -143,95 +145,46 @@ export function AdminSupabaseCard() {
     await checkHealth();
   };
 
-  const syncCleanDataToSupabase = async (token: string): Promise<string[]> => {
-    const [accounts, services, settings, siteImages, orders] = await Promise.all([
-      fetchAccounts(),
-      fetchServicePackages(),
-      fetchShopSettings(),
-      fetchSiteImages(),
-      fetchAllOrdersForAdmin(),
-    ]);
-
-    // orderLookups & activeFarmTags forbid collection list queries (allow list: if false)
-    // in firestore.rules, so fetch individual docs by key using allowed getDoc calls.
-    const lookupByCode = new Map<string, Record<string, unknown>>();
-    const uniqueOrderCodes = Array.from(
-      new Set(
-        orders
-          .map((o) => String(o.orderCode || '').trim().toUpperCase().replace(/^#+/, ''))
-          .filter((code) => /^[A-Za-z0-9_-]{1,128}$/.test(code))
-      )
-    );
-    for (let i = 0; i < uniqueOrderCodes.length; i += 20) {
-      const slice = uniqueOrderCodes.slice(i, i + 20);
-      await Promise.all(
-        slice.map(async (code) => {
-          try {
-            const snap = await getDoc(doc(db, 'orderLookups', code));
-            if (snap.exists()) {
-              lookupByCode.set(code, snap.data() as Record<string, unknown>);
-            }
-          } catch {
-            // Skip unreadable lookup doc without aborting sync
-          }
-        })
+  const handleExportBackup = async () => {
+    setBackingUp(true);
+    setErrorMsg(null);
+    setStatusMsg('Đang xuất toàn bộ dữ liệu Firestore để sao lưu an toàn...');
+    try {
+      const backup = await readAllFirestoreDataForMigration();
+      downloadBackupJson(backup);
+      const summary = Object.entries(backup.counts)
+        .filter(([, n]) => n > 0)
+        .map(([k, n]) => `${k}: ${n}`)
+        .join(' · ');
+      setStatusMsg(`Đã tải file sao lưu JSON! (${summary || '0 bản ghi'}). Dữ liệu Firestore vẫn được giữ nguyên.`);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Không thể sao lưu Firestore lúc này. Hãy đảm bảo bạn đang đăng nhập email quản trị.'
       );
+    } finally {
+      setBackingUp(false);
     }
+  };
 
-    const mergedOrders = orders.map((o) => {
-      const cleanCode = String(o.orderCode || '').trim().toUpperCase().replace(/^#+/, '');
-      const lk = lookupByCode.get(cleanCode);
-      return {
-        ...o,
-        sourceType: o.note?.includes('bên ngoài') ? 'guest_external' : 'registered',
-        createdByAdmin: Boolean(o.note?.includes('bên ngoài')),
-        startDateText: typeof lk?.startDateText === 'string' ? lk.startDateText : '',
-        endDateText: typeof lk?.endDateText === 'string' ? lk.endDateText : '',
-        totalDays: typeof lk?.totalDays === 'number' ? lk.totalDays : 0,
-      };
-    });
-
-    const uniqueTagKeys = Array.from(
-      new Set(
-        orders
-          .flatMap((o) => String(o.farmTag || '').split(/[,;\s]+/))
-          .map((part) => toFarmTagKey(part))
-          .filter((k) => /^[A-Z0-9]{3,24}$/.test(k))
-      )
-    );
-    const tagRows: Array<Record<string, unknown>> = [];
-    for (let i = 0; i < uniqueTagKeys.length; i += 20) {
-      const slice = uniqueTagKeys.slice(i, i + 20);
-      await Promise.all(
-        slice.map(async (tagKey) => {
-          try {
-            const snap = await getDoc(doc(db, 'activeFarmTags', tagKey));
-            if (snap.exists()) {
-              tagRows.push({ tagKey: snap.id, ...snap.data() });
-            }
-          } catch {
-            // Skip unreadable tag doc without aborting sync
-          }
-        })
-      );
-    }
-
-    const siteImageRows = Object.entries(siteImages)
-      .filter(([, url]) => typeof url === 'string' && url.trim().length > 0)
-      .map(([imageKey, imageUrl]) => ({ imageKey, imageUrl }));
-
+  const syncAllDataToSupabase = async (token: string): Promise<string[]> => {
+    const backup = await readAllFirestoreDataForMigration();
     const steps: Array<[string, string, unknown[]]> = [
-      ['accounts', 'Acc kho', accounts],
-      ['services', 'Gói dịch vụ', services],
-      ['shop_settings', 'Cài đặt shop', settings ? [{ ...settings, walletPaymentEnabled: false }] : []],
-      ['site_images', 'Ảnh giao diện', siteImageRows],
-      ['orders', 'Đơn hàng', mergedOrders],
-      ['active_farm_tags', 'Tag theo dõi', tagRows],
+      ['accounts', 'Acc kho', backup.data.accounts],
+      ['services', 'Gói dịch vụ', backup.data.services],
+      ['shop_settings', 'Cài đặt shop', backup.data.shop_settings],
+      ['site_images', 'Ảnh giao diện', backup.data.site_images],
+      ['orders', 'Đơn hàng', backup.data.orders],
+      ['active_farm_tags', 'Tag theo dõi', backup.data.active_farm_tags],
+      ['chat_threads', 'Hội thoại tin nhắn', backup.data.chat_threads],
+      ['chat_messages', 'Tin nhắn chi tiết', backup.data.chat_messages],
     ];
 
     const summaryParts: string[] = [];
     for (const [table, label, rows] of steps) {
-      setStatusMsg(`Đang đồng bộ ${label} (${rows.length})...`);
+      if (rows.length === 0) continue;
+      setStatusMsg(`Đang chuyển ${label} (${rows.length}) sang Supabase...`);
       const synced = await postSyncBatch(token, table, rows);
       if (synced > 0) {
         summaryParts.push(`${label}: ${synced}`);
@@ -241,20 +194,19 @@ export function AdminSupabaseCard() {
   };
 
   const runFullSync = async () => {
-    const user = auth.currentUser;
-    if (!user) {
+    const token = await getBestAdminToken();
+    if (!token) {
       setErrorMsg('Vui lòng đăng nhập lại tài khoản quản trị.');
       return;
     }
     setSyncing(true);
     setErrorMsg(null);
-    setStatusMsg('Đang đọc dữ liệu sạch từ Firestore...');
+    setStatusMsg('Đang đọc dữ liệu từ Firestore (không xoá dữ liệu gốc)...');
     try {
-      const token = await user.getIdToken();
-      const summaryParts = await syncCleanDataToSupabase(token);
+      const summaryParts = await syncAllDataToSupabase(token);
       setStatusMsg(
         summaryParts.length > 0
-          ? `Đồng bộ hoàn tất! ${summaryParts.join(' · ')}`
+          ? `Chuyển đổi hoàn tất! ${summaryParts.join(' · ')}. Dữ liệu Firestore gốc vẫn được giữ nguyên an toàn.`
           : 'Đồng bộ xong (chưa có dữ liệu mới).'
       );
       await checkHealth();
@@ -266,35 +218,29 @@ export function AdminSupabaseCard() {
   };
 
   const runResetCustomersAndResync = async () => {
-    const user = auth.currentUser;
-    if (!user) {
+    const token = await getBestAdminToken();
+    if (!token) {
       setErrorMsg('Vui lòng đăng nhập lại tài khoản quản trị.');
       return;
     }
     if (confirmText.trim().toUpperCase() !== 'XAC NHAN') {
-      setErrorMsg('Vui lòng nhập chính xác "XAC NHAN" để thực hiện xóa tài khoản khách.');
+      setErrorMsg('Vui lòng nhập chính xác "XAC NHAN" để thực hiện.');
       return;
     }
     setResetting(true);
     setErrorMsg(null);
-    setStatusMsg('Đang xóa tài khoản khách trên Supabase (giữ nguyên Admin)...');
+    setStatusMsg('Đang xóa tài khoản khách cũ trên Supabase (giữ nguyên Admin)...');
     try {
-      const token = await user.getIdToken();
-
-      // 1) Reset customer accounts & legacy wallet/topup tables on Supabase
       const resetRes = await adminResetSupabaseCustomers(token, 'XAC NHAN');
       if (!resetRes.ok) {
         throw new Error(resetRes.error || 'Không thể đặt lại tài khoản trên Supabase.');
       }
-
-      // 2) Re-sync clean catalog & orders to Supabase (legacy Firestore wallet/topup
-      // collections are immutable per firestore.rules so client SDK cannot delete them)
-      setStatusMsg('Đang đồng bộ lại Acc kho, Dịch vụ & Đơn hàng sang Supabase...');
-      const summaryParts = await syncCleanDataToSupabase(token);
+      setStatusMsg('Đang đồng bộ lại toàn bộ dữ liệu sang Supabase...');
+      const summaryParts = await syncAllDataToSupabase(token);
       setConfirmResetOpen(false);
       setConfirmText('');
       setStatusMsg(
-        `Đã đặt lại xong! Xóa ${resetRes.deletedCustomerAccounts ?? 0} tài khoản khách Supabase (giữ nguyên Admin). Đồng bộ: ${summaryParts.join(' · ') || 'OK'}.`
+        `Hoàn tất! Xóa ${resetRes.deletedCustomerAccounts ?? 0} tài khoản khách cũ (giữ Admin). Đồng bộ: ${summaryParts.join(' · ') || 'OK'}.`
       );
       await Promise.all([checkHealth(), loadSupabaseUsers()]);
     } catch (err) {
@@ -309,16 +255,35 @@ export function AdminSupabaseCard() {
       <div>
         <p className="text-sm font-bold text-[#14532D] inline-flex items-center gap-1.5">
           <Database className="w-4 h-4 text-[#16A34A]" />
-          <span>Supabase: Tài khoản &amp; Đơn hàng</span>
+          <span>Supabase: Sao lưu &amp; Chuyển dữ liệu từ Firestore</span>
         </p>
         <p className="text-xs text-[#526056] mt-0.5 leading-relaxed">
-          Hệ thống đã bỏ tích hợp nạp tiền/ví. Tài khoản khách và đơn hàng mới được lưu trên
-          Supabase PostgreSQL; tài khoản Quản trị viên (<strong>{ADMIN_EMAIL}</strong>) luôn được
-          giữ nguyên.
+          Toàn bộ trang web đã chuyển sang chạy trên <strong>Supabase (Auth + Database + Storage + Realtime)</strong>.
+          Dùng nút <strong>Sao lưu JSON</strong> trước khi chuyển dữ liệu; Firestore gốc luôn được giữ nguyên an toàn.
         </p>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => void handleExportBackup()}
+          disabled={backingUp || syncing || resetting}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#1D4E89] bg-[#EFF6FF] border border-[#93C5FD] rounded-lg hover:bg-[#DBEAFE] disabled:opacity-60 cursor-pointer"
+        >
+          <Download className="w-3.5 h-3.5" />
+          <span>{backingUp ? 'Đang xuất...' : '1. Sao lưu Firestore (.json)'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void runFullSync()}
+          disabled={syncing || backingUp || checking || resetting}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#1E6B43] rounded-lg hover:bg-[#175535] disabled:opacity-60 cursor-pointer"
+        >
+          <CloudUpload className="w-3.5 h-3.5" />
+          <span>{syncing ? 'Đang chuyển...' : '2. Chuyển toàn bộ sang Supabase'}</span>
+        </button>
+
         <button
           type="button"
           onClick={() => void checkHealth()}
@@ -327,16 +292,6 @@ export function AdminSupabaseCard() {
         >
           <RefreshCw className={`w-3.5 h-3.5 ${checking ? 'animate-spin' : ''}`} />
           <span>{checking ? 'Đang kiểm tra...' : 'Kiểm tra kết nối'}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => void runFullSync()}
-          disabled={syncing || checking || resetting}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#1E6B43] rounded-lg hover:bg-[#175535] disabled:opacity-60 cursor-pointer"
-        >
-          <CloudUpload className="w-3.5 h-3.5" />
-          <span>{syncing ? 'Đang đồng bộ...' : 'Đồng bộ Acc, Dịch vụ & Đơn'}</span>
         </button>
 
         <button
@@ -360,7 +315,7 @@ export function AdminSupabaseCard() {
           className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#991B1B] bg-[#FEF2F2] border border-[#FCA5A5] rounded-lg hover:bg-[#FEE2E2] disabled:opacity-60 cursor-pointer"
         >
           <Trash2 className="w-3.5 h-3.5" />
-          <span>Xóa TK khách (giữ Admin) &amp; Đồng bộ lại</span>
+          <span>Dọn TK khách cũ &amp; Đồng bộ lại</span>
         </button>
       </div>
 
@@ -369,14 +324,8 @@ export function AdminSupabaseCard() {
           <p className="font-bold text-[#991B1B] flex items-start gap-1.5">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>
-              Thao tác này sẽ xóa toàn bộ tài khoản khách trên Supabase (chỉ giữ vai trò Admin{' '}
-              {ADMIN_EMAIL}), dọn dữ liệu ví/nạp tiền cũ và đồng bộ lại Acc, Dịch vụ &amp; Đơn hàng.
+              Thao tác này chỉ xóa tài khoản khách legacy trong bảng user_accounts của Supabase (giữ Admin {ADMIN_EMAIL}) và đồng bộ lại toàn bộ dữ liệu từ Firestore.
             </span>
-          </p>
-          <p className="text-[#7F1D1D] leading-relaxed">
-            Lưu ý: Nếu muốn xóa luôn user khách cũ trong Firebase Auth, bạn vào{' '}
-            <strong>Firebase Console → Authentication → Users</strong> rồi xóa thủ công (chừa{' '}
-            {ADMIN_EMAIL}).
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <input
@@ -392,7 +341,7 @@ export function AdminSupabaseCard() {
               onClick={() => void runResetCustomersAndResync()}
               className="px-4 py-1.5 rounded-lg bg-[#DC2626] text-white font-bold hover:bg-[#B91C1C] disabled:opacity-50 cursor-pointer"
             >
-              {resetting ? 'Đang xử lý...' : 'Xác nhận xóa & đồng bộ lại'}
+              {resetting ? 'Đang xử lý...' : 'Xác nhận'}
             </button>
             <button
               type="button"
@@ -429,7 +378,8 @@ export function AdminSupabaseCard() {
               <span>Acc kho: <strong>{health.counts.accounts ?? 0}</strong></span>
               <span>Dịch vụ: <strong>{health.counts.services ?? 0}</strong></span>
               <span>Đơn hàng: <strong>{health.counts.orders ?? 0}</strong></span>
-              <span>Tài khoản: <strong>{health.counts.user_accounts ?? 0}</strong></span>
+              <span>Hội thoại: <strong>{health.counts.chat_threads ?? 0}</strong></span>
+              <span>Hồ sơ Auth: <strong>{health.counts.profiles ?? 0}</strong></span>
               <span>Tag theo dõi: <strong>{health.counts.active_farm_tags ?? 0}</strong></span>
             </div>
           )}
@@ -439,7 +389,7 @@ export function AdminSupabaseCard() {
       {sbUsers && (
         <div className="rounded-xl border border-[#DCE7DF] bg-white p-3 space-y-2 text-xs">
           <p className="font-bold text-[#18241C]">
-            Danh sách tài khoản trên Supabase ({sbUsers.length})
+            Danh sách tài khoản legacy ({sbUsers.length})
           </p>
           {sbUsers.length === 0 ? (
             <p className="text-[#526056]">Chưa có tài khoản nào.</p>

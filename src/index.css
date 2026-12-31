@@ -230,6 +230,49 @@ html.dark .brand-shimmer {
   }
 }
 
+/* Prevent iOS Safari & mobile browsers from zooming in when focusing inputs */
+@media (max-width: 767px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+@keyframes cart-pop {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.26);
+  }
+  65% {
+    transform: scale(0.94);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-cart-pop {
+  animation: cart-pop 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes bubble-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.75);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-bubble-pop {
+  animation: bubble-pop 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 /* Global Dark Theme (toggled via html.dark) — Pure dark backgrounds, crisp bright text */
 html.dark {
   color-scheme: dark;

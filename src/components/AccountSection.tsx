@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, Images, ShieldCheck, ShieldOff, ShoppingBag } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Image as ImageIcon, Images, ShieldCheck, ShieldOff, ShoppingBag, Zap } from 'lucide-react';
 import type { HayDayAccount, ShopSettings, SiteImageMap } from '../types/store';
 import {
   DEFAULT_FARM_INFO_LINES,
@@ -19,10 +19,12 @@ interface AccountSectionProps {
   accounts: HayDayAccount[];
   siteImages: SiteImageMap;
   shopSettings?: ShopSettings;
+  showIllustrationLabel?: boolean;
   loading: boolean;
   sectionFilter?: 'all' | 'kho_co_do' | 'kho_trong';
   onViewDetail: (account: HayDayAccount) => void;
-  onAddToCart: (account: HayDayAccount) => void;
+  onAddToCart: (account: HayDayAccount, sourceEl?: HTMLElement | null) => void;
+  onBuyNow: (account: HayDayAccount, sourceEl?: HTMLElement | null) => void;
 }
 
 function isEmptyWarehouse(acc: HayDayAccount): boolean {
@@ -36,11 +38,13 @@ function getWarehouseLabel(acc: HayDayAccount): string {
 export function AccountSection({
   accounts,
   siteImages,
-  shopSettings,
+  shopSettings: _shopSettings,
+  showIllustrationLabel = true,
   loading,
   sectionFilter = 'all',
   onViewDetail,
   onAddToCart,
+  onBuyNow,
 }: AccountSectionProps) {
   const [cardImgIdxMap, setCardImgIdxMap] = useState<Record<string, number>>({});
   const [expandedFarmInfoIds, setExpandedFarmInfoIds] = useState<Record<string, boolean>>({});
@@ -142,6 +146,12 @@ export function AccountSection({
             </>
           )}
         </div>
+        {showIllustrationLabel && (
+          <div className="flex items-center justify-center gap-1.5 px-3 py-1.5 bg-[#F7F8F5] border-b border-[#E6EFE8] text-[11px] font-medium text-[#526056]">
+            <ImageIcon className="w-3.5 h-3.5 text-[#1E6B43] shrink-0" />
+            <span>Ảnh minh họa</span>
+          </div>
+        )}
 
         <div className="p-4 sm:p-5 flex-1 flex flex-col min-w-0">
           {/* Quiet unboxed metadata line */}
@@ -317,42 +327,57 @@ export function AccountSection({
             );
           })()}
 
-          <div className="mt-auto flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              {discountPct > 0 && (
-                <div className="flex items-center gap-1.5 text-[11px]">
-                  <span className="font-price text-[#78857C] line-through font-medium">
-                    {formatVND(acc.price)}
-                  </span>
-                  <span className="font-price font-bold text-[#B91C1C] bg-[#FEE2E2] px-1 py-0.5 rounded">
-                    -{discountPct}%
-                  </span>
-                </div>
-              )}
-              <p className="font-price text-lg sm:text-xl font-extrabold text-[#C2410C] leading-tight truncate">
-                {formatVND(finalPrice)}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
+          <div className="mt-auto space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                {discountPct > 0 && (
+                  <div className="flex items-center gap-1.5 text-[11px]">
+                    <span className="font-price text-[#78857C] line-through font-medium">
+                      {formatVND(acc.price)}
+                    </span>
+                    <span className="font-price font-bold text-[#B91C1C] bg-[#FEE2E2] px-1 py-0.5 rounded">
+                      -{discountPct}%
+                    </span>
+                  </div>
+                )}
+                <p className="font-price text-lg sm:text-xl font-extrabold text-[#C2410C] leading-tight truncate">
+                  {formatVND(finalPrice)}
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => onViewDetail(acc)}
-                className="px-3 py-2 text-xs font-semibold text-[#18241C] bg-[#F7F8F5] border border-[#DCE7DF] rounded-xl hover:bg-[#E8F3EC] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="px-3 py-1.5 text-xs font-semibold text-[#18241C] bg-[#F7F8F5] border border-[#DCE7DF] rounded-xl hover:bg-[#E8F3EC] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Chi tiết
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={!isAvailable}
+                onClick={(e) => onAddToCart(acc, e.currentTarget)}
+                className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-bold rounded-xl border transition-all whitespace-nowrap ${
+                  isAvailable
+                    ? 'bg-[#E8F3EC] text-[#145333] border-[#1E6B43]/30 hover:bg-[#d8ebdf] cursor-pointer'
+                    : 'bg-[#EFF2EC] text-[#78857C] border-[#E2E6DF] cursor-not-allowed'
+                }`}
+              >
+                <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                <span>{isAvailable ? 'Thêm giỏ hàng' : 'Hết hàng'}</span>
               </button>
               <button
                 type="button"
                 disabled={!isAvailable}
-                onClick={() => onAddToCart(acc)}
-                className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 ${
+                onClick={(e) => onBuyNow(acc, e.currentTarget)}
+                className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-bold rounded-xl transition-all whitespace-nowrap ${
                   isAvailable
                     ? 'bg-gradient-to-r from-[#1E6B43] to-[#0D9488] text-white hover:opacity-95 shadow-xs cursor-pointer'
                     : 'bg-[#EFF2EC] text-[#78857C] cursor-not-allowed'
                 }`}
               >
-                <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-                <span>{isAvailable ? 'Mua' : 'Hết'}</span>
+                <Zap className="w-3.5 h-3.5 shrink-0" />
+                <span>{isAvailable ? 'Mua ngay' : 'Hết'}</span>
               </button>
             </div>
           </div>

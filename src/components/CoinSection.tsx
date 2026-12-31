@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Coins, Minus, Power, ShoppingBag, Plus } from 'lucide-react';
+import { AlertTriangle, Coins, Minus, Power, ShoppingBag, Plus, Zap } from 'lucide-react';
 import { TEMPLATE_SERVICES } from '../data/catalog';
 import { COIN_TRADE_RULES, formatVND, getDiscountedPrice, getSiteImage, sortByDiscountFirst } from '../lib/format';
 import type { ServicePackage, SiteImageMap } from '../types/store';
@@ -12,7 +12,8 @@ interface CoinSectionProps {
   isAdmin: boolean;
   togglingCoin: boolean;
   onToggleCoinEnabled: () => void;
-  onAddService: (pkg: ServicePackage, quantity: number) => void;
+  onAddService: (pkg: ServicePackage, quantity: number, sourceEl?: HTMLElement | null) => void;
+  onBuyNowService: (pkg: ServicePackage, quantity: number, sourceEl?: HTMLElement | null) => void;
 }
 
 export function CoinSection({
@@ -23,6 +24,7 @@ export function CoinSection({
   togglingCoin,
   onToggleCoinEnabled,
   onAddService,
+  onBuyNowService,
 }: CoinSectionProps) {
   const [qtyMap, setQtyMap] = useState<Record<string, number>>({});
 
@@ -104,7 +106,6 @@ export function CoinSection({
                 <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-start sm:justify-between gap-1 sm:gap-2">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1 text-[10px] sm:text-xs text-[#526056] mb-0.5">
-                      <span className="font-mono font-bold text-[#92400E] truncate">{pkg.code}</span>
                       {isTenM && (
                         <span className="px-1 py-0.5 rounded bg-[#FEF3C7] text-[#B45309] font-bold text-[8px] sm:text-[10px]">
                           TIẾT KIỆM
@@ -161,25 +162,36 @@ export function CoinSection({
                       <Plus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                     </button>
                   </div>
-                  <button
-                    type="button"
-                    disabled={!canBuy}
-                    onClick={() => onAddService(pkg, qty)}
-                    className={`flex-1 inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-sm font-semibold text-white rounded-lg sm:rounded-xl transition-all whitespace-nowrap ${
-                      canBuy
-                        ? `bg-gradient-to-r ${btnGradient} hover:opacity-95 shadow-xs cursor-pointer`
-                        : 'bg-[#9CA3AF] cursor-not-allowed'
-                    }`}
-                  >
-                    <ShoppingBag className="w-3 h-3 sm:w-4 sm:h-4 shrink-0" />
-                    <span className="font-price truncate">
-                      {!coinEnabled
-                        ? 'OFF'
-                        : !pkgInStock
-                        ? 'Hết hàng'
-                        : `Mua ${formatVND(finalPrice * qty)}`}
-                    </span>
-                  </button>
+                  <div className="grid grid-cols-2 gap-1.5 flex-1">
+                    <button
+                      type="button"
+                      disabled={!canBuy}
+                      onClick={(e) => onAddService(pkg, qty, e.currentTarget)}
+                      className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 sm:py-2 text-[10px] sm:text-xs font-bold rounded-lg sm:rounded-xl border transition-all whitespace-nowrap ${
+                        canBuy
+                          ? 'bg-[#FFFBEB] text-[#92400E] border-[#F59E0B]/50 hover:bg-[#FEF3C7] cursor-pointer'
+                          : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                      }`}
+                    >
+                      <ShoppingBag className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                      <span>{!coinEnabled ? 'OFF' : !pkgInStock ? 'Hết' : 'Thêm giỏ'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canBuy}
+                      onClick={(e) => onBuyNowService(pkg, qty, e.currentTarget)}
+                      className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 sm:py-2 text-[10px] sm:text-xs font-bold text-white rounded-lg sm:rounded-xl transition-all whitespace-nowrap ${
+                        canBuy
+                          ? `bg-gradient-to-r ${btnGradient} hover:opacity-95 shadow-xs cursor-pointer`
+                          : 'bg-[#9CA3AF] cursor-not-allowed'
+                      }`}
+                    >
+                      <Zap className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                      <span className="font-price truncate">
+                        {!coinEnabled ? 'OFF' : !pkgInStock ? 'Hết' : 'Mua ngay'}
+                      </span>
+                    </button>
+                  </div>
                 </div>
               </div>
             );

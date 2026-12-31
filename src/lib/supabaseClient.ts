@@ -241,6 +241,22 @@ export async function uploadImageToSupabaseStorage(params: {
   folder: 'accounts' | 'services' | 'site' | 'orders';
   fileNamePrefix?: string;
 }): Promise<{ url: string; usedStorage: boolean }> {
+  // 1) Prefer direct Supabase Storage upload via active Supabase Auth Admin session
+  try {
+    const { uploadImageDirectToSupabaseStorage } = await import('./supabaseSdk');
+    const direct = await uploadImageDirectToSupabaseStorage({
+      dataUrl: params.dataUrl,
+      folder: params.folder,
+      fileNamePrefix: params.fileNamePrefix,
+    });
+    if (direct?.url) {
+      return { url: direct.url, usedStorage: true };
+    }
+  } catch {
+    // Fallback to server upload endpoint
+  }
+
+  // 2) Fallback: server-side upload endpoint using Bearer token
   if (!params.firebaseIdToken) {
     return { url: params.dataUrl, usedStorage: false };
   }

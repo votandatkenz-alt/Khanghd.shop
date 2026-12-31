@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
-import { isAdminToken, sendJson, verifyBearerToken } from '../sepay/_shared.js';
+import { sendJson } from '../sepay/_shared.js';
 import {
+  authenticateRequest,
   extractSafeErrorDetail,
   getSupabaseServerConfig,
   inspectSupabaseKeyKind,
@@ -53,12 +54,12 @@ export default async function handler(req, res) {
     return;
   }
 
-  const authResult = await verifyBearerToken(req);
-  if (!authResult.token) {
-    sendJson(res, authResult.status ?? 401, { error: authResult.error ?? 'Unauthorized' });
+  const authResult = await authenticateRequest(req);
+  if (authResult.kind === 'none' || authResult.kind === 'invalid' || !authResult.user) {
+    sendJson(res, 401, { error: 'Vui lòng đăng nhập quản trị để tải ảnh lên.' });
     return;
   }
-  if (!isAdminToken(authResult.token)) {
+  if (!authResult.isAdmin) {
     sendJson(res, 403, { error: 'Chỉ quản trị viên mới có quyền tải ảnh lên kho lưu trữ.' });
     return;
   }

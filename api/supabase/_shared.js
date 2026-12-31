@@ -225,7 +225,45 @@ export async function authenticateRequest(req) {
     }
   }
 
-  // 2) Otherwise verify Firebase Admin / Auth JWT (3 segments)
+  // 2) Try Supabase Auth JWT verified server-side via /auth/v1/user
+  const cfg = getSupabaseServerConfig();
+  if (cfg.configured && token.split('.').length === 3) {
+    try {
+      const sbUserResp = await fetch(`${cfg.baseUrl}/auth/v1/user`, {
+        method: 'GET',
+        headers: {
+          apikey: cfg.serviceKey,
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      if (sbUserResp.ok) {
+        const sbUser = await sbUserResp.json();
+        if (sbUser && typeof sbUser.id === 'string' && typeof sbUser.email === 'string') {
+          const emailLower = sbUser.email.toLowerCase();
+          const isSbAdmin = emailLower === ADMIN_EMAIL.toLowerCase();
+          return {
+            kind: 'supabase_auth',
+            user: {
+              id: sbUser.id,
+              email: emailLower,
+              displayName: String(
+                sbUser.user_metadata?.display_name ||
+                  sbUser.user_metadata?.full_name ||
+                  emailLower.split('@')[0] ||
+                  ''
+              ).slice(0, 80),
+              role: isSbAdmin ? 'admin' : 'customer',
+            },
+            isAdmin: isSbAdmin,
+          };
+        }
+      }
+    } catch {
+      // Fall through to Firebase Admin token check during migration
+    }
+  }
+
+  // 3) Fallback: verify Firebase Admin / Auth JWT (during one-time migration only)
   const fbResult = await verifyBearerToken(req);
   if (!fbResult.token) return { kind: 'invalid' };
   return {
@@ -527,6 +565,7 @@ export function sanitizeRowForTable(table, raw) {
         wallet_payment_enabled: false,
         min_topup_amount: asBigInt(raw.minTopupAmount, 2000, 1000),
         season_theme: asStr(raw.seasonTheme, 30, 'default'),
+        show_illustration_label: asBool(raw.showIllustrationLabel, true),
         updated_at: asIso(raw.updatedAt),
       };
     }

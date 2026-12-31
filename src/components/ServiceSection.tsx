@@ -1,18 +1,22 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, BookOpen, CalendarClock, Minus, Plus, RefreshCw, ShoppingBag } from 'lucide-react';
+import {
+  AlertTriangle,
+  BookOpen,
+  CalendarClock,
+  RefreshCw,
+  ShoppingBag,
+  Zap,
+} from 'lucide-react';
 import type { ServiceCategory, ServicePackage, SiteImageMap } from '../types/store';
 import { TEMPLATE_SERVICES } from '../data/catalog';
 import {
   formatDateShort,
   formatVND,
-  getDaysInVietnamMonth,
   getDiscountedPrice,
   getInclusiveEndDate,
-  getPackageScheduleNotices,
   getServiceCategoryLabel,
   getServiceDurationDays,
   getServiceImage,
-  getSiteImage,
   getVietnamToday,
   isAfter22hOrBefore7hVN,
   UPGRADE_SERVICE_NOTICE,
@@ -24,8 +28,10 @@ interface ServiceSectionProps {
   siteImages: SiteImageMap;
   loading: boolean;
   activeCategory?: 'all' | ServiceCategory;
+  selectedUpgradeCategory?: 'barn' | 'silo' | 'land' | 'combo_kho' | null;
   onCategoryChange?: (category: 'all' | ServiceCategory) => void;
-  onAddService: (pkg: ServicePackage, quantity: number) => void;
+  onAddService: (pkg: ServicePackage, quantity: number, sourceEl?: HTMLElement | null) => void;
+  onBuyNowService: (pkg: ServicePackage, quantity: number, sourceEl?: HTMLElement | null) => void;
   onOpenRenewals?: () => void;
   onOpenUpgradeGuide?: () => void;
 }
@@ -33,30 +39,26 @@ interface ServiceSectionProps {
 const CORE_TRACKS: Array<{
   category: 'barn' | 'silo' | 'land';
   title: string;
-  description: string;
   materialsList: string;
-  demoImageKey: 'barnShopDemo' | 'siloShopDemo' | 'landShopDemo';
+  friendLine: string;
 }> = [
   {
     category: 'barn',
     title: 'Barn (Nâng kho vật phẩm)',
-    description: 'Nâng sức chứa kho vật phẩm Barn. Hàng add cố định 1acc - Úp tay.',
     materialsList: 'Bu lông, Ván, Băng keo',
-    demoImageKey: 'barnShopDemo',
+    friendLine: 'Shop sẽ gửi kết bạn Lv7 - 10 để qua mua.',
   },
   {
     category: 'silo',
     title: 'Silo (Nâng kho nông sản)',
-    description: 'Nâng sức chứa kho nông sản Silo. Hàng add cố định 1acc - Úp tay.',
     materialsList: 'Đinh, Bảng gỗ, Ốc vít',
-    demoImageKey: 'siloShopDemo',
+    friendLine: 'Shop sẽ gửi kết bạn Lv7 - 10 để qua mua.',
   },
   {
     category: 'land',
     title: 'Land (Mở đất)',
-    description: 'Mở rộng đất nông trại & khu câu cá. Hàng add cố định 1acc - Úp tay.',
     materialsList: 'Sổ đỏ, Búa gỗ, Cọc đất',
-    demoImageKey: 'landShopDemo',
+    friendLine: 'Shop sẽ gửi kết bạn Lv22 - 60 để qua mua.',
   },
 ];
 
@@ -68,8 +70,10 @@ export function ServiceSection({
   siteImages,
   loading,
   activeCategory,
+  selectedUpgradeCategory,
   onCategoryChange,
   onAddService,
+  onBuyNowService,
   onOpenRenewals,
   onOpenUpgradeGuide,
 }: ServiceSectionProps) {
@@ -81,7 +85,6 @@ export function ServiceSection({
     silo: 15,
     land: 15,
   });
-  const [qtyMap, setQtyMap] = useState<Record<string, number>>({});
 
   const catFilter = activeCategory ?? internalCatFilter;
   const setCatFilter = (next: 'all' | ServiceCategory) => {
@@ -123,14 +126,14 @@ export function ServiceSection({
       (s) =>
         s.active &&
         s.category === category &&
-        getServiceDurationDays(s.code, s.unitLabel) === days
+        getServiceDurationDays(s.code, s.unitLabel, s.title) === days
     );
     if (liveMatch) return liveMatch;
 
     const templateMatch = TEMPLATE_SERVICES.find(
       (s) =>
         s.category === category &&
-        getServiceDurationDays(s.code, s.unitLabel) === days
+        getServiceDurationDays(s.code, s.unitLabel, s.title) === days
     );
     if (templateMatch) return templateMatch;
 
@@ -140,10 +143,19 @@ export function ServiceSection({
       code: `${codePrefix}-${days}D`,
       category,
       title: `${getServiceCategoryLabel(category)} · ${days} ngày`,
-      description: 'Hàng add cố định 1acc - Úp tay.',
+      description: '',
       unitLabel: `${days} ngày`,
-      price: days === 1 ? 3000 : category === 'land' ? (days === 15 ? 40000 : 75000) : days === 15 ? 30000 : 50000,
-      etaText: 'Mua từ 7h sáng đến 22h tối cùng ngày',
+      price:
+        days === 1
+          ? 3000
+          : category === 'land'
+          ? days === 15
+            ? 40000
+            : 75000
+          : days === 15
+          ? 30000
+          : 50000,
+      etaText: '7:00 - 22:00 mỗi ngày',
       materialsSummary: '',
       active: true,
       sortOrder: 0,
@@ -151,22 +163,14 @@ export function ServiceSection({
     };
   };
 
-  const getQty = (category: 'barn' | 'silo' | 'land') => qtyMap[category] ?? 1;
-  const setQty = (category: 'barn' | 'silo' | 'land', next: number) => {
-    setQtyMap((prev) => ({
-      ...prev,
-      [category]: Math.max(1, Math.min(20, next)),
-    }));
-  };
-
   return (
     <section
       id="services"
       className="scroll-mt-28 max-w-6xl mx-auto px-4 sm:px-6 py-12 sm:py-16 border-t border-[#E2E6DF]"
     >
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
         <div>
-          <p className="text-xs font-medium text-[#526056] mb-2">Dịch vụ nâng kho &amp; mở đất</p>
+          <p className="text-xs font-medium text-[#526056] mb-1.5">Dịch vụ nâng kho &amp; mở đất</p>
           <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#18241C]">
             Nâng Kho - Mở Đất
           </h2>
@@ -174,13 +178,13 @@ export function ServiceSection({
       </div>
 
       {/* Policy + Schedule & Renewal notice bar */}
-      <div className="mb-8 px-5 py-4 bg-[#E8F3EC]/70 border border-[#1E6B43]/20 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="mb-6 px-4 sm:px-5 py-4 bg-[#E8F3EC]/70 border border-[#1E6B43]/20 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-start gap-2.5 text-sm text-[#18241C]">
           <CalendarClock className="w-4 h-4 text-[#1E6B43] shrink-0 mt-0.5" />
           <div>
-            <p className="font-semibold text-[#145333]">{UPGRADE_SERVICE_NOTICE}</p>
-            <p className="text-xs text-[#526056] mt-0.5">
-              Hệ thống tự động tính lịch theo dương lịch Việt Nam (GMT+7), đúng từng tháng 28/29/30/31 ngày để theo dõi và gia hạn chính xác.
+            <p className="font-semibold text-[#145333] leading-relaxed">{UPGRADE_SERVICE_NOTICE}</p>
+            <p className="text-xs text-[#9A660C] font-semibold mt-1">
+              Barn, Silo, Land chỉ được chọn 1 gói vì game giới hạn lượt mua 89 món/ngày.
             </p>
           </div>
         </div>
@@ -208,21 +212,17 @@ export function ServiceSection({
         </div>
       </div>
 
-      {isLateHours && (() => {
-        const notice = getPackageScheduleNotices(15);
-        return (
-          <div className="mb-6 flex items-start gap-2.5 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-900">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
-            <div className="space-y-0.5">
-              <p>{notice.primary}</p>
-              {notice.late && <p className="font-bold">{notice.late}</p>}
-            </div>
-          </div>
-        );
-      })()}
+      {isLateHours && (
+        <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs sm:text-sm font-medium text-rose-900">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+          <p>
+            Quy định: Vui lòng mua từ 7:00 giờ sáng đến 22:00 giờ tối cùng ngày, đồ được làm mới sau 23:00 giờ tối cùng ngày.
+          </p>
+        </div>
+      )}
 
       {/* Category Filter Tabs */}
-      <div className="flex items-center justify-between flex-wrap gap-3 mb-6">
+      <div className="flex items-center justify-between flex-wrap gap-3 mb-5">
         <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-[#EFF2EC] rounded-lg">
           {(
             [
@@ -246,33 +246,30 @@ export function ServiceSection({
             </button>
           ))}
         </div>
-        <p className="text-xs text-[#526056]">
-          Add cố định 1acc · Úp tay 7h–22h.
-        </p>
       </div>
 
-      {/* 3 Unified Service Cards */}
+      {/* 3 Compact Unified Service Cards */}
       {loading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
           {[1, 2, 3].map((i) => (
-            <div key={i} className="bg-white border border-[#E2E6DF] rounded-xl p-5 sm:p-6 animate-pulse space-y-3">
-              <div className="h-3 w-20 bg-[#EFF2EC] rounded" />
-              <div className="h-4 w-4/5 bg-[#EFF2EC] rounded" />
+            <div key={i} className="bg-white border border-[#E2E6DF] rounded-2xl p-5 animate-pulse space-y-3">
+              <div className="h-24 w-24 mx-auto bg-[#EFF2EC] rounded-xl" />
+              <div className="h-4 w-2/3 mx-auto bg-[#EFF2EC] rounded" />
               <div className="h-10 w-full bg-[#EFF2EC] rounded" />
             </div>
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
           {visibleTracks.map((track) => {
             const selectedDays = selectedDurationMap[track.category];
             const selectedPkg = resolvePackage(track.category, selectedDays);
             const inStock = selectedPkg.inStock !== false;
             const discountPct = Math.max(0, Math.min(90, Math.round(selectedPkg.discountPercent ?? 0)));
             const unitPrice = getDiscountedPrice(selectedPkg.price, discountPct);
-            const qty = getQty(track.category);
-            const totalDurationDays = selectedDays * qty;
-            const endPreview = getInclusiveEndDate(today, totalDurationDays);
+            const endPreview = getInclusiveEndDate(today, selectedDays);
+            const isOtherUpgradeInCart =
+              Boolean(selectedUpgradeCategory) && selectedUpgradeCategory !== track.category;
 
             const cardTheme =
               track.category === 'barn'
@@ -281,6 +278,7 @@ export function ServiceSection({
                     imgBg: 'from-[#FFEDD5] via-[#FFF7ED] to-[#FEE2E2]',
                     tag: 'text-[#C2410C]',
                     btn: 'from-[#EA580C] to-[#E11D48]',
+                    outlineBtn: 'border-[#FB923C]/50 text-[#C2410C] bg-[#FFF7ED] hover:bg-[#FFEDD5]',
                     activeTab: 'border-[#FB923C] text-[#C2410C]',
                   }
                 : track.category === 'silo'
@@ -289,6 +287,7 @@ export function ServiceSection({
                     imgBg: 'from-[#FEF3C7] via-[#FFFBEB] to-[#FEF9C3]',
                     tag: 'text-[#B45309]',
                     btn: 'from-[#D97706] to-[#EA580C]',
+                    outlineBtn: 'border-[#F59E0B]/50 text-[#B45309] bg-[#FFFBEB] hover:bg-[#FEF3C7]',
                     activeTab: 'border-[#F59E0B] text-[#B45309]',
                   }
                 : {
@@ -296,27 +295,30 @@ export function ServiceSection({
                     imgBg: 'from-[#DCFCE7] via-[#F0FDF4] to-[#E0F2FE]',
                     tag: 'text-[#0369A1]',
                     btn: 'from-[#0284C7] to-[#0D9488]',
+                    outlineBtn: 'border-[#38BDF8]/50 text-[#0369A1] bg-[#F0F9FF] hover:bg-[#E0F2FE]',
                     activeTab: 'border-[#38BDF8] text-[#0369A1]',
                   };
 
             return (
               <article
                 key={track.category}
-                className={`group bg-white border rounded-xl sm:rounded-2xl overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-1 hover:shadow-[0_14px_30px_-20px_rgba(24,36,28,0.4)] min-w-0 ${cardTheme.frame}`}
+                className={`group bg-white border rounded-2xl overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-18px_rgba(24,36,28,0.35)] min-w-0 ${cardTheme.frame}`}
               >
-                <div className={`aspect-[16/9] w-full overflow-hidden border-b border-[#E2E6DF]/70 flex items-center justify-center bg-gradient-to-br p-3 sm:p-4 ${cardTheme.imgBg}`}>
-                  <SafeImage
-                    src={getServiceImage(track.category, siteImages)}
-                    alt={`Hình minh họa gói ${track.title}`}
-                    fallbackLabel={getServiceCategoryLabel(track.category)}
-                    className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.05]"
-                  />
-                </div>
-
-                <div className="p-4 sm:p-5 flex-1 flex flex-col min-w-0">
-                  <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs text-[#526056] mb-2">
-                    <span className="font-mono font-bold text-[#18241C] truncate">{selectedPkg.code}</span>
-                    <div className="flex items-center gap-1.5">
+                {/* Compact Header with Smaller Barn/Silo/Land Illustration */}
+                <div className={`px-4 py-3.5 border-b border-[#E2E6DF]/70 flex items-center gap-3.5 bg-gradient-to-br ${cardTheme.imgBg}`}>
+                  <div className="w-16 h-16 sm:w-20 sm:h-20 shrink-0 rounded-xl bg-white/80 border border-white flex items-center justify-center p-1.5 shadow-xs">
+                    <SafeImage
+                      src={getServiceImage(track.category, siteImages)}
+                      alt={track.title}
+                      fallbackLabel={getServiceCategoryLabel(track.category)}
+                      className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-105"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                      <span className={`text-[11px] font-bold ${cardTheme.tag}`}>
+                        {selectedDays} ngày
+                      </span>
                       {discountPct > 0 && (
                         <span className="rounded bg-rose-600 px-1.5 py-0.5 font-price text-[10px] font-bold text-white">
                           -{discountPct}%
@@ -324,24 +326,22 @@ export function ServiceSection({
                       )}
                       {!inStock && (
                         <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
-                          Hết
+                          Hết hàng
                         </span>
                       )}
-                      <span className={`font-mono font-bold ${cardTheme.tag}`}>
-                        {selectedDays} ngày
-                      </span>
                     </div>
+                    <h3 className="text-base font-bold text-[#18241C] leading-snug">
+                      {track.title}
+                    </h3>
+                    <p className="text-[11px] text-[#526056] mt-0.5 truncate">
+                      {track.materialsList}
+                    </p>
                   </div>
+                </div>
 
-                  <h3 className="text-base font-semibold text-[#18241C] leading-snug mb-1.5">
-                    {track.title}
-                  </h3>
-                  <p className="text-sm text-[#526056] leading-relaxed mb-4">
-                    {track.description}
-                  </p>
-
+                <div className="p-4 flex-1 flex flex-col gap-3 min-w-0">
                   {/* Duration selector: 1 ngày | 15 ngày | 30 ngày */}
-                  <div className="mb-4">
+                  <div>
                     <p className="text-xs font-semibold text-[#526056] mb-1.5">
                       Chọn thời hạn
                     </p>
@@ -361,7 +361,7 @@ export function ServiceSection({
                                 [track.category]: days,
                               }))
                             }
-                            className={`py-2 px-1.5 rounded-lg text-center transition-all cursor-pointer ${
+                            className={`py-2 px-1 rounded-lg text-center transition-all cursor-pointer ${
                               active
                                 ? `bg-white text-[#18241C] shadow-xs border ${cardTheme.activeTab}`
                                 : 'text-[#526056] hover:text-[#18241C]'
@@ -383,127 +383,74 @@ export function ServiceSection({
                     </div>
                   </div>
 
-                  <div className="text-xs text-[#526056] space-y-1.5 py-3 border-y border-[#EFF2EC] mb-4">
-                    <p className="leading-snug">
-                      <span className="text-[#18241C] font-medium">89 món:</span>{' '}
-                      {track.materialsList}
-                    </p>
-                    <p className="text-[#9A660C] font-semibold leading-snug">
-                      Mua 9 món trước, 80 sau
-                    </p>
-                    <p className="text-[#145333] font-medium">
-                      {track.category === 'land'
-                        ? 'Mở đất (shop sẽ gửi kết bạn Lv22 - 60) bạn hãy chấp nhận kết bạn và qua mua.'
-                        : '(Shop sẽ gửi kết bạn Lv7 - 10) bạn hãy chấp nhận và qua mua.'}
-                    </p>
-                    <p>
-                      <span className="text-[#18241C] font-medium">Khung giờ:</span>{' '}
-                      {selectedPkg.etaText}
-                    </p>
-                  </div>
-
-                  <figure className="mb-4">
-                    <div className="rounded-lg overflow-hidden border border-[#E2E6DF] bg-[#F7F8F5]">
-                      <SafeImage
-                        src={getSiteImage(track.demoImageKey, siteImages)}
-                        alt={`Ảnh minh họa sạp hàng gói ${getServiceCategoryLabel(track.category)} gồm 89 món (mua ô 9 món trước và 80 món sau)`}
-                        fallbackLabel="Minh họa sạp 89 món"
-                        className="w-full h-24 object-cover"
-                      />
-                    </div>
-                    <figcaption className="text-[11px] text-[#526056] mt-1">
-                      Minh họa sạp 89 món: mua ô 9 món trước, 80 món sau
-                    </figcaption>
-                  </figure>
-
-                  {/* Dynamic end date preview */}
-                  <div className="mb-4 px-3 py-2.5 rounded-lg bg-[#F7F8F5] border border-[#E2E6DF] text-xs space-y-1">
-                    <p className="font-semibold text-[#18241C] flex items-center gap-1.5">
-                      <CalendarClock className="w-3.5 h-3.5 text-[#1E6B43] shrink-0" />
-                      <span>Hết gói ({totalDurationDays} ngày)</span>
-                    </p>
-                    <p className="font-mono text-[#526056] tabular-nums text-xs">
-                      {formatDateShort(today)} →{' '}
-                      <span className="font-semibold text-[#18241C]">
-                        {formatDateShort(endPreview)}
+                  {/* Compact Validity + Rule + Note Box */}
+                  <div className="px-3 py-2.5 rounded-xl bg-[#F7F8F5] border border-[#E2E6DF] text-xs space-y-1.5">
+                    <p className="font-semibold text-[#18241C] leading-snug">
+                      Hiệu lực: <span className="text-[#1E6B43]">{selectedDays} ngày</span>{' '}
+                      <span className="font-normal text-[#526056]">
+                        (Lịch: {formatDateShort(today)} → {formatDateShort(endPreview)})
                       </span>
                     </p>
-                    <p className="text-[11px] text-[#526056]">
-                      Tính cả ngày đặt · Dương lịch VN (T{today.getUTCMonth() + 1} có{' '}
-                      {getDaysInVietnamMonth(today)} ngày)
+                    <p className="text-[11px] text-[#526056] leading-relaxed">
+                      <span className="font-semibold text-[#18241C]">Quy định:</span>{' '}
+                      Vui lòng mua từ 7:00 giờ sáng đến 22:00 giờ tối cùng ngày, đồ được làm mới sau 23:00 giờ tối cùng ngày.
                     </p>
-                    {(() => {
-                      const notices = getPackageScheduleNotices(selectedDays);
-                      return (
-                        <div className="pt-1 border-t border-[#E2E6DF] space-y-0.5 text-[11px]">
-                          <p className="text-[#9A660C] font-semibold leading-snug">
-                            {notices.primary}
-                          </p>
-                          {notices.late && (
-                            <p className="text-rose-700 font-semibold leading-snug">
-                              {notices.late}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })()}
+                    <p className="text-[11px] font-semibold text-[#9A660C] leading-snug">
+                      Lưu ý: mua 9 trước rồi mua 80 món sau.
+                    </p>
+                    <p className="text-[11px] font-medium text-[#145333] leading-snug">
+                      {track.friendLine}
+                    </p>
                   </div>
 
-                  <div className="mt-auto">
-                    <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
-                      <div className="flex flex-wrap items-baseline gap-2">
+                  {isOtherUpgradeInCart && (
+                    <p className="text-[11px] font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                      Trong giỏ đã chọn gói khác (giới hạn 1 gói/lượt vì 89 món/ngày).
+                    </p>
+                  )}
+
+                  {/* Price & Two Action Buttons */}
+                  <div className="mt-auto pt-1 space-y-2.5">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <div className="flex items-baseline gap-2">
                         <span className="font-price text-xl font-extrabold text-[#C2410C] tabular-nums">
-                          {formatVND(unitPrice * qty)}
+                          {formatVND(unitPrice)}
                         </span>
                         {discountPct > 0 && (
                           <span className="font-price text-xs text-[#78857C] line-through tabular-nums">
-                            {formatVND(selectedPkg.price * qty)}
+                            {formatVND(selectedPkg.price)}
                           </span>
                         )}
                       </div>
-                      <span className="text-xs text-[#526056]">
-                        {qty > 1
-                          ? `${qty}×${formatVND(unitPrice)}`
-                          : `/${selectedDays} ngày`}
-                      </span>
+                      <span className="text-xs text-[#526056]">/{selectedDays} ngày</span>
                     </div>
 
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5 sm:gap-2">
-                      <div className="inline-flex items-center justify-between sm:justify-start border border-[#E2E6DF] rounded-lg bg-[#F7F8F5]">
-                        <button
-                          type="button"
-                          disabled={!inStock}
-                          aria-label="Giảm số lượng"
-                          onClick={() => setQty(track.category, qty - 1)}
-                          className="w-8 h-7 sm:w-9 sm:h-9 flex items-center justify-center text-[#526056] hover:text-[#18241C] disabled:opacity-40 cursor-pointer"
-                        >
-                          <Minus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                        </button>
-                        <span className="w-6 sm:w-7 text-center font-mono text-xs sm:text-sm font-semibold tabular-nums text-[#18241C]">
-                          {qty}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={!inStock}
-                          aria-label="Tăng số lượng"
-                          onClick={() => setQty(track.category, qty + 1)}
-                          className="w-8 h-7 sm:w-9 sm:h-9 flex items-center justify-center text-[#526056] hover:text-[#18241C] disabled:opacity-40 cursor-pointer"
-                        >
-                          <Plus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                        </button>
-                      </div>
+                    <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
                         disabled={!inStock}
-                        onClick={() => onAddService(selectedPkg, qty)}
-                        className={`flex-1 inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-white rounded-lg sm:rounded-xl transition-all whitespace-nowrap shrink-0 ${
+                        onClick={(e) => onAddService(selectedPkg, 1, e.currentTarget)}
+                        className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2.5 text-xs font-bold rounded-xl border transition-all whitespace-nowrap cursor-pointer ${
+                          inStock
+                            ? cardTheme.outlineBtn
+                            : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                        }`}
+                      >
+                        <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                        <span>{inStock ? 'Thêm giỏ hàng' : 'Hết hàng'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!inStock}
+                        onClick={(e) => onBuyNowService(selectedPkg, 1, e.currentTarget)}
+                        className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2.5 text-xs font-bold text-white rounded-xl transition-all whitespace-nowrap ${
                           inStock
                             ? `bg-gradient-to-r hover:opacity-95 shadow-xs cursor-pointer ${cardTheme.btn}`
                             : 'bg-slate-400 cursor-not-allowed'
                         }`}
                       >
-                        <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                        <span>{inStock ? 'Thêm gói' : 'Hết hàng'}</span>
+                        <Zap className="w-3.5 h-3.5 shrink-0" />
+                        <span>{inStock ? 'Mua ngay' : 'Hết hàng'}</span>
                       </button>
                     </div>
                   </div>

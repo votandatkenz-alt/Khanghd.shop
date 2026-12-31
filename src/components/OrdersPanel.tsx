@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CalendarClock,
-  Image as ImageIcon,
   LogOut,
   PackageCheck,
   RefreshCw,
@@ -18,7 +17,7 @@ import {
   lookupOrderByCodeOrFarmTag,
   reportFriendRequestMissing,
   reportItemMissing,
-} from '../lib/firestoreStore';
+} from '../lib/supabaseStore';
 import {
   fetchSupabaseCustomerOrders,
   updateSupabaseOrder,
@@ -40,7 +39,6 @@ import {
   SHOP_CONTACT,
 } from '../lib/format';
 import type { OrderLookupRecord, OrderRecord } from '../types/store';
-import { SafeImage } from './SafeImage';
 
 interface OrdersPanelProps {
   open: boolean;
@@ -69,7 +67,6 @@ export function OrdersPanel({
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [reportingId, setReportingId] = useState<string | null>(null);
   const [reportingItemId, setReportingItemId] = useState<string | null>(null);
-  const [lightboxPhoto, setLightboxPhoto] = useState<string | null>(null);
   const [tagQuery, setTagQuery] = useState('');
   const [lookupLoading, setLookupLoading] = useState(false);
   const [lookupError, setLookupError] = useState<string | null>(null);
@@ -758,50 +755,19 @@ export function OrdersPanel({
                           </div>
                         </div>
 
-                        {/* Daily listing status & fixed acc photo (Upgrade/Land only) */}
+                        {/* Daily listing status (Upgrade/Land only) */}
                         {(order.orderType === 'service' || order.orderType === 'mixed') && (
                           <div
-                            className={`rounded-xl border p-3 text-xs space-y-2 ${
+                            className={`rounded-xl border p-3 text-xs ${
                               order.itemsListed
                                 ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
                                 : 'border-[#E2E6DF] bg-white text-[#526056]'
                             }`}
                           >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="inline-flex items-center gap-1.5 font-semibold">
-                                <PackageCheck className="w-4 h-4 shrink-0" />
-                                <span>{getServiceListingStatusText(order)}</span>
-                              </span>
-                              {order.listingPhotoUrl && (
-                                <button
-                                  type="button"
-                                  onClick={() => setLightboxPhoto(order.listingPhotoUrl || null)}
-                                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1E6B43] hover:underline cursor-pointer"
-                                >
-                                  <ImageIcon className="w-3.5 h-3.5" />
-                                  Phóng to ảnh
-                                </button>
-                              )}
-                            </div>
-                            {order.listingPhotoUrl && (
-                              <div className="space-y-1">
-                                <p className="text-[11px] font-medium opacity-85">
-                                  Ảnh acc treo đồ của đơn #{order.orderCode}:
-                                </p>
-                                <button
-                                  type="button"
-                                  onClick={() => setLightboxPhoto(order.listingPhotoUrl || null)}
-                                  className="block w-full overflow-hidden rounded-lg border border-[#E2E6DF] bg-[#F7F8F5] cursor-pointer"
-                                >
-                                  <SafeImage
-                                    src={order.listingPhotoUrl}
-                                    alt={`Ảnh acc treo đồ đơn #${order.orderCode}`}
-                                    fallbackLabel="Ảnh acc treo đồ"
-                                    className="h-44 w-full object-cover"
-                                  />
-                                </button>
-                              </div>
-                            )}
+                            <span className="inline-flex items-center gap-1.5 font-semibold">
+                              <PackageCheck className="w-4 h-4 shrink-0" />
+                              <span>{getServiceListingStatusText(order)}</span>
+                            </span>
                           </div>
                         )}
 
@@ -922,29 +888,6 @@ export function OrdersPanel({
           )}
         </div>
       </div>
-
-      {lightboxPhoto && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4"
-          onClick={() => setLightboxPhoto(null)}
-        >
-          <div className="relative max-w-2xl w-full" onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              onClick={() => setLightboxPhoto(null)}
-              className="absolute -top-10 right-0 rounded-lg bg-white/15 p-1.5 text-white hover:bg-white/25 cursor-pointer"
-              aria-label="Đóng ảnh"
-            >
-              <X className="w-5 h-5" />
-            </button>
-            <img
-              src={lightboxPhoto}
-              alt="Ảnh acc treo đồ phóng to"
-              className="max-h-[80vh] w-full rounded-xl object-contain bg-black"
-            />
-          </div>
-        </div>
-      )}
     </div>
   );
 }

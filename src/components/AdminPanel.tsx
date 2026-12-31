@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronRight,
   Database,
+  Image as ImageIcon,
   ImagePlus,
   Lock,
   Megaphone,
@@ -19,10 +20,9 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { auth } from '../lib/firebase';
+import { getSupabaseAccessToken } from '../lib/supabaseSdk';
 import { uploadImageToSupabaseStorage } from '../lib/supabaseClient';
 import {
-  adminAdjustWalletBalance,
   adminApplyFixedFriendLevelToCustomer,
   adminConfirmFriendRequestSent,
   adminConfirmServiceOrderPayment,
@@ -32,11 +32,7 @@ import {
   adminUpdateEmptyBarnOrderStage,
   adminUpdateOrder,
   adminUpdateOrderListing,
-  approveTopupRequest,
   fetchAllOrdersForAdmin,
-  fetchAllTopupsForAdmin,
-  fetchAllWalletsForAdmin,
-  rejectTopupRequest,
   releaseActiveFarmTagsCsv,
   removeAccount,
   removeServicePackage,
@@ -47,7 +43,7 @@ import {
   subscribeAllChatThreadsForAdmin,
   updateAccountQuickFields,
   updateServiceQuickFields,
-} from '../lib/firestoreStore';
+} from '../lib/supabaseStore';
 import {
   ANNOUNCEMENT_THEMES,
   DEFAULT_ANNOUNCEMENT_TEXT,
@@ -72,7 +68,6 @@ import {
   getServiceListingStatusText,
   getTierLabel,
   getTodayDayMonthVN,
-  getTopupStatusLabel,
   getVietnamToday,
   isOrderExpiringSoon,
   isUpgradeOrderPaymentConfirmed,
@@ -95,12 +90,9 @@ import type {
   ServicePackage,
   ShopSettings,
   SiteImageMap,
-  TopupRequest,
-  WalletProfile,
 } from '../types/store';
 import { AdminChatTab } from './AdminChatTab';
 import { AdminImagesTab } from './AdminImagesTab';
-import { AdminSePayTab } from './AdminSePayTab';
 import { AdminSupabaseCard } from './AdminSupabaseCard';
 import { SafeImage } from './SafeImage';
 
@@ -111,6 +103,8 @@ interface AdminPanelProps {
   shopSettings: ShopSettings;
   siteImages: SiteImageMap;
   usingTemplateCatalog: boolean;
+  showIllustrationLabel: boolean;
+  onToggleIllustrationLabel: () => void;
   onClose: () => void;
   onRefreshCatalog: () => Promise<void>;
   onSettingsUpdated: (next: ShopSettings) => void;
@@ -169,6 +163,8 @@ export function AdminPanel({
   shopSettings,
   siteImages,
   usingTemplateCatalog,
+  showIllustrationLabel,
+  onToggleIllustrationLabel,
   onClose,
   onRefreshCatalog,
   onSettingsUpdated,
@@ -176,17 +172,11 @@ export function AdminPanel({
 }: AdminPanelProps) {
   const { isAdmin } = useAuth();
   const [tab, setTab] = useState<
-    'orders' | 'messages' | 'sepay' | 'topups' | 'accounts' | 'services' | 'images' | 'settings'
+    'orders' | 'messages' | 'accounts' | 'services' | 'images' | 'settings'
   >('orders');
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [chatThreads, setChatThreads] = useState<ChatThread[]>([]);
-  const [topups, setTopups] = useState<TopupRequest[]>([]);
-  const [wallets, setWallets] = useState<WalletProfile[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
-  const [loadingTopups, setLoadingTopups] = useState(false);
-  const [processingTopupId, setProcessingTopupId] = useState<string | null>(null);
-  const [adjustingUid, setAdjustingUid] = useState<string | null>(null);
-  const [adjustDrafts, setAdjustDrafts] = useState<Record<string, { amount: string; note: string }>>({});
   const [seeding, setSeeding] = useState(false);
   const [addingQuickFood, setAddingQuickFood] = useState(false);
   const [svcCategoryFilter, setSvcCategoryFilter] = useState<'all' | ServiceCategory>('all');
@@ -207,7 +197,6 @@ export function AdminPanel({
   const [savingListingId, setSavingListingId] = useState<string | null>(null);
   const [bulkListingDate, setBulkListingDate] = useState<string>(() => getTodayDayMonthVN());
   const [bulkMarkingListed, setBulkMarkingListed] = useState(false);
-  const [uploadingOrderPhotoId, setUploadingOrderPhotoId] = useState<string | null>(null);
   const [updatingEmptyBarnId, setUpdatingEmptyBarnId] = useState<string | null>(null);
   const [customerLevelDrafts, setCustomerLevelDrafts] = useState<Record<string, string>>({});
   const [savingCustomerLevelUid, setSavingCustomerLevelUid] = useState<string | null>(null);
@@ -235,7 +224,6 @@ export function AdminPanel({
     paymentConfirmedByAdmin: true,
     adminNote: '',
   });
-  const [topupNotes, setTopupNotes] = useState<Record<string, string>>({});
 
   // Account add/edit state
   const [showAccForm, setShowAccForm] = useState(false);
@@ -303,33 +291,11 @@ export function AdminPanel({
     }
   }, [isAdmin]);
 
-  const loadTopupsAndWallets = useCallback(async () => {
-    if (!isAdmin) return;
-    setLoadingTopups(true);
-    setError(null);
-    try {
-      const [topupList, walletList] = await Promise.all([
-        fetchAllTopupsForAdmin(),
-        fetchAllWalletsForAdmin(),
-      ]);
-      setTopups(topupList);
-      setWallets(walletList);
-      const notes: Record<string, string> = {};
-      for (const t of topupList) notes[t.id] = t.adminNote;
-      setTopupNotes(notes);
-    } catch {
-      setError('Không thể tải danh sách lệnh nạp tiền và ví khách hàng.');
-    } finally {
-      setLoadingTopups(false);
-    }
-  }, [isAdmin]);
-
   useEffect(() => {
     if (open && isAdmin) {
       void loadOrders();
-      void loadTopupsAndWallets();
     }
-  }, [open, isAdmin, loadOrders, loadTopupsAndWallets]);
+  }, [open, isAdmin, loadOrders]);
 
   useEffect(() => {
     if (!open || !isAdmin) return;
@@ -422,7 +388,6 @@ export function AdminPanel({
 
   if (!open || !isAdmin) return null;
 
-  const pendingTopupCount = topups.filter((t) => t.status === 'pending').length;
   const unreadChatCount = chatThreads.reduce((sum, t) => sum + (t.unreadForAdmin || 0), 0);
   const hasFoodInFirestore = services.some((s) => s.source === 'firestore' && s.code === 'FOOD-1K');
   const hasSnacksInFirestore =
@@ -846,7 +811,7 @@ export function AdminPanel({
     try {
       await adminUpdateOrderListing({
         order,
-        listingPhotoUrl: draft.photoUrl,
+        listingPhotoUrl: '',
         itemsListed: draft.itemsListed,
         listingDateText: draft.dateText,
       });
@@ -855,7 +820,7 @@ export function AdminPanel({
           o.id === order.id
             ? {
                 ...o,
-                listingPhotoUrl: draft.photoUrl,
+                listingPhotoUrl: '',
                 itemsListed: draft.itemsListed,
                 listingDateText: draft.dateText,
                 ...(draft.itemsListed ? { itemMissingReported: false, itemMissingNote: '' } : {}),
@@ -987,90 +952,6 @@ export function AdminPanel({
     }
   };
 
-  const handleUploadOrderListingPhoto = async (
-    order: OrderRecord,
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const currentDraft = listingDrafts[order.id] ?? {
-      photoUrl: order.listingPhotoUrl ?? '',
-      itemsListed: Boolean(order.itemsListed),
-      dateText: order.listingDateText?.trim() || getTodayDayMonthVN(),
-    };
-    setUploadingOrderPhotoId(order.id);
-    setError(null);
-    try {
-      const dataUrl = await compressImageToDataUrl(file, { maxWidth: 720, maxLength: 150_000 });
-      const idToken = await auth.currentUser?.getIdToken().catch(() => null);
-      const { url: finalUrl, usedStorage } = await uploadImageToSupabaseStorage({
-        firebaseIdToken: idToken,
-        dataUrl,
-        folder: 'orders',
-        fileNamePrefix: order.orderCode,
-      });
-      await adminUpdateOrderListing({
-        order,
-        listingPhotoUrl: finalUrl,
-        itemsListed: currentDraft.itemsListed,
-        listingDateText: currentDraft.dateText,
-      });
-      setOrders((prev) =>
-        prev.map((o) => (o.id === order.id ? { ...o, listingPhotoUrl: finalUrl } : o))
-      );
-      setListingDrafts((prev) => ({
-        ...prev,
-        [order.id]: {
-          ...currentDraft,
-          photoUrl: finalUrl,
-        },
-      }));
-      flashNotice(
-        usedStorage
-          ? `Đã tải ảnh đơn #${order.orderCode} lên kho ảnh nhẹ (link ngắn).`
-          : `Đã gửi ảnh acc treo đồ riêng cho đơn #${order.orderCode}.`
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể gửi ảnh acc treo đồ cho đơn này.');
-    } finally {
-      setUploadingOrderPhotoId(null);
-      e.target.value = '';
-    }
-  };
-
-  const handleRemoveOrderListingPhoto = async (order: OrderRecord) => {
-    const currentDraft = listingDrafts[order.id] ?? {
-      photoUrl: order.listingPhotoUrl ?? '',
-      itemsListed: Boolean(order.itemsListed),
-      dateText: order.listingDateText?.trim() || getTodayDayMonthVN(),
-    };
-    setUploadingOrderPhotoId(order.id);
-    setError(null);
-    try {
-      await adminUpdateOrderListing({
-        order,
-        listingPhotoUrl: '',
-        itemsListed: currentDraft.itemsListed,
-        listingDateText: currentDraft.dateText,
-      });
-      setOrders((prev) =>
-        prev.map((o) => (o.id === order.id ? { ...o, listingPhotoUrl: '' } : o))
-      );
-      setListingDrafts((prev) => ({
-        ...prev,
-        [order.id]: {
-          ...currentDraft,
-          photoUrl: '',
-        },
-      }));
-      flashNotice(`Đã xoá ảnh acc treo đồ của đơn #${order.orderCode}.`);
-    } catch {
-      setError('Không thể xoá ảnh acc treo đồ của đơn này.');
-    } finally {
-      setUploadingOrderPhotoId(null);
-    }
-  };
-
   const handleUpdateEmptyBarnStage = async (order: OrderRecord, stage: EmptyBarnOrderStage) => {
     setUpdatingEmptyBarnId(order.id);
     setError(null);
@@ -1111,55 +992,6 @@ export function AdminPanel({
       setError('Không thể gỡ khóa mã #tag lúc này.');
     } finally {
       setReleasingTagOrderId(null);
-    }
-  };
-
-  const handleApproveTopup = async (topup: TopupRequest) => {
-    setProcessingTopupId(topup.id);
-    setError(null);
-    try {
-      await approveTopupRequest(topup.id, topupNotes[topup.id] ?? '');
-      await loadTopupsAndWallets();
-      flashNotice(`Đã duyệt nạp +${formatVND(topup.amount)} cho ${topup.customerEmail}.`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể duyệt lệnh nạp tiền.');
-    } finally {
-      setProcessingTopupId(null);
-    }
-  };
-
-  const handleRejectTopup = async (topup: TopupRequest) => {
-    setProcessingTopupId(topup.id);
-    setError(null);
-    try {
-      await rejectTopupRequest(topup.id, topupNotes[topup.id] ?? '');
-      await loadTopupsAndWallets();
-      flashNotice(`Đã từ chối lệnh nạp #${topup.topupCode}.`);
-    } catch {
-      setError('Không thể từ chối lệnh nạp tiền.');
-    } finally {
-      setProcessingTopupId(null);
-    }
-  };
-
-  const handleAdjustWallet = async (wallet: WalletProfile) => {
-    const draft = adjustDrafts[wallet.uid];
-    const delta = Number(draft?.amount ?? 0);
-    if (!delta || Number.isNaN(delta)) {
-      setError('Vui lòng nhập số tiền cần cộng (+) hoặc trừ (-).');
-      return;
-    }
-    setAdjustingUid(wallet.uid);
-    setError(null);
-    try {
-      const nextBal = await adminAdjustWalletBalance(wallet.uid, delta, draft?.note ?? '');
-      setAdjustDrafts((prev) => ({ ...prev, [wallet.uid]: { amount: '', note: '' } }));
-      await loadTopupsAndWallets();
-      flashNotice(`Đã cập nhật số dư ví ${wallet.email} thành ${formatVND(nextBal)}.`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể điều chỉnh số dư ví.');
-    } finally {
-      setAdjustingUid(null);
     }
   };
 
@@ -1238,13 +1070,14 @@ export function AdminPanel({
     setCompressingImg(true);
     setError(null);
     try {
-      const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+      const idToken = await getSupabaseAccessToken();
       let usedAnyStorage = false;
       const uploaded: string[] = [];
       for (const file of picked) {
         const dataUrl = await compressImageToDataUrl(file, {
-          maxWidth: 760,
-          maxLength: 165_000,
+          maxWidth: 1280,
+          maxBytes: 450_000,
+          preferWebP: true,
         });
         const { url: finalUrl, usedStorage } = await uploadImageToSupabaseStorage({
           firebaseIdToken: idToken,
@@ -1390,10 +1223,11 @@ export function AdminPanel({
     setError(null);
     try {
       const dataUrl = await compressImageToDataUrl(file, {
-        maxWidth: svcForm.category === 'food' ? 520 : 720,
-        maxLength: 150_000,
+        maxWidth: svcForm.category === 'food' ? 800 : 1280,
+        maxBytes: 450_000,
+        preferWebP: true,
       });
-      const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+      const idToken = await getSupabaseAccessToken();
       const { url: finalUrl, usedStorage } = await uploadImageToSupabaseStorage({
         firebaseIdToken: idToken,
         dataUrl,
@@ -1442,8 +1276,9 @@ export function AdminPanel({
     );
     const payload: ShopSettings = {
       ...settingsForm,
-      walletPaymentEnabled: settingsForm.walletPaymentEnabled !== false,
+      walletPaymentEnabled: false,
       minTopupAmount: cleanMinTopup,
+      showIllustrationLabel,
     };
     try {
       await saveShopSettings(payload);
@@ -1592,20 +1427,6 @@ export function AdminPanel({
             <AdminImagesTab
               siteImages={siteImages}
               onImagesChanged={onSiteImagesChanged}
-              onNotice={flashNotice}
-              onError={(msg) => setError(msg)}
-            />
-          )}
-
-          {/* SEPAY TAB */}
-          {tab === 'sepay' && (
-            <AdminSePayTab
-              orders={orders}
-              topups={topups}
-              chatThreads={chatThreads}
-              onRefreshAll={async () => {
-                await Promise.all([loadOrders(), loadTopupsAndWallets()]);
-              }}
               onNotice={flashNotice}
               onError={(msg) => setError(msg)}
             />
@@ -2585,54 +2406,6 @@ export function AdminPanel({
                                               >
                                                 {savingListingId === order.id ? 'Đang lưu...' : 'Lưu trạng thái'}
                                               </button>
-                                            </div>
-                                          </div>
-
-                                          <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-emerald-200/80">
-                                            {draft.photoUrl && (
-                                              <SafeImage
-                                                src={draft.photoUrl}
-                                                alt={`Ảnh acc treo đồ đơn #${order.orderCode}`}
-                                                className="h-14 w-20 rounded-md border border-emerald-300 object-cover bg-white shrink-0"
-                                              />
-                                            )}
-                                            <div className="flex-1 min-w-[160px] text-[11px] text-emerald-900/90">
-                                              <p className="font-semibold text-emerald-950">
-                                                Ảnh acc treo đồ riêng của đơn #{order.orderCode}
-                                              </p>
-                                              <p>
-                                                {draft.photoUrl
-                                                  ? 'Đã gắn ảnh cho mã đơn này. Khách sẽ xem đúng ảnh này khi tra cứu đơn.'
-                                                  : 'Chưa có ảnh. Gửi ảnh acc treo đồ riêng cho mã đơn này.'}
-                                              </p>
-                                            </div>
-                                            <div className="flex items-center gap-1.5 shrink-0">
-                                              <label className="inline-flex items-center gap-1 rounded-md bg-[#1E6B43] px-2.5 py-1.5 font-semibold text-white hover:bg-[#175535] cursor-pointer">
-                                                <ImagePlus className="h-3.5 w-3.5" />
-                                                <span>
-                                                  {uploadingOrderPhotoId === order.id
-                                                    ? 'Đang gửi...'
-                                                    : draft.photoUrl
-                                                    ? 'Đổi ảnh'
-                                                    : 'Gửi ảnh đơn'}
-                                                </span>
-                                                <input
-                                                  type="file"
-                                                  accept="image/*"
-                                                  onChange={(e) => void handleUploadOrderListingPhoto(order, e)}
-                                                  className="hidden"
-                                                />
-                                              </label>
-                                              {draft.photoUrl && (
-                                                <button
-                                                  type="button"
-                                                  disabled={uploadingOrderPhotoId === order.id}
-                                                  onClick={() => void handleRemoveOrderListingPhoto(order)}
-                                                  className="rounded-md border border-[#FECDCA] bg-white px-2 py-1.5 font-semibold text-[#B42318] hover:bg-[#FEF3F2] cursor-pointer disabled:opacity-60"
-                                                >
-                                                  Xoá ảnh
-                                                </button>
-                                              )}
                                             </div>
                                           </div>
                                         </div>
@@ -3833,196 +3606,12 @@ export function AdminPanel({
             </div>
           )}
 
-          {/* TOPUPS & WALLETS TAB */}
-          {tab === 'topups' && (
-            <div className="space-y-8">
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                  <div>
-                    <h3 className="text-sm font-bold text-[#18241C]">
-                      Yêu cầu nạp tiền ({topups.length})
-                    </h3>
-                    <p className="text-xs text-[#526056]">
-                      Kiểm tra app VietinBank ({settingsForm.bankAccount || '109889172856'}) khớp số tiền và nội dung chuyển khoản rồi bấm Duyệt.
-                    </p>
-                  </div>
-                </div>
-
-                {loadingTopups ? (
-                  <div className="h-24 bg-[#EFF2EC] rounded-xl animate-pulse" />
-                ) : topups.length === 0 ? (
-                  <p className="py-8 text-center text-sm text-[#526056] bg-[#F7F8F5] rounded-xl border border-[#E2E6DF]">
-                    Chưa có lệnh nạp tiền nào từ khách hàng.
-                  </p>
-                ) : (
-                  <ul className="space-y-3">
-                    {topups.map((t) => (
-                      <li
-                        key={t.id}
-                        className="p-4 rounded-xl border border-[#E2E6DF] bg-[#F7F8F5]/60 space-y-3"
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div>
-                            <div className="flex flex-wrap items-center gap-2 text-xs text-[#526056]">
-                              <span className="font-mono font-bold text-[#18241C]">
-                                #{t.topupCode}
-                              </span>
-                              <span aria-hidden="true">·</span>
-                              <span>{t.customerName}</span>
-                              <span aria-hidden="true">·</span>
-                              <span>{t.customerEmail}</span>
-                              <span aria-hidden="true">·</span>
-                              <span>{formatTimestamp(t.createdAt)}</span>
-                            </div>
-                            <p className="text-xs text-[#526056] mt-1">
-                              Nội dung CK:{' '}
-                              <span className="font-mono font-bold text-[#1E6B43]">
-                                {t.transferContent}
-                              </span>
-                            </p>
-                          </div>
-                          <div className="text-right">
-                            <p className="font-mono text-base font-bold text-[#18241C] tabular-nums">
-                              +{formatVND(t.amount)}
-                            </p>
-                            <p
-                              className={`text-xs font-semibold ${
-                                t.status === 'approved'
-                                  ? 'text-[#1E6B43]'
-                                  : t.status === 'rejected'
-                                  ? 'text-[#B42318]'
-                                  : 'text-[#9A660C]'
-                              }`}
-                            >
-                              {getTopupStatusLabel(t.status)}
-                            </p>
-                          </div>
-                        </div>
-
-                        {t.status === 'pending' && (
-                          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#E2E6DF]">
-                            <input
-                              type="text"
-                              maxLength={200}
-                              value={topupNotes[t.id] ?? ''}
-                              onChange={(e) =>
-                                setTopupNotes((prev) => ({ ...prev, [t.id]: e.target.value }))
-                              }
-                              placeholder="Ghi chú xác nhận (tuỳ chọn)..."
-                              className="flex-1 min-w-[200px] px-3 py-1.5 text-xs bg-white border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
-                            />
-                            <button
-                              type="button"
-                              disabled={processingTopupId === t.id}
-                              onClick={() => void handleApproveTopup(t)}
-                              className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1E6B43] rounded-lg hover:bg-[#175535] disabled:opacity-60 cursor-pointer"
-                            >
-                              Duyệt cộng tiền
-                            </button>
-                            <button
-                              type="button"
-                              disabled={processingTopupId === t.id}
-                              onClick={() => void handleRejectTopup(t)}
-                              className="px-3.5 py-1.5 text-xs font-semibold text-[#B42318] bg-white border border-[#FECDCA] rounded-lg hover:bg-[#FEF3F2] disabled:opacity-60 cursor-pointer"
-                            >
-                              Từ chối
-                            </button>
-                          </div>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-
-              <div>
-                <h3 className="text-sm font-bold text-[#18241C] mb-3">
-                  Ví khách hàng ({wallets.length})
-                </h3>
-                {wallets.length === 0 ? (
-                  <p className="py-6 text-center text-sm text-[#526056] bg-[#F7F8F5] rounded-xl border border-[#E2E6DF]">
-                    Chưa có khách hàng nào kích hoạt ví.
-                  </p>
-                ) : (
-                  <div className="overflow-x-auto border border-[#E2E6DF] rounded-xl">
-                    <table className="w-full text-left text-sm">
-                      <thead className="bg-[#F7F8F5] text-xs text-[#526056] border-b border-[#E2E6DF]">
-                        <tr>
-                          <th className="py-3 px-4 font-semibold">Khách hàng</th>
-                          <th className="py-3 px-4 font-semibold">Số dư</th>
-                          <th className="py-3 px-4 font-semibold">Đã nạp / Đã mua</th>
-                          <th className="py-3 px-4 font-semibold">Cộng (+) / Trừ (-)</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#EFF2EC]">
-                        {wallets.map((w) => {
-                          const draft = adjustDrafts[w.uid] ?? { amount: '', note: '' };
-                          return (
-                            <tr key={w.uid}>
-                              <td className="py-3 px-4">
-                                <p className="font-medium text-[#18241C]">{w.displayName}</p>
-                                <p className="text-xs text-[#526056]">{w.email}</p>
-                              </td>
-                              <td className="py-3 px-4 font-mono text-sm font-bold text-[#1E6B43] tabular-nums">
-                                {formatVND(w.balance)}
-                              </td>
-                              <td className="py-3 px-4 font-mono text-xs text-[#526056] tabular-nums">
-                                {formatVND(w.totalDeposited)} / {formatVND(w.totalSpent)}
-                              </td>
-                              <td className="py-3 px-4">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <input
-                                    type="number"
-                                    placeholder="+50000 / -20000"
-                                    value={draft.amount}
-                                    onChange={(e) =>
-                                      setAdjustDrafts((prev) => ({
-                                        ...prev,
-                                        [w.uid]: { ...draft, amount: e.target.value },
-                                      }))
-                                    }
-                                    className="w-32 px-2 py-1 font-mono text-xs bg-[#F7F8F5] border border-[#E2E6DF] rounded"
-                                  />
-                                  <input
-                                    type="text"
-                                    placeholder="Lý do..."
-                                    maxLength={120}
-                                    value={draft.note}
-                                    onChange={(e) =>
-                                      setAdjustDrafts((prev) => ({
-                                        ...prev,
-                                        [w.uid]: { ...draft, note: e.target.value },
-                                      }))
-                                    }
-                                    className="w-32 px-2 py-1 text-xs bg-[#F7F8F5] border border-[#E2E6DF] rounded"
-                                  />
-                                  <button
-                                    type="button"
-                                    disabled={adjustingUid === w.uid}
-                                    onClick={() => void handleAdjustWallet(w)}
-                                    className="px-2.5 py-1 text-xs font-semibold bg-[#18241C] text-white rounded hover:bg-[#1E6B43] disabled:opacity-60 cursor-pointer"
-                                  >
-                                    Áp dụng
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
           {/* SHOP SETTINGS TAB */}
           {tab === 'settings' && (
             <>
             <form onSubmit={handleSaveSettings} className="max-w-3xl space-y-5 text-sm">
               <p className="text-xs text-[#526056] leading-relaxed">
-                Cài đặt được chia thành 3 mục rõ ràng: Bật/tắt tính năng, Thanh toán &amp; nạp tối thiểu, Giao diện &amp; thông báo. Nhớ bấm &quot;Lưu cài đặt shop&quot; ở cuối trang sau khi thay đổi.
+                Cài đặt được chia thành 2 mục rõ ràng: Bật/tắt tính năng cửa hàng và Giao diện, thông báo &amp; liên hệ. Nhớ bấm &quot;Lưu cài đặt shop&quot; ở cuối trang sau khi thay đổi.
               </p>
 
               {/* Group 1: Feature Toggles */}
@@ -4102,109 +3691,43 @@ export function AdminPanel({
 
                   <div
                     className={`p-3.5 rounded-xl border flex flex-col justify-between gap-3 ${
-                      settingsForm.walletPaymentEnabled !== false
+                      showIllustrationLabel
                         ? 'bg-[#EFF6FF] border-[#93C5FD]'
                         : 'bg-[#FEF3F2] border-[#B42318]/25'
                     }`}
                   >
                     <div>
                       <p
-                        className={`text-sm font-bold ${
-                          settingsForm.walletPaymentEnabled !== false ? 'text-[#1D4E89]' : 'text-[#912018]'
+                        className={`text-sm font-bold inline-flex items-center gap-1.5 ${
+                          showIllustrationLabel ? 'text-[#1D4E89]' : 'text-[#912018]'
                         }`}
                       >
-                        Ví số dư: {settingsForm.walletPaymentEnabled !== false ? 'Đang bật (ON)' : 'Đang tắt (OFF)'}
+                        <ImageIcon className="w-4 h-4 shrink-0" />
+                        <span>Ảnh minh họa: {showIllustrationLabel ? 'ON' : 'OFF'}</span>
                       </p>
                       <p className="text-[11px] text-[#526056] mt-0.5">
-                        Cho phép khách trả đơn bằng số dư ví web.
+                        Hiện/ẩn nhãn &quot;Ảnh minh họa&quot; bên dưới các ảnh acc kho.
                       </p>
                     </div>
                     <button
                       type="button"
-                      onClick={() =>
-                        setSettingsForm({
-                          ...settingsForm,
-                          walletPaymentEnabled: settingsForm.walletPaymentEnabled === false,
-                        })
-                      }
+                      onClick={onToggleIllustrationLabel}
                       className={`w-full px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
-                        settingsForm.walletPaymentEnabled !== false
+                        showIllustrationLabel
                           ? 'bg-white text-[#912018] border-[#B42318]/30 hover:bg-[#FEE4E2]'
                           : 'bg-[#1D4E89] text-white border-[#1D4E89] hover:bg-[#163D6B]'
                       }`}
                     >
-                      {settingsForm.walletPaymentEnabled !== false ? 'Tắt trả bằng ví' : 'Bật trả bằng ví'}
+                      {showIllustrationLabel ? 'Ẩn nhãn (OFF)' : 'Hiện nhãn (ON)'}
                     </button>
                   </div>
                 </div>
               </div>
 
-              {/* Group 2: Payment & Minimum Top-up */}
-              <div className="rounded-xl border border-[#E2E6DF] bg-[#F7F8F5]/70 p-4 space-y-3">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[#526056]">
-                  2. Thanh toán &amp; Số tiền nạp tối thiểu
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <label className="block">
-                    <span className="block text-xs font-semibold text-[#18241C] mb-1.5">
-                      Số tiền nạp tối thiểu (VNĐ)
-                    </span>
-                    <input
-                      type="number"
-                      required
-                      min={1000}
-                      max={10000000}
-                      step={1000}
-                      value={settingsForm.minTopupAmount ?? 2000}
-                      onChange={(e) =>
-                        setSettingsForm({
-                          ...settingsForm,
-                          minTopupAmount: Number(e.target.value) || 0,
-                        })
-                      }
-                      className="w-full px-3 py-2 font-mono bg-white border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
-                    />
-                    <span className="block text-[11px] text-[#526056] mt-1">
-                      Tối thiểu 1.000đ. Đang áp dụng: {formatVND(Math.max(1000, Number(settingsForm.minTopupAmount ?? 2000) || 2000))}
-                    </span>
-                  </label>
-                  <label className="block">
-                    <span className="block text-xs font-semibold text-[#18241C] mb-1.5">Ngân hàng</span>
-                    <input
-                      required
-                      maxLength={60}
-                      value={settingsForm.bankName}
-                      onChange={(e) => setSettingsForm({ ...settingsForm, bankName: e.target.value })}
-                      className="w-full px-3 py-2 bg-white border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="block text-xs font-semibold text-[#18241C] mb-1.5">Số tài khoản</span>
-                    <input
-                      required
-                      maxLength={40}
-                      value={settingsForm.bankAccount}
-                      onChange={(e) => setSettingsForm({ ...settingsForm, bankAccount: e.target.value })}
-                      className="w-full px-3 py-2 font-mono bg-white border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="block text-xs font-semibold text-[#18241C] mb-1.5">Chủ tài khoản</span>
-                    <input
-                      required
-                      maxLength={80}
-                      value={settingsForm.bankHolder}
-                      onChange={(e) => setSettingsForm({ ...settingsForm, bankHolder: e.target.value })}
-                      className="w-full px-3 py-2 bg-white border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
-                    />
-                  </label>
-                </div>
-              </div>
-
-              {/* Group 3: Display & Announcements */}
+              {/* Group 2: Display & Announcements */}
               <div className="space-y-4">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-[#526056]">
-                  3. Giao diện, Thông báo &amp; Liên hệ
+                  2. Giao diện, Thông báo &amp; Liên hệ
                 </h3>
 
               {/* Seasonal Web Decoration Mode */}

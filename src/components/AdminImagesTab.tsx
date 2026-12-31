@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ImagePlus, RotateCcw, Save } from 'lucide-react';
-import { auth } from '../lib/firebase';
-import { resetSiteImage, saveSiteImage } from '../lib/firestoreStore';
+import { getSupabaseAccessToken } from '../lib/supabaseSdk';
+import { resetSiteImage, saveSiteImage } from '../lib/supabaseStore';
 import { getSiteImage, IMAGE_PATHS, SITE_IMAGE_SLOTS } from '../lib/format';
 import { compressImageToDataUrl } from '../lib/image';
 import { uploadImageToSupabaseStorage } from '../lib/supabaseClient';
@@ -30,10 +30,11 @@ export function AdminImagesTab({
     setBusyKey(key);
     try {
       const dataUrl = await compressImageToDataUrl(file, {
-        maxWidth: key.startsWith('item') ? 520 : 800,
-        maxLength: 160_000,
+        maxWidth: key.startsWith('item') ? 720 : 1280,
+        maxBytes: 450_000,
+        preferWebP: true,
       });
-      const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+      const idToken = await getSupabaseAccessToken();
       const { url: finalUrl, usedStorage } = await uploadImageToSupabaseStorage({
         firebaseIdToken: idToken,
         dataUrl,
@@ -45,8 +46,8 @@ export function AdminImagesTab({
       setUrlDrafts((prev) => ({ ...prev, [key]: '' }));
       onNotice(
         usedStorage
-          ? 'Đã tải ảnh lên Supabase Storage (chỉ lưu link ngắn, siêu nhẹ!).'
-          : 'Đã cập nhật ảnh lên cửa hàng.'
+          ? 'Đã nén WebP & tải ảnh lên Supabase Storage (siêu nhẹ!).'
+          : 'Đã cập nhật ảnh WebP lên cửa hàng.'
       );
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Không thể tải ảnh lên.');

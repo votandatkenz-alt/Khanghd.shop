@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { ADMIN_EMAIL, isAdminToken, sendJson, verifyBearerToken } from '../sepay/_shared.js';
+import { ADMIN_EMAIL, sendJson } from '../sepay/_shared.js';
 import {
   authenticateRequest,
   extractSafeErrorDetail,
@@ -27,8 +27,8 @@ export default async function handler(req, res) {
   if (req.method === 'GET') {
     const urlObj = new URL(req.url || '/', 'http://localhost');
     if (urlObj.searchParams.get('adminList') === '1') {
-      const fbAuth = await verifyBearerToken(req);
-      if (!fbAuth.token || !isAdminToken(fbAuth.token)) {
+      const auth = await authenticateRequest(req);
+      if (auth.kind === 'none' || auth.kind === 'invalid' || !auth.isAdmin) {
         sendJson(res, 403, { error: 'Chỉ quản trị viên mới xem được danh sách tài khoản.' });
         return;
       }
@@ -73,8 +73,8 @@ export default async function handler(req, res) {
 
   // DELETE: Admin-only delete a single customer account (never deletes admin role)
   if (req.method === 'DELETE') {
-    const fbAuth = await verifyBearerToken(req);
-    if (!fbAuth.token || !isAdminToken(fbAuth.token)) {
+    const auth = await authenticateRequest(req);
+    if (auth.kind === 'none' || auth.kind === 'invalid' || !auth.isAdmin) {
       sendJson(res, 403, { error: 'Chỉ quản trị viên mới có quyền xóa tài khoản khách.' });
       return;
     }

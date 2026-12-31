@@ -6,7 +6,7 @@ import {
   markChatRead,
   sendChatMessage,
   subscribeChatMessages,
-} from '../lib/firestoreStore';
+} from '../lib/supabaseStore';
 import { formatTimestamp } from '../lib/format';
 import { isSafeDataOrHttpImageUrl } from '../lib/image';
 import type { ChatMessage, ChatThread } from '../types/store';

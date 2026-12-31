@@ -1,6 +1,7 @@
-import { isAdminToken, sendJson, verifyBearerToken } from '../sepay/_shared.js';
+import { sendJson } from '../sepay/_shared.js';
 import {
   ALLOWED_TABLES,
+  authenticateRequest,
   getSupabaseServerConfig,
   readJsonBodyLarge,
   sanitizeRowForTable,
@@ -15,12 +16,12 @@ export default async function handler(req, res) {
     return;
   }
 
-  const authResult = await verifyBearerToken(req);
-  if (!authResult.token) {
-    sendJson(res, authResult.status ?? 401, { error: authResult.error ?? 'Unauthorized' });
+  const authResult = await authenticateRequest(req);
+  if (authResult.kind === 'none' || authResult.kind === 'invalid' || !authResult.user) {
+    sendJson(res, 401, { error: 'Vui lòng đăng nhập quản trị để đồng bộ dữ liệu.' });
     return;
   }
-  if (!isAdminToken(authResult.token)) {
+  if (!authResult.isAdmin) {
     sendJson(res, 403, { error: 'Chỉ quản trị viên mới có quyền đồng bộ dữ liệu sang Supabase.' });
     return;
   }

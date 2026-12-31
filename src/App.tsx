@@ -27,11 +27,12 @@ import {
   fetchServicePackages,
   fetchShopSettings,
   fetchSiteImages,
+  invalidateSupabaseCache,
   saveShopSettings,
   subscribeAllChatThreadsForAdmin,
   subscribeAllOrdersForAdmin,
   subscribeMyOrders,
-} from './lib/firestoreStore';
+} from './lib/supabaseStore';
 import {
   addDays,
   DEFAULT_ANNOUNCEMENT_TEXT,
@@ -95,12 +96,111 @@ function Storefront() {
   >('all');
   const [accKhoSubTab, setAccKhoSubTab] = useState<'kho_trong' | 'kho_co_do'>('kho_trong');
   const [chatOpen, setChatOpen] = useState(false);
+  const [cartBump, setCartBump] = useState(false);
+  const [showIllustrationLabel, setShowIllustrationLabel] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('khanghd_show_illustration_label') !== '0';
+    } catch {
+      return true;
+    }
+  });
   const [toast, setToast] = useState<string | null>(null);
   const [orderAlerts, setOrderAlerts] = useState<
     Array<{ id: string; orderCode: string; message: string }>
   >([]);
   const [dismissedExpiryAlert, setDismissedExpiryAlert] = useState(false);
   const prevOrdersRef = useRef<Map<string, OrderRecord> | null>(null);
+  const cartBumpTimerRef = useRef<number | null>(null);
+
+  const handleToggleIllustrationLabel = useCallback(() => {
+    setShowIllustrationLabel((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('khanghd_show_illustration_label', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      if (isAdmin) {
+        setShopSettings((curr) => {
+          const updated: ShopSettings = { ...curr, showIllustrationLabel: next };
+          void saveShopSettings(updated).catch(() => {});
+          return updated;
+        });
+      }
+      return next;
+    });
+  }, [isAdmin]);
+
+  const triggerFlyToCart = useCallback((sourceEl?: HTMLElement | null) => {
+    const pulseCart = () => {
+      setCartBump(true);
+      if (cartBumpTimerRef.current !== null) {
+        window.clearTimeout(cartBumpTimerRef.current);
+      }
+      cartBumpTimerRef.current = window.setTimeout(() => {
+        setCartBump(false);
+        cartBumpTimerRef.current = null;
+      }, 450);
+    };
+
+    if (!sourceEl || typeof document === 'undefined') {
+      pulseCart();
+      return;
+    }
+
+    const targets = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-cart-target="true"]')
+    ).filter((el) => {
+      const rect = el.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0 && rect.top >= 0 && rect.left >= 0;
+    });
+    const target = targets[targets.length - 1] || targets[0];
+    if (!target) {
+      pulseCart();
+      return;
+    }
+
+    const fromRect = sourceEl.getBoundingClientRect();
+    const toRect = target.getBoundingClientRect();
+    const startX = fromRect.left + fromRect.width / 2;
+    const startY = fromRect.top + fromRect.height / 2;
+    const endX = toRect.left + toRect.width / 2;
+    const endY = toRect.top + toRect.height / 2;
+
+    const flyer = document.createElement('div');
+    flyer.textContent = '+1';
+    flyer.style.position = 'fixed';
+    flyer.style.left = `${startX - 16}px`;
+    flyer.style.top = `${startY - 16}px`;
+    flyer.style.width = '32px';
+    flyer.style.height = '32px';
+    flyer.style.borderRadius = '9999px';
+    flyer.style.background = 'linear-gradient(135deg, #E11D48, #EA580C)';
+    flyer.style.color = '#FFFFFF';
+    flyer.style.fontWeight = '800';
+    flyer.style.fontSize = '12px';
+    flyer.style.display = 'flex';
+    flyer.style.alignItems = 'center';
+    flyer.style.justifyContent = 'center';
+    flyer.style.boxShadow = '0 8px 20px rgba(225,29,72,0.45)';
+    flyer.style.pointerEvents = 'none';
+    flyer.style.zIndex = '9999';
+    flyer.style.transition =
+      'transform 520ms cubic-bezier(0.22, 1, 0.36, 1), opacity 520ms ease';
+    flyer.style.transform = 'translate3d(0, 0, 0) scale(1)';
+    flyer.style.opacity = '1';
+    document.body.appendChild(flyer);
+
+    window.requestAnimationFrame(() => {
+      flyer.style.transform = `translate3d(${endX - startX}px, ${endY - startY}px, 0) scale(0.4)`;
+      flyer.style.opacity = '0.2';
+    });
+
+    window.setTimeout(() => {
+      flyer.remove();
+      pulseCart();
+    }, 520);
+  }, []);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -142,14 +242,17 @@ function Storefront() {
     setLoadingCatalog(true);
     try {
       const [liveAccs, liveSvcs, liveSettings, liveImages] = await Promise.all([
-        fetchAccounts(),
-        fetchServicePackages(),
-        fetchShopSettings(),
-        fetchSiteImages().catch(() => ({} as SiteImageMap)),
+        fetchAccounts(forceRefresh),
+        fetchServicePackages(forceRefresh),
+        fetchShopSettings(forceRefresh),
+        fetchSiteImages(forceRefresh).catch(() => ({} as SiteImageMap)),
       ]);
       setSiteImages(liveImages);
       let nextSettings: ShopSettings | null = null;
       if (liveSettings) {
+        if (typeof liveSettings.showIllustrationLabel === 'boolean') {
+          setShowIllustrationLabel(liveSettings.showIllustrationLabel);
+        }
         nextSettings = {
           ...liveSettings,
           bankName:
@@ -281,14 +384,15 @@ function Storefront() {
 
   useEffect(() => {
     if (!authReady) return;
-    if (!user || !user.emailVerified) {
+    const activeUid = customerUser?.id || (user && user.emailVerified ? user.uid : null);
+    if (!activeUid) {
       setMyOrders([]);
       prevOrdersRef.current = null;
       return;
     }
     let active = true;
     const unsubOrders = subscribeMyOrders(
-      user.uid,
+      activeUid,
       (orders) => {
         if (!active) return;
         const prevMap = prevOrdersRef.current;
@@ -359,7 +463,7 @@ function Storefront() {
       active = false;
       unsubOrders();
     };
-  }, [authReady, user]);
+  }, [authReady, user, customerUser]);
 
   // Live red notification badge for admin (orders needing action + unread customer messages)
   useEffect(() => {
@@ -528,13 +632,26 @@ function Storefront() {
 
   const cartCount = useMemo(() => cart.reduce((sum, i) => sum + i.quantity, 0), [cart]);
 
-  const handleAddAccount = (account: HayDayAccount) => {
+  const selectedUpgradeCategory = useMemo<'barn' | 'silo' | 'land' | 'combo_kho' | null>(() => {
+    const found = cart.find(
+      (i) =>
+        i.kind === 'service' &&
+        (i.serviceCategory === 'barn' ||
+          i.serviceCategory === 'silo' ||
+          i.serviceCategory === 'land' ||
+          i.serviceCategory === 'combo_kho')
+    );
+    if (!found) return null;
+    return found.serviceCategory as 'barn' | 'silo' | 'land' | 'combo_kho';
+  }, [cart]);
+
+  const handleAddAccount = (account: HayDayAccount, sourceEl?: HTMLElement | null): boolean => {
     if (!shopSettings.isOpen) {
       showToast('Shop đang tạm nghỉ (OFF) — tạm ngừng mua hàng. Bạn vẫn xem được các đơn đã mua.');
-      return;
+      return false;
     }
     const stock = account.stockCount ?? 1;
-    if (account.status !== 'available' || stock <= 0) return;
+    if (account.status !== 'available' || stock <= 0) return false;
     const finalPrice = getDiscountedPrice(account.price, account.discountPercent);
     setCart((prev) => {
       const existing = prev.find((i) => i.id === account.id);
@@ -555,26 +672,54 @@ function Storefront() {
         },
       ];
     });
-    showToast(`Đã thêm ${account.code} vào giỏ hàng`);
+    triggerFlyToCart(sourceEl);
+    showToast(`Đã thêm ${account.title} vào giỏ hàng`);
+    return true;
   };
 
-  const handleAddService = (pkg: ServicePackage, quantity: number) => {
+  const handleBuyNowAccount = (account: HayDayAccount, sourceEl?: HTMLElement | null) => {
+    const ok = handleAddAccount(account, sourceEl);
+    if (ok) {
+      setSelectedAccount(null);
+      setCartOpen(true);
+    }
+  };
+
+  const handleAddService = (
+    pkg: ServicePackage,
+    quantity: number,
+    sourceEl?: HTMLElement | null
+  ): boolean => {
     if (!shopSettings.isOpen) {
       showToast('Shop đang tạm nghỉ (OFF) — tạm ngừng mua hàng. Bạn vẫn xem được các đơn đã mua.');
-      return;
+      return false;
     }
     if (pkg.inStock === false) {
       showToast('Gói này hiện đang hết hàng');
-      return;
+      return false;
     }
-    const qtyToAdd = Math.max(1, Math.min(20, quantity));
-    const unitPrice = getDiscountedPrice(pkg.price, pkg.discountPercent);
     const isUpgradeOrLandPkg =
       pkg.category === 'barn' ||
       pkg.category === 'silo' ||
       pkg.category === 'combo_kho' ||
       pkg.category === 'land';
+
     if (isUpgradeOrLandPkg) {
+      const conflictingUpgrade = cart.find(
+        (i) =>
+          i.kind === 'service' &&
+          (i.serviceCategory === 'barn' ||
+            i.serviceCategory === 'silo' ||
+            i.serviceCategory === 'combo_kho' ||
+            i.serviceCategory === 'land') &&
+          (i.serviceCategory !== pkg.category || i.id !== pkg.id)
+      );
+      if (conflictingUpgrade) {
+        showToast(
+          'Mỗi đơn chỉ được chọn 1 gói Barn, Silo hoặc Land vì game giới hạn 89 món/ngày. Vui lòng xoá gói cũ trong giỏ nếu muốn đổi.'
+        );
+        return false;
+      }
       try {
         if (window.localStorage.getItem(UPGRADE_GUIDE_STORAGE_KEY) !== '1') {
           setUpgradeGuideOpen(true);
@@ -583,10 +728,16 @@ function Storefront() {
         // Ignore storage access errors
       }
     }
+
+    const qtyToAdd = isUpgradeOrLandPkg ? 1 : Math.max(1, Math.min(20, quantity));
+    const unitPrice = getDiscountedPrice(pkg.price, pkg.discountPercent);
     const durationDays = getServiceDurationDays(pkg.code, pkg.unitLabel) ?? undefined;
     setCart((prev) => {
       const existing = prev.find((i) => i.id === pkg.id && !i.renewalFromOrderCode);
       if (existing) {
+        if (isUpgradeOrLandPkg) {
+          return prev;
+        }
         return prev.map((i) =>
           i.id === pkg.id && !i.renewalFromOrderCode
             ? { ...i, quantity: Math.min(20, i.quantity + qtyToAdd), price: unitPrice }
@@ -608,7 +759,20 @@ function Storefront() {
         },
       ];
     });
-    showToast(`Đã thêm ${qtyToAdd}× ${pkg.code} vào giỏ hàng`);
+    triggerFlyToCart(sourceEl);
+    showToast(`Đã thêm ${qtyToAdd}× ${pkg.title} vào giỏ hàng`);
+    return true;
+  };
+
+  const handleBuyNowService = (
+    pkg: ServicePackage,
+    quantity: number,
+    sourceEl?: HTMLElement | null
+  ) => {
+    const ok = handleAddService(pkg, quantity, sourceEl);
+    if (ok) {
+      setCartOpen(true);
+    }
   };
 
   const handleRenewOrder = (order: OrderRecord) => {
@@ -707,6 +871,7 @@ function Storefront() {
       <Header
         brand={shopSettings.brand}
         cartCount={cartCount}
+        cartBump={cartBump}
         isAdmin={isAdmin}
         adminBadgeCount={adminPendingOrderCount + adminUnreadChatCount}
         isSignedIn={isSignedIn}
@@ -968,7 +1133,12 @@ function Storefront() {
                       </div>
                       <div className="p-2.5 sm:p-3 flex-1 flex flex-col gap-1 min-w-0">
                         <p className="text-[10px] font-semibold text-[#526056] truncate">
-                          <span className="font-mono text-[#18241C]">{deal.code}</span> · {deal.categoryLabel}
+                          {deal.account ? (
+                            <>
+                              <span className="font-mono text-[#18241C]">{deal.code}</span> ·{' '}
+                            </>
+                          ) : null}
+                          {deal.categoryLabel}
                         </p>
                         <p className="text-xs sm:text-[13px] font-bold text-[#18241C] leading-snug line-clamp-2">
                           {deal.title}
@@ -1029,9 +1199,11 @@ function Storefront() {
             siteImages={siteImages}
             shopSettings={shopSettings}
             loading={loadingCatalog}
+            showIllustrationLabel={showIllustrationLabel}
             sectionFilter={pageTab === 'acc_kho' ? accKhoSubTab : 'all'}
             onViewDetail={(acc) => setSelectedAccount(acc)}
             onAddToCart={handleAddAccount}
+            onBuyNow={handleBuyNowAccount}
           />
         )}
 
@@ -1041,8 +1213,10 @@ function Storefront() {
             siteImages={siteImages}
             loading={loadingCatalog}
             activeCategory={serviceCategory}
+            selectedUpgradeCategory={selectedUpgradeCategory}
             onCategoryChange={setServiceCategory}
             onAddService={handleAddService}
+            onBuyNowService={handleBuyNowService}
             onOpenRenewals={() => {
               setOrdersInitialTab('renewals');
               setOrdersOpen(true);
@@ -1057,6 +1231,7 @@ function Storefront() {
             siteImages={siteImages}
             loading={loadingCatalog}
             onAddService={handleAddService}
+            onBuyNowService={handleBuyNowService}
           />
         )}
 
@@ -1069,6 +1244,7 @@ function Storefront() {
             togglingCoin={togglingCoinStatus}
             onToggleCoinEnabled={() => void handleToggleCoinEnabled()}
             onAddService={handleAddService}
+            onBuyNowService={handleBuyNowService}
           />
         )}
 
@@ -1078,8 +1254,10 @@ function Storefront() {
         account={selectedAccount}
         siteImages={siteImages}
         shopSettings={shopSettings}
+        showIllustrationLabel={showIllustrationLabel}
         onClose={() => setSelectedAccount(null)}
         onAddToCart={handleAddAccount}
+        onBuyNow={handleBuyNowAccount}
       />
 
       <CartDrawer
@@ -1106,8 +1284,9 @@ function Storefront() {
         }}
         onOrderCreated={(code) => {
           showToast(`Đã lưu đơn #${code}`);
-          if (user) {
-            fetchMyOrders(user.uid)
+          const activeUid = customerUser?.id || user?.uid;
+          if (activeUid) {
+            fetchMyOrders(activeUid)
               .then((orders) => setMyOrders(orders))
               .catch(() => {});
           }
@@ -1151,23 +1330,17 @@ function Storefront() {
         shopSettings={shopSettings}
         siteImages={siteImages}
         usingTemplateCatalog={usingTemplateCatalog}
+        showIllustrationLabel={showIllustrationLabel}
+        onToggleIllustrationLabel={handleToggleIllustrationLabel}
         onClose={() => setAdminOpen(false)}
         onRefreshCatalog={() => loadCatalog(true)}
         onSettingsUpdated={(next) => {
           setShopSettings(next);
-          try {
-            window.localStorage.removeItem('khanghd_catalog_cache_v1');
-          } catch {
-            // ignore
-          }
+          invalidateSupabaseCache('settings');
         }}
         onSiteImagesChanged={(next) => {
           setSiteImages(next);
-          try {
-            window.localStorage.removeItem('khanghd_catalog_cache_v1');
-          } catch {
-            // ignore
-          }
+          invalidateSupabaseCache('site_images');
         }}
       />
 
@@ -1175,6 +1348,9 @@ function Storefront() {
         hours={shopSettings.hours}
         open={chatOpen}
         onOpenChange={setChatOpen}
+        cartCount={cartCount}
+        cartBump={cartBump}
+        onOpenCart={() => setCartOpen(true)}
       />
 
       <UpgradeGuideModal

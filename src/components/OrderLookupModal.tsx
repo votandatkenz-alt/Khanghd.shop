@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   Clock,
   ExternalLink,
-  Image as ImageIcon,
   MessageCircle,
   PackageCheck,
   Search,
@@ -34,9 +33,8 @@ import {
   lookupOrderByCodeOrFarmTag,
   reportFriendRequestMissing,
   reportItemMissing,
-} from '../lib/firestoreStore';
+} from '../lib/supabaseStore';
 import type { OrderLookupRecord, ShopSettings } from '../types/store';
-import { SafeImage } from './SafeImage';
 
 interface OrderLookupModalProps {
   open: boolean;
@@ -97,7 +95,6 @@ export const OrderLookupModal: React.FC<OrderLookupModalProps> = ({
   const [reporting, setReporting] = useState(false);
   const [reportingItem, setReportingItem] = useState(false);
   const [reportFeedback, setReportFeedback] = useState<string | null>(null);
-  const [lightboxPhoto, setLightboxPhoto] = useState<string | null>(null);
 
   const runSearch = async (raw: string) => {
     const cleaned = raw.trim().toUpperCase().replace(/^#+/, '').replace(/[^A-Z0-9-]/g, '');
@@ -283,8 +280,7 @@ export const OrderLookupModal: React.FC<OrderLookupModalProps> = ({
               !isEmptyBarnLookup &&
               (result.totalDays > 0 ||
                 Boolean(result.startDateText) ||
-                Boolean(result.farmTag) ||
-                Boolean(result.listingPhotoUrl));
+                Boolean(result.farmTag));
             return (
             <div className="space-y-3.5 rounded-2xl border border-[#E6DFD2] bg-white p-4 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EFEAE0] pb-3">
@@ -551,51 +547,20 @@ export const OrderLookupModal: React.FC<OrderLookupModalProps> = ({
                 </div>
               </div>
 
-              {/* Listing account photo & daily listing status (Upgrade/Land only) */}
+              {/* Daily listing status (Upgrade/Land only) */}
               {isUpgradeLookup &&
                 result.status !== 'cancelled' && (
                   <div
-                    className={`rounded-xl border p-3 text-xs space-y-2 ${
+                    className={`rounded-xl border p-3 text-xs ${
                       result.itemsListed
                         ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
                         : 'border-[#E6DFD2] bg-[#FAF7F2] text-[#576058]'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 font-semibold">
-                        <PackageCheck className="h-4 w-4 shrink-0" />
-                        <span>{getServiceListingStatusText(result)}</span>
-                      </span>
-                      {result.listingPhotoUrl && (
-                        <button
-                          type="button"
-                          onClick={() => setLightboxPhoto(result.listingPhotoUrl || null)}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2E6B3E] hover:underline cursor-pointer"
-                        >
-                          <ImageIcon className="h-3.5 w-3.5" />
-                          Phóng to ảnh
-                        </button>
-                      )}
-                    </div>
-                    {result.listingPhotoUrl && (
-                      <div className="space-y-1">
-                        <p className="text-[11px] font-medium opacity-85">
-                          Ảnh acc treo đồ của đơn #{result.orderCode}:
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => setLightboxPhoto(result.listingPhotoUrl || null)}
-                          className="block w-full overflow-hidden rounded-lg border border-[#E6DFD2] bg-white cursor-pointer"
-                        >
-                          <SafeImage
-                            src={result.listingPhotoUrl}
-                            alt={`Ảnh acc treo đồ đơn #${result.orderCode}`}
-                            fallbackLabel="Ảnh acc treo đồ"
-                            className="h-48 w-full object-cover"
-                          />
-                        </button>
-                      </div>
-                    )}
+                    <span className="inline-flex items-center gap-1.5 font-semibold">
+                      <PackageCheck className="h-4 w-4 shrink-0" />
+                      <span>{getServiceListingStatusText(result)}</span>
+                    </span>
                   </div>
                 )}
 
@@ -692,29 +657,6 @@ export const OrderLookupModal: React.FC<OrderLookupModalProps> = ({
           )}
         </div>
       </div>
-
-      {lightboxPhoto && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4"
-          onClick={() => setLightboxPhoto(null)}
-        >
-          <div className="relative max-w-2xl w-full" onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              onClick={() => setLightboxPhoto(null)}
-              className="absolute -top-10 right-0 rounded-lg bg-white/15 p-1.5 text-white hover:bg-white/25 cursor-pointer"
-              aria-label="Đóng ảnh"
-            >
-              <X className="w-5 h-5" />
-            </button>
-            <img
-              src={lightboxPhoto}
-              alt="Ảnh acc treo đồ phóng to"
-              className="max-h-[80vh] w-full rounded-xl object-contain bg-black"
-            />
-          </div>
-        </div>
-      )}
     </div>
   );
 };
