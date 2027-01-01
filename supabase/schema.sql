@@ -118,7 +118,7 @@ create table if not exists public.accounts (
   image_urls jsonb not null default '[]'::jsonb,
   highlights text not null default '',
   supercell_status text not null default '',
-  discount_percent integer not null default 0,
+  discount_percent numeric(8,4) not null default 0,
   stock_count integer not null default 1,
   warehouse_contents text,
   diamonds_random boolean not null default false,
@@ -131,6 +131,9 @@ create table if not exists public.accounts (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.accounts
+  alter column discount_percent type numeric(8,4) using discount_percent::numeric(8,4);
 
 create index if not exists idx_accounts_tier_status on public.accounts (tier, status);
 create index if not exists idx_accounts_created_at on public.accounts (created_at desc);
@@ -151,11 +154,14 @@ create table if not exists public.services (
   active boolean not null default true,
   sort_order integer not null default 0,
   in_stock boolean not null default true,
-  discount_percent integer not null default 0,
+  discount_percent numeric(8,4) not null default 0,
   image_url text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.services
+  alter column discount_percent type numeric(8,4) using discount_percent::numeric(8,4);
 
 create index if not exists idx_services_cat_sort on public.services (category, active, sort_order asc);
 

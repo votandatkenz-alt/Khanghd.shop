@@ -1,7 +1,15 @@
 import { useMemo, useState } from 'react';
 import { AlertTriangle, Coins, Minus, Power, ShoppingBag, Plus, Zap } from 'lucide-react';
 import { TEMPLATE_SERVICES } from '../data/catalog';
-import { COIN_TRADE_RULES, formatVND, getDiscountedPrice, getSiteImage, sortByDiscountFirst } from '../lib/format';
+import {
+  COIN_TRADE_RULES,
+  formatDiscountPercent,
+  formatVND,
+  getDiscountedPrice,
+  getSiteImage,
+  normalizeDiscountPercent,
+  sortByDiscountFirst,
+} from '../lib/format';
 import type { ServicePackage, SiteImageMap } from '../types/store';
 import { SafeImage } from './SafeImage';
 
@@ -96,8 +104,8 @@ export function CoinSection({
             const isTenM = pkg.code.includes('10M') || pkg.title.includes('10.000.000');
             const pkgInStock = pkg.inStock !== false;
             const canBuy = coinEnabled && pkgInStock;
-            const discountPct = Math.max(0, Math.min(90, Math.round(pkg.discountPercent ?? 0)));
-            const finalPrice = getDiscountedPrice(pkg.price, discountPct);
+            const discountPct = normalizeDiscountPercent(pkg.discountPercent);
+            const finalPrice = getDiscountedPrice(pkg.price, discountPct, pkg.discountAmount);
             return (
               <div
                 key={pkg.id}
@@ -113,7 +121,7 @@ export function CoinSection({
                       )}
                       {discountPct > 0 && (
                         <span className="px-1.5 py-0.5 rounded-md bg-[#B91C1C] text-white font-price font-bold text-[10px] sm:text-[11px]">
-                          -{discountPct}%
+                          -{formatDiscountPercent(discountPct)}%
                         </span>
                       )}
                       {!pkgInStock && (
@@ -127,7 +135,7 @@ export function CoinSection({
                     </p>
                   </div>
                   <div className="sm:text-right">
-                    <p className="font-price text-[15px] sm:text-xl font-extrabold text-[#B45309] tabular-nums">
+                    <p className="font-price text-[15px] sm:text-xl font-extrabold text-[#DC2626] dark:text-[#F87171] tabular-nums">
                       {formatVND(finalPrice)}
                     </p>
                     {discountPct > 0 && (

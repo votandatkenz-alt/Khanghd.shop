@@ -59,7 +59,7 @@ export function WelcomeNoticeModal({ brandName = 'THÔNG TIN VỀ WEBSITE KHANG 
               </p>
               <h2
                 id="welcome-notice-title"
-                className="font-display font-extrabold text-sm sm:text-base leading-tight"
+                className="font-display font-extrabold text-sm sm:text-base leading-snug"
               >
                 THÔNG TIN VỀ WEBSITE KHANG HAYDAY
               </h2>

@@ -341,7 +341,7 @@ export function AdminImagesTab({
             Quản lý tập trung toàn bộ ảnh (tự nén WebP 300–450KB lên Supabase Storage)
           </p>
           <p className="text-[11px] font-semibold text-[#526056]">
-            {stats.accDone}/{stats.accTotal} acc có ảnh · {stats.svcDone}/{stats.svcTotal} gói có ảnh · {stats.siteDone}/{stats.siteTotal} ảnh web riêng
+            {stats.accDone}/{stats.accTotal} acc có ảnh · {stats.svcDone}/{stats.svcTotal} gói có ảnh · {stats.siteDone}/{stats.siteTotal} biểu tượng gói
           </p>
         </div>
 
@@ -351,7 +351,7 @@ export function AdminImagesTab({
               [
                 { id: 'accounts', label: `Ảnh Acc kho (${stats.accDone}/${stats.accTotal})` },
                 { id: 'services', label: `Ảnh Gói dịch vụ (${stats.svcDone}/${stats.svcTotal})` },
-                { id: 'site', label: `Ảnh Giao diện (${stats.siteDone}/${stats.siteTotal})` },
+                { id: 'site', label: `Biểu tượng gói (${stats.siteDone}/${stats.siteTotal})` },
               ] as const
             ).map((t) => (
               <button

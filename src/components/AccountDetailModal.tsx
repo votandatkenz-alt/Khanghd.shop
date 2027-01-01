@@ -1,16 +1,19 @@
 import { useEffect, useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, Image as ImageIcon, ShieldCheck, ShieldOff, ShoppingBag, X, Zap, ZoomIn } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Heart, Image as ImageIcon, ShieldCheck, ShieldOff, ShoppingBag, X, Zap, ZoomIn } from 'lucide-react';
 import type { HayDayAccount, ShopSettings, SiteImageMap } from '../types/store';
 import {
   DEFAULT_FARM_INFO_LINES,
   formatDiamondsDisplay,
+  formatDiscountPercent,
   formatNumber,
   formatShortCoins,
   formatVND,
   getAccountImages,
   getAccountStatusLabel,
   getDiscountedPrice,
+  getEmptyBarnDepositAmount,
   getTierLabel,
+  normalizeDiscountPercent,
   resolveAccountWarranty,
 } from '../lib/format';
 import { SafeImage } from './SafeImage';
@@ -20,6 +23,8 @@ interface AccountDetailModalProps {
   siteImages: SiteImageMap;
   shopSettings?: ShopSettings;
   showIllustrationLabel?: boolean;
+  isSaved?: boolean;
+  onToggleSave?: (accountId: string) => void;
   onClose: () => void;
   onAddToCart: (account: HayDayAccount, sourceEl?: HTMLElement | null) => void;
   onBuyNow: (account: HayDayAccount, sourceEl?: HTMLElement | null) => void;
@@ -30,6 +35,8 @@ export function AccountDetailModal({
   siteImages,
   shopSettings: _shopSettings,
   showIllustrationLabel = true,
+  isSaved = false,
+  onToggleSave,
   onClose,
   onAddToCart,
   onBuyNow,
@@ -53,8 +60,8 @@ export function AccountDetailModal({
   const isOutOfStock = account.status === 'sold' || stock <= 0;
   const isAvailable = account.status === 'available' && stock > 0;
   const statusLabel = isOutOfStock ? 'Hết hàng' : getAccountStatusLabel(account.status);
-  const discountPct = Math.max(0, Math.min(90, Math.round(account.discountPercent ?? 0)));
-  const finalPrice = getDiscountedPrice(account.price, discountPct);
+  const discountPct = normalizeDiscountPercent(account.discountPercent);
+  const finalPrice = getDiscountedPrice(account.price, discountPct, account.discountAmount);
   const warranty = resolveAccountWarranty(account);
   const farmInfoLines = account.farmInfo
     ? account.farmInfo.split('·').map((s) => s.trim()).filter(Boolean)
@@ -77,12 +84,12 @@ export function AccountDetailModal({
         aria-modal="true"
         aria-label={account.title}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-4xl bg-white rounded-2xl border border-[#E2E6DF] overflow-hidden max-h-[90vh] overflow-y-auto"
+        className="w-full max-w-4xl bg-white dark:bg-[#162628] rounded-2xl border border-[#E2E6DF] dark:border-[#2A4346] overflow-hidden max-h-[90vh] overflow-y-auto"
       >
         <div className="grid grid-cols-1 md:grid-cols-12">
           {/* Left media gallery column */}
-          <div className="md:col-span-5 bg-[#EFF2EC] flex flex-col">
-            <div className="relative aspect-[4/3] w-full bg-[#F4F6F2] flex items-center justify-center overflow-hidden">
+          <div className="md:col-span-5 bg-[#EFF2EC] dark:bg-[#1C2F32] flex flex-col">
+            <div className="relative aspect-[4/3] w-full bg-[#F4F6F2] dark:bg-[#152426] flex items-center justify-center overflow-hidden">
               <button
                 type="button"
                 aria-label="Xem ảnh kích thước gốc"
@@ -186,14 +193,31 @@ export function AccountDetailModal({
                   </>
                 )}
               </div>
-              <button
-                type="button"
-                aria-label="Đóng chi tiết"
-                onClick={onClose}
-                className="p-1.5 rounded-lg text-[#526056] hover:bg-[#EFF2EC] hover:text-[#18241C] transition-colors cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                {onToggleSave && (
+                  <button
+                    type="button"
+                    aria-label={isSaved ? 'Bỏ lưu acc' : 'Lưu acc này'}
+                    aria-pressed={isSaved}
+                    onClick={() => onToggleSave(account.id)}
+                    className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+                      isSaved
+                        ? 'bg-[#E11D48] text-white border-[#E11D48]'
+                        : 'text-[#526056] dark:text-[#ADC2BC] border-[#D8E5DA] dark:border-[#325054] hover:bg-[#FEF3F2] dark:hover:bg-[#311F21]'
+                    }`}
+                  >
+                    <Heart className={`w-4 h-4 ${isSaved ? 'fill-current' : ''}`} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="Đóng chi tiết"
+                  onClick={onClose}
+                  className="p-1.5 rounded-lg text-[#526056] dark:text-[#ADC2BC] hover:bg-[#EFF2EC] dark:hover:bg-[#22383B] hover:text-[#18241C] dark:hover:text-[#EBF2EE] transition-colors cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             <h2 className="font-display text-2xl font-bold text-[#18241C] leading-tight mb-3">
@@ -201,7 +225,7 @@ export function AccountDetailModal({
             </h2>
 
             <div className="flex items-baseline gap-3 mb-5">
-              <p className="font-price text-3xl font-extrabold text-[#C2410C]">
+              <p className="font-price text-3xl font-extrabold text-[#DC2626] dark:text-[#F87171]">
                 {formatVND(finalPrice)}
               </p>
               {discountPct > 0 && (
@@ -210,68 +234,68 @@ export function AccountDetailModal({
                     {formatVND(account.price)}
                   </span>
                   <span className="font-price text-xs font-bold text-[#B42318]">
-                    Giảm {discountPct}%
+                    Giảm {formatDiscountPercent(discountPct)}%
                   </span>
                 </>
               )}
             </div>
 
-            {/* Individual mini spec cards in soft light cream */}
+            {/* Individual mini spec cards in soft light cream / calm dark slate */}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-3">
-              <div className="rounded-xl bg-[#FAF7F2] border border-[#EAE3D5] px-3 py-2 min-w-0">
-                <p className="text-[11px] font-medium text-[#6B5E4A] leading-normal">Level</p>
-                <p className="font-sans text-sm font-bold text-[#18241C] tabular-nums leading-normal mt-0.5">
+              <div className="rounded-xl bg-[#FAF7F2] dark:bg-[#1C2F32] border border-[#EAE3D5] dark:border-[#2F4B4F] px-3 py-2 min-w-0">
+                <p className="text-[11px] font-medium text-[#6B5E4A] dark:text-[#9BB5AE] leading-normal">Level</p>
+                <p className="font-sans text-sm font-bold text-[#18241C] dark:text-[#EBF2EE] tabular-nums leading-normal mt-0.5">
                   LV {account.level}
                 </p>
               </div>
-              <div className="rounded-xl bg-[#FAF7F2] border border-[#EAE3D5] px-3 py-2 min-w-0">
-                <p className="text-[11px] font-medium text-[#6B5E4A] leading-normal">Barn / Silo</p>
-                <p className="font-sans text-sm font-bold text-[#18241C] tabular-nums leading-normal mt-0.5 break-words">
+              <div className="rounded-xl bg-[#FAF7F2] dark:bg-[#1C2F32] border border-[#EAE3D5] dark:border-[#2F4B4F] px-3 py-2 min-w-0">
+                <p className="text-[11px] font-medium text-[#6B5E4A] dark:text-[#9BB5AE] leading-normal">Barn / Silo</p>
+                <p className="font-sans text-sm font-bold text-[#18241C] dark:text-[#EBF2EE] tabular-nums leading-normal mt-0.5 break-words">
                   {formatNumber(account.barn)}/{formatNumber(account.silo)}
                 </p>
               </div>
-              <div className="rounded-xl bg-[#FAF7F2] border border-[#EAE3D5] px-3 py-2 min-w-0">
-                <p className="text-[11px] font-medium text-[#6B5E4A] leading-normal">Coin</p>
-                <p className="font-sans text-sm font-bold text-[#18241C] tabular-nums leading-normal mt-0.5 break-words">
+              <div className="rounded-xl bg-[#FAF7F2] dark:bg-[#1C2F32] border border-[#EAE3D5] dark:border-[#2F4B4F] px-3 py-2 min-w-0">
+                <p className="text-[11px] font-medium text-[#6B5E4A] dark:text-[#9BB5AE] leading-normal">Coin</p>
+                <p className="font-sans text-sm font-bold text-[#18241C] dark:text-[#EBF2EE] tabular-nums leading-normal mt-0.5 break-words">
                   {formatShortCoins(account.coins)}
                 </p>
               </div>
-              <div className="rounded-xl bg-[#FAF7F2] border border-[#EAE3D5] px-3 py-2 min-w-0">
-                <p className="text-[11px] font-medium text-[#6B5E4A] leading-normal">Kim cương</p>
-                <p className="font-sans text-sm font-bold text-[#18241C] tabular-nums leading-normal mt-0.5 break-words">
+              <div className="rounded-xl bg-[#FAF7F2] dark:bg-[#1C2F32] border border-[#EAE3D5] dark:border-[#2F4B4F] px-3 py-2 min-w-0">
+                <p className="text-[11px] font-medium text-[#6B5E4A] dark:text-[#9BB5AE] leading-normal">Kim cương</p>
+                <p className="font-sans text-sm font-bold text-[#18241C] dark:text-[#EBF2EE] tabular-nums leading-normal mt-0.5 break-words">
                   {formatDiamondsDisplay(account.diamonds, account.diamondsRandom)}
                 </p>
               </div>
-              <div className="rounded-xl bg-[#FAF7F2] border border-[#EAE3D5] px-3 py-2 min-w-0">
-                <p className="text-[11px] font-medium text-[#6B5E4A] leading-normal">Thị trấn</p>
-                <p className="font-sans text-sm font-bold text-[#18241C] tabular-nums leading-normal mt-0.5">
+              <div className="rounded-xl bg-[#FAF7F2] dark:bg-[#1C2F32] border border-[#EAE3D5] dark:border-[#2F4B4F] px-3 py-2 min-w-0">
+                <p className="text-[11px] font-medium text-[#6B5E4A] dark:text-[#9BB5AE] leading-normal">Thị trấn</p>
+                <p className="font-sans text-sm font-bold text-[#18241C] dark:text-[#EBF2EE] tabular-nums leading-normal mt-0.5">
                   LV {account.townLevel || 1}
                 </p>
               </div>
             </div>
 
-            <div className="rounded-xl bg-[#F7F8F5] border border-[#E2E6DF] px-3.5 py-2.5 text-xs space-y-1.5 mb-3">
+            <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#1A352F] border border-[#E2E6DF] dark:border-[#2A4346] px-3.5 py-2.5 text-xs space-y-1.5 mb-3">
               <div className="flex justify-between gap-2">
-                <span className="text-[#526056]">Kho có</span>
-                <span className="font-semibold text-[#18241C] text-right">
+                <span className="text-[#526056] dark:text-[#ADC2BC]">Kho có</span>
+                <span className="font-semibold text-[#18241C] dark:text-[#EBF2EE] text-right">
                   {account.warehouseContents || (account.tier === 'kho_trong' ? 'Kho trống sạch đồ' : 'Theo mô tả')}
                 </span>
               </div>
-              <div className="flex justify-between gap-2 pt-1.5 border-t border-[#E2E6DF]">
-                <span className="text-[#526056]">Tình trạng đất</span>
-                <span className="font-medium text-[#18241C] text-right">{landDisplay}</span>
+              <div className="flex justify-between gap-2 pt-1.5 border-t border-[#E2E6DF] dark:border-[#2A4346]">
+                <span className="text-[#526056] dark:text-[#ADC2BC]">Tình trạng đất</span>
+                <span className="font-medium text-[#18241C] dark:text-[#EBF2EE] text-right">{landDisplay}</span>
               </div>
             </div>
 
-            <div className="rounded-xl bg-[#F7F8F5] border border-[#E2E6DF] mb-4 overflow-hidden">
+            <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#1C2F32] border border-[#E2E6DF] dark:border-[#2A4346] mb-4 overflow-hidden">
               <button
                 type="button"
                 onClick={() => setFarmInfoOpen((prev) => !prev)}
                 aria-expanded={farmInfoOpen}
-                className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs font-bold text-[#18241C] hover:bg-[#EFF2EC] transition-colors cursor-pointer"
+                className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs font-bold text-[#18241C] dark:text-[#EBF2EE] hover:bg-[#EFF2EC] dark:hover:bg-[#22383B] transition-colors cursor-pointer"
               >
                 <span>Thông tin Farm</span>
-                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#526056]">
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#526056] dark:text-[#ADC2BC]">
                   <span>{farmInfoOpen ? 'Ẩn' : 'Xem'}</span>
                   <ChevronDown
                     className={`w-4 h-4 transition-transform duration-200 ${
@@ -281,7 +305,7 @@ export function AccountDetailModal({
                 </span>
               </button>
               {farmInfoOpen && (
-                <ul className="px-3.5 pb-3 pt-2 border-t border-[#E2E6DF] space-y-1 text-xs text-[#526056]">
+                <ul className="px-3.5 pb-3 pt-2 border-t border-[#E2E6DF] dark:border-[#2A4346] space-y-1 text-xs text-[#526056] dark:text-[#C5D6D1]">
                   {farmInfoLines.map((line) => (
                     <li key={line}>• {line}</li>
                   ))}
@@ -299,10 +323,10 @@ export function AccountDetailModal({
             <div
               className={`rounded-xl border p-4 mb-6 ${
                 !warranty.hasWarranty
-                  ? 'bg-[#FEF3F2]/70 border-[#FECDCA]'
+                  ? 'bg-[#FEF3F2]/70 dark:bg-[#311F21] border-[#FECDCA] dark:border-[#603437]'
                   : !warranty.hasAnyLockWarranty
-                  ? 'bg-[#FEF6E7]/80 border-[#F5D08A]'
-                  : 'bg-[#F7F8F5] border-[#E2E6DF]'
+                  ? 'bg-[#FEF6E7]/80 dark:bg-[#2B291C] border-[#F5D08A] dark:border-[#5C4E26]'
+                  : 'bg-[#F7F8F5] dark:bg-[#1A352F] border-[#E2E6DF] dark:border-[#2A4346]'
               }`}
             >
               {warranty.hasWarranty ? (
@@ -344,7 +368,7 @@ export function AccountDetailModal({
               )}
               {account.tier === 'kho_trong' && (
                 <p className="mt-2.5 pt-2.5 border-t border-[#E2E6DF] text-xs font-semibold text-[#9A660C]">
-                  Acc order 2–3 ngày có acc · Thêm vào giỏ hàng rồi ấn mua để gửi đơn qua Zalo / Facebook.
+                  Order 2–3 ngày có cọc: {formatVND(getEmptyBarnDepositAmount(account))}
                 </p>
               )}
             </div>

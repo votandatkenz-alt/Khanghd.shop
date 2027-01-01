@@ -1,6 +1,7 @@
 import { TEMPLATE_ACCOUNTS, TEMPLATE_SERVICES } from '../data/catalog';
 import {
   addDays,
+  calcExactDiscountPercent,
   DEFAULT_ANNOUNCEMENT_TEXT,
   formatDateShort,
   getInclusiveEndDate,
@@ -300,6 +301,85 @@ const ACCOUNT_COLS =
 const SERVICE_COLS =
   'id,code,category,title,description,unit_label,price,eta_text,materials_summary,active,sort_order,in_stock,discount_percent,image_url';
 
+const EXACT_DISCOUNT_KEY = '__exact_discounts__';
+let exactDiscountCache: { data: Record<string, number>; ts: number } | null = null;
+
+function applyExactDiscount(
+  id: string,
+  price: number,
+  dbPct: number,
+  exactMap: Record<string, number>
+): { discountPercent: number; discountAmount?: number } {
+  const rawAmt = Math.round(Number(exactMap[id] ?? 0));
+  if (rawAmt > 0 && price > 0) {
+    const clampedAmt = Math.min(price > 1000 ? price - 1000 : price, rawAmt);
+    return {
+      discountAmount: clampedAmt,
+      discountPercent: calcExactDiscountPercent(price, clampedAmt),
+    };
+  }
+  return { discountPercent: dbPct };
+}
+
+async function fetchExactDiscountMap(
+  sb: ReturnType<typeof requireSupabase>,
+  forceRefresh = false
+): Promise<Record<string, number>> {
+  if (!forceRefresh && exactDiscountCache && Date.now() - exactDiscountCache.ts < 60_000) {
+    return exactDiscountCache.data;
+  }
+  try {
+    const { data, error } = await sb
+      .from('site_images')
+      .select('image_url')
+      .eq('image_key', EXACT_DISCOUNT_KEY)
+      .maybeSingle();
+    if (error || !data?.image_url) {
+      exactDiscountCache = { data: {}, ts: Date.now() };
+      return {};
+    }
+    const parsed = JSON.parse(String(data.image_url)) as Record<string, unknown>;
+    const clean: Record<string, number> = {};
+    if (parsed && typeof parsed === 'object') {
+      for (const [k, v] of Object.entries(parsed)) {
+        const num = Math.round(Number(v));
+        if (k && Number.isFinite(num) && num > 0) clean[k] = num;
+      }
+    }
+    exactDiscountCache = { data: clean, ts: Date.now() };
+    return clean;
+  } catch {
+    return exactDiscountCache?.data ?? {};
+  }
+}
+
+async function saveExactDiscountEntry(
+  sb: ReturnType<typeof requireSupabase>,
+  id: string,
+  discountAmount: number | undefined
+): Promise<void> {
+  try {
+    const current = { ...(await fetchExactDiscountMap(sb, true)) };
+    const cleanAmt = Math.round(Number(discountAmount ?? 0));
+    if (cleanAmt > 0) {
+      current[id] = cleanAmt;
+    } else {
+      delete current[id];
+    }
+    await sb.from('site_images').upsert(
+      {
+        image_key: EXACT_DISCOUNT_KEY,
+        image_url: JSON.stringify(current),
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'image_key' }
+    );
+    exactDiscountCache = { data: current, ts: Date.now() };
+  } catch {
+    // Non-fatal fallback; DB discount_percent still persisted
+  }
+}
+
 export async function fetchAccounts(forceRefresh = false): Promise<HayDayAccount[]> {
   if (!isSupabaseClientConfigured()) return TEMPLATE_ACCOUNTS;
   if (!forceRefresh) {
@@ -308,13 +388,20 @@ export async function fetchAccounts(forceRefresh = false): Promise<HayDayAccount
   }
   return dedupe('accounts', async () => {
     const sb = requireSupabase();
-    const { data, error } = await sb
-      .from('accounts')
-      .select(ACCOUNT_COLS)
-      .order('created_at', { ascending: false })
-      .limit(200);
+    const [{ data, error }, exactMap] = await Promise.all([
+      sb
+        .from('accounts')
+        .select(ACCOUNT_COLS)
+        .order('created_at', { ascending: false })
+        .limit(200),
+      fetchExactDiscountMap(sb, forceRefresh),
+    ]);
     if (error) throw new Error(error.message);
-    const list = (data ?? []).map((r) => mapAccount(r as Record<string, unknown>));
+    const list = (data ?? []).map((r) => {
+      const acc = mapAccount(r as Record<string, unknown>);
+      const merged = applyExactDiscount(acc.id, acc.price, acc.discountPercent ?? 0, exactMap);
+      return { ...acc, ...merged };
+    });
     if (list.length > 0) writeCache('accounts', list);
     return list;
   });
@@ -328,13 +415,20 @@ export async function fetchServicePackages(forceRefresh = false): Promise<Servic
   }
   return dedupe('services', async () => {
     const sb = requireSupabase();
-    const { data, error } = await sb
-      .from('services')
-      .select(SERVICE_COLS)
-      .order('sort_order', { ascending: true })
-      .limit(200);
+    const [{ data, error }, exactMap] = await Promise.all([
+      sb
+        .from('services')
+        .select(SERVICE_COLS)
+        .order('sort_order', { ascending: true })
+        .limit(200),
+      fetchExactDiscountMap(sb, forceRefresh),
+    ]);
     if (error) throw new Error(error.message);
-    const list = (data ?? []).map((r) => mapService(r as Record<string, unknown>));
+    const list = (data ?? []).map((r) => {
+      const svc = mapService(r as Record<string, unknown>);
+      const merged = applyExactDiscount(svc.id, svc.price, svc.discountPercent ?? 0, exactMap);
+      return { ...svc, ...merged };
+    });
     if (list.length > 0) writeCache('services', list);
     return list;
   });
@@ -396,9 +490,36 @@ export async function seedCatalogToFirestore(): Promise<{ accounts: number; serv
     updated_at: nowIso,
   }));
 
+  const [existingAccRes, existingSvcRes] = await Promise.all([
+    sb.from('accounts').select('id,code'),
+    sb.from('services').select('id,code'),
+  ]);
+  if (existingAccRes.error) throw new Error(existingAccRes.error.message);
+  if (existingSvcRes.error) throw new Error(existingSvcRes.error.message);
+
+  const existingAccIds = new Set((existingAccRes.data ?? []).map((r) => String(r.id)));
+  const existingAccCodes = new Set(
+    (existingAccRes.data ?? []).map((r) => String(r.code ?? '').trim().toUpperCase())
+  );
+  const existingSvcIds = new Set((existingSvcRes.data ?? []).map((r) => String(r.id)));
+  const existingSvcCodes = new Set(
+    (existingSvcRes.data ?? []).map((r) => String(r.code ?? '').trim().toUpperCase())
+  );
+
+  const missingAccRows = accRows.filter(
+    (r) => !existingAccIds.has(r.id) && !existingAccCodes.has(String(r.code).trim().toUpperCase())
+  );
+  const missingSvcRows = svcRows.filter(
+    (r) => !existingSvcIds.has(r.id) && !existingSvcCodes.has(String(r.code).trim().toUpperCase())
+  );
+
   const [accRes, svcRes] = await Promise.all([
-    sb.from('accounts').upsert(accRows, { onConflict: 'id' }),
-    sb.from('services').upsert(svcRows, { onConflict: 'id' }),
+    missingAccRows.length > 0
+      ? sb.from('accounts').insert(missingAccRows)
+      : Promise.resolve({ error: null }),
+    missingSvcRows.length > 0
+      ? sb.from('services').insert(missingSvcRows)
+      : Promise.resolve({ error: null }),
   ]);
 
   if (accRes.error) throw new Error(accRes.error.message);
@@ -406,7 +527,7 @@ export async function seedCatalogToFirestore(): Promise<{ accounts: number; serv
 
   invalidateSupabaseCache('accounts');
   invalidateSupabaseCache('services');
-  return { accounts: accRows.length, services: svcRows.length };
+  return { accounts: missingAccRows.length, services: missingSvcRows.length };
 }
 
 export interface UpsertAccountInput {
@@ -436,6 +557,7 @@ export interface UpsertAccountInput {
   hasLockWarranty60?: boolean;
   hasLockWarranty58?: boolean;
   discountPercent?: number;
+  discountAmount?: number;
   stockCount?: number;
   highlights: string;
   supercellStatus: string;
@@ -449,42 +571,59 @@ export async function saveAccount(input: UpsertAccountInput): Promise<void> {
     : [];
   const primary = input.imageUrl?.trim() || urls[0] || null;
 
-  const { error } = await sb.from('accounts').upsert(
-    {
-      id,
-      code: input.code.trim().toUpperCase(),
-      title: input.title.trim(),
-      tier: input.tier,
-      level: Math.max(1, Math.round(input.level)),
-      barn: Math.max(0, Math.round(input.barn)),
-      silo: Math.max(0, Math.round(input.silo)),
-      coins: Math.max(0, Math.round(input.coins)),
-      diamonds: Math.max(0, Math.round(input.diamonds)),
-      diamonds_random: Boolean(input.diamondsRandom),
-      land_expanded: Math.max(0, Math.round(input.landExpanded)),
-      land_note: input.landNote?.trim() || null,
-      town_level: Math.max(0, Math.round(input.townLevel)),
-      machines_unlocked: Math.max(0, Math.round(input.machinesUnlocked)),
-      price: Math.max(0, Math.round(input.price)),
-      deposit_amount: input.depositAmount == null ? null : Math.max(0, Math.round(input.depositAmount)),
-      status: input.status,
-      image_key: input.imageKey,
-      image_url: primary,
-      image_urls: urls,
-      warehouse_contents: input.warehouseContents?.trim() || null,
-      farm_info: input.farmInfo?.trim() || null,
-      has_warranty: Boolean(input.hasWarranty),
-      has_lock_warranty_60: Boolean(input.hasLockWarranty60),
-      has_lock_warranty_58: Boolean(input.hasLockWarranty58),
-      discount_percent: Math.max(0, Math.min(95, Math.round(input.discountPercent ?? 0))),
-      stock_count: Math.max(0, Math.round(input.stockCount ?? 1)),
-      highlights: input.highlights.trim(),
-      supercell_status: input.supercellStatus.trim(),
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: 'id' }
-  );
+  const cleanPct = Math.max(0, Math.min(95, Math.round((input.discountPercent ?? 0) * 10000) / 10000));
+  const payload = {
+    id,
+    code: input.code.trim().toUpperCase(),
+    title: input.title.trim(),
+    tier: input.tier,
+    level: Math.max(1, Math.round(input.level)),
+    barn: Math.max(0, Math.round(input.barn)),
+    silo: Math.max(0, Math.round(input.silo)),
+    coins: Math.max(0, Math.round(input.coins)),
+    diamonds: Math.max(0, Math.round(input.diamonds)),
+    diamonds_random: Boolean(input.diamondsRandom),
+    land_expanded: Math.max(0, Math.round(input.landExpanded)),
+    land_note: input.landNote?.trim() || null,
+    town_level: Math.max(0, Math.round(input.townLevel)),
+    machines_unlocked: Math.max(0, Math.round(input.machinesUnlocked)),
+    price: Math.max(0, Math.round(input.price)),
+    deposit_amount: input.depositAmount == null ? null : Math.max(0, Math.round(input.depositAmount)),
+    status: input.status,
+    image_key: input.imageKey,
+    image_url: primary,
+    image_urls: urls,
+    warehouse_contents: input.warehouseContents?.trim() || null,
+    farm_info: input.farmInfo?.trim() || null,
+    has_warranty: Boolean(input.hasWarranty),
+    has_lock_warranty_60: Boolean(input.hasLockWarranty60),
+    has_lock_warranty_58: Boolean(input.hasLockWarranty58),
+    discount_percent: cleanPct,
+    stock_count: Math.max(0, Math.round(input.stockCount ?? 1)),
+    highlights: input.highlights.trim(),
+    supercell_status: input.supercellStatus.trim(),
+    updated_at: new Date().toISOString(),
+  };
+  let { error } = await sb.from('accounts').upsert(payload, { onConflict: 'id' });
+  if (
+    error &&
+    /invalid input syntax for type integer/i.test(error.message) &&
+    !Number.isInteger(cleanPct)
+  ) {
+    ({ error } = await sb
+      .from('accounts')
+      .upsert({ ...payload, discount_percent: Math.round(cleanPct) }, { onConflict: 'id' }));
+  }
   if (error) throw new Error(error.message);
+  await saveExactDiscountEntry(
+    sb,
+    id,
+    input.discountAmount !== undefined
+      ? input.discountAmount
+      : cleanPct > 0
+      ? Math.round((input.price * cleanPct) / 100)
+      : 0
+  );
   invalidateSupabaseCache('accounts');
 }
 
@@ -494,6 +633,7 @@ export async function updateAccountQuickFields(
     status?: AccountStatus;
     stockCount?: number;
     discountPercent?: number;
+    discountAmount?: number;
     price?: number;
     title?: string;
     depositAmount?: number;
@@ -509,7 +649,7 @@ export async function updateAccountQuickFields(
   if (patch.status !== undefined) row.status = patch.status;
   if (patch.stockCount !== undefined) row.stock_count = Math.max(0, Math.round(patch.stockCount));
   if (patch.discountPercent !== undefined) {
-    row.discount_percent = Math.max(0, Math.min(95, Math.round(patch.discountPercent)));
+    row.discount_percent = Math.max(0, Math.min(95, Math.round(patch.discountPercent * 10000) / 10000));
   }
   if (patch.price !== undefined) row.price = Math.max(0, Math.round(patch.price));
   if (patch.title !== undefined) row.title = patch.title.trim();
@@ -527,8 +667,24 @@ export async function updateAccountQuickFields(
   } else if (patch.imageUrl !== undefined) {
     row.image_url = patch.imageUrl ? patch.imageUrl.trim() : null;
   }
-  const { error } = await sb.from('accounts').update(row).eq('id', id);
+  let { error } = await sb.from('accounts').update(row).eq('id', id);
+  if (
+    error &&
+    /invalid input syntax for type integer/i.test(error.message) &&
+    typeof row.discount_percent === 'number' &&
+    !Number.isInteger(row.discount_percent)
+  ) {
+    ({ error } = await sb
+      .from('accounts')
+      .update({ ...row, discount_percent: Math.round(row.discount_percent) })
+      .eq('id', id));
+  }
   if (error) throw new Error(error.message);
+  if (patch.discountAmount !== undefined) {
+    await saveExactDiscountEntry(sb, id, patch.discountAmount);
+  } else if (patch.discountPercent !== undefined && patch.discountPercent <= 0) {
+    await saveExactDiscountEntry(sb, id, 0);
+  }
   invalidateSupabaseCache('accounts');
 }
 
@@ -552,6 +708,7 @@ export interface UpsertServiceInput {
   inStock?: boolean;
   active?: boolean;
   discountPercent?: number;
+  discountAmount?: number;
   imageUrl?: string;
   sortOrder: number;
 }
@@ -559,46 +716,81 @@ export interface UpsertServiceInput {
 export async function saveServicePackage(input: UpsertServiceInput): Promise<void> {
   const sb = requireSupabase();
   const id = input.id || `svc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-  const { error } = await sb.from('services').upsert(
-    {
-      id,
-      code: input.code.trim().toUpperCase(),
-      category: input.category,
-      title: input.title.trim(),
-      description: input.description.trim(),
-      unit_label: input.unitLabel.trim(),
-      price: Math.max(0, Math.round(input.price)),
-      eta_text: input.etaText.trim(),
-      materials_summary: input.materialsSummary.trim(),
-      active: input.active !== false,
-      in_stock: input.inStock !== false,
-      discount_percent: Math.max(0, Math.min(95, Math.round(input.discountPercent ?? 0))),
-      image_url: input.imageUrl?.trim() || null,
-      sort_order: Math.round(input.sortOrder),
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: 'id' }
-  );
+  const cleanPct = Math.max(0, Math.min(95, Math.round((input.discountPercent ?? 0) * 10000) / 10000));
+  const payload = {
+    id,
+    code: input.code.trim().toUpperCase(),
+    category: input.category,
+    title: input.title.trim(),
+    description: input.description.trim(),
+    unit_label: input.unitLabel.trim(),
+    price: Math.max(0, Math.round(input.price)),
+    eta_text: input.etaText.trim(),
+    materials_summary: input.materialsSummary.trim(),
+    active: input.active !== false,
+    in_stock: input.inStock !== false,
+    discount_percent: cleanPct,
+    image_url: input.imageUrl?.trim() || null,
+    sort_order: Math.round(input.sortOrder),
+    updated_at: new Date().toISOString(),
+  };
+  let { error } = await sb.from('services').upsert(payload, { onConflict: 'id' });
+  if (error && /invalid input syntax for type integer/i.test(error.message) && !Number.isInteger(cleanPct)) {
+    ({ error } = await sb
+      .from('services')
+      .upsert({ ...payload, discount_percent: Math.round(cleanPct) }, { onConflict: 'id' }));
+  }
   if (error) throw new Error(error.message);
+  await saveExactDiscountEntry(
+    sb,
+    id,
+    input.discountAmount !== undefined
+      ? input.discountAmount
+      : cleanPct > 0
+      ? Math.round((input.price * cleanPct) / 100)
+      : 0
+  );
   invalidateSupabaseCache('services');
 }
 
 export async function updateServiceQuickFields(
   id: string,
-  patch: { inStock?: boolean; discountPercent?: number; price?: number; imageUrl?: string | null }
+  patch: {
+    inStock?: boolean;
+    discountPercent?: number;
+    discountAmount?: number;
+    price?: number;
+    imageUrl?: string | null;
+  }
 ): Promise<void> {
   const sb = requireSupabase();
   const row: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (patch.inStock !== undefined) row.in_stock = patch.inStock;
   if (patch.discountPercent !== undefined) {
-    row.discount_percent = Math.max(0, Math.min(95, Math.round(patch.discountPercent)));
+    row.discount_percent = Math.max(0, Math.min(95, Math.round(patch.discountPercent * 10000) / 10000));
   }
   if (patch.price !== undefined) row.price = Math.max(0, Math.round(patch.price));
   if (patch.imageUrl !== undefined) {
     row.image_url = patch.imageUrl ? patch.imageUrl.trim() : null;
   }
-  const { error } = await sb.from('services').update(row).eq('id', id);
+  let { error } = await sb.from('services').update(row).eq('id', id);
+  if (
+    error &&
+    /invalid input syntax for type integer/i.test(error.message) &&
+    typeof row.discount_percent === 'number' &&
+    !Number.isInteger(row.discount_percent)
+  ) {
+    ({ error } = await sb
+      .from('services')
+      .update({ ...row, discount_percent: Math.round(row.discount_percent) })
+      .eq('id', id));
+  }
   if (error) throw new Error(error.message);
+  if (patch.discountAmount !== undefined) {
+    await saveExactDiscountEntry(sb, id, patch.discountAmount);
+  } else if (patch.discountPercent !== undefined && patch.discountPercent <= 0) {
+    await saveExactDiscountEntry(sb, id, 0);
+  }
   invalidateSupabaseCache('services');
 }
 
@@ -691,7 +883,7 @@ export async function fetchSiteImages(forceRefresh = false): Promise<SiteImageMa
     if (error) throw new Error(error.message);
     const map: SiteImageMap = {};
     for (const row of data ?? []) {
-      if (row.image_key && row.image_url) {
+      if (row.image_key && row.image_url && row.image_key !== EXACT_DISCOUNT_KEY) {
         map[row.image_key as SiteImageKey] = String(row.image_url);
       }
     }

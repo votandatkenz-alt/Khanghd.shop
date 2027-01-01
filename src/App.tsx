@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, ClipboardList, Coins, Hammer, LayoutGrid, Package, PackageOpen, Tag, UserSquare2, UtensilsCrossed, X } from 'lucide-react';
+import { Axe, Bell, ClipboardList, Coins, Hammer, LayoutGrid, Package, PackageOpen, UserSquare2, UtensilsCrossed, X } from 'lucide-react';
 import { AccountDetailModal } from './components/AccountDetailModal';
 import { AccountSection } from './components/AccountSection';
 import { AdminPanel } from './components/AdminPanel';
@@ -12,7 +12,6 @@ import { Header } from './components/Header';
 import { HeroSection } from './components/HeroSection';
 import { OrderLookupModal } from './components/OrderLookupModal';
 import { OrdersPanel } from './components/OrdersPanel';
-import { SafeImage } from './components/SafeImage';
 import { ServiceSection } from './components/ServiceSection';
 import { FoodAndMaterialsSections } from './components/FoodAndMaterialsSections';
 import { SeasonalOverlay } from './components/SeasonalOverlay';
@@ -38,12 +37,9 @@ import {
   DEFAULT_ANNOUNCEMENT_TEXT,
   extractOrderSchedule,
   formatNumber,
-  getAccountImage,
   getDiscountedPrice,
   getOrderStatusLabel,
-  getServiceCategoryLabel,
   getServiceDurationDays,
-  getServiceImage,
   getTierLabel,
   getVietnamToday,
   isOrderExpiringSoon,
@@ -92,7 +88,7 @@ function Storefront() {
   const [togglingCoinStatus, setTogglingCoinStatus] = useState(false);
   const [serviceCategory, setServiceCategory] = useState<'all' | ServiceCategory>('all');
   const [pageTab, setPageTab] = useState<
-    'all' | 'acc_kho' | 'services' | 'food_materials' | 'coin'
+    'all' | 'acc_kho' | 'services' | 'food_materials' | 'tools' | 'coin'
   >('all');
   const [accKhoSubTab, setAccKhoSubTab] = useState<'kho_trong' | 'kho_co_do'>('kho_trong');
   const [chatOpen, setChatOpen] = useState(false);
@@ -109,8 +105,77 @@ function Storefront() {
     Array<{ id: string; orderCode: string; message: string }>
   >([]);
   const [dismissedExpiryAlert, setDismissedExpiryAlert] = useState(false);
+  const [savedAccountIds, setSavedAccountIds] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('khanghd_saved_accs_v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+  const [recentlyViewedIds, setRecentlyViewedIds] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('khanghd_recent_accs_v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
   const prevOrdersRef = useRef<Map<string, OrderRecord> | null>(null);
   const cartBumpTimerRef = useRef<number | null>(null);
+
+  const [savedServiceIds, setSavedServiceIds] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('khanghd_saved_services_v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const handleToggleSaveAccount = useCallback((accountId: string) => {
+    setSavedAccountIds((prev) => {
+      const next = prev.includes(accountId)
+        ? prev.filter((id) => id !== accountId)
+        : [accountId, ...prev];
+      try {
+        window.localStorage.setItem('khanghd_saved_accs_v1', JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  const handleToggleSaveService = useCallback((serviceId: string) => {
+    setSavedServiceIds((prev) => {
+      const next = prev.includes(serviceId)
+        ? prev.filter((id) => id !== serviceId)
+        : [serviceId, ...prev];
+      try {
+        window.localStorage.setItem('khanghd_saved_services_v1', JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  const handleOpenAccountDetail = useCallback((acc: HayDayAccount) => {
+    setSelectedAccount(acc);
+    setRecentlyViewedIds((prev) => {
+      const next = [acc.id, ...prev.filter((id) => id !== acc.id)].slice(0, 12);
+      try {
+        window.localStorage.setItem('khanghd_recent_accs_v1', JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
 
   const handleToggleIllustrationLabel = useCallback(() => {
     setShowIllustrationLabel((prev) => {
@@ -299,19 +364,7 @@ function Storefront() {
       let nextServices = TEMPLATE_SERVICES;
       if (liveAccs.length > 0 || liveSvcs.length > 0) {
         if (liveAccs.length > 0) {
-          const hasStocked = liveAccs.some((a) => a.code === 'KHO-D02');
-          const hasNewEmpty = liveAccs.some((a) => a.code === 'KHO-K02');
-          if (hasStocked && hasNewEmpty) {
-            nextAccounts = liveAccs;
-          } else {
-            const stockedList = hasStocked
-              ? liveAccs.filter((a) => a.tier !== 'kho_trong')
-              : TEMPLATE_ACCOUNTS.filter((a) => a.tier !== 'kho_trong');
-            const emptyList = hasNewEmpty
-              ? liveAccs.filter((a) => a.tier === 'kho_trong')
-              : TEMPLATE_ACCOUNTS.filter((a) => a.tier === 'kho_trong');
-            nextAccounts = [...stockedList, ...emptyList];
-          }
+          nextAccounts = liveAccs;
         }
         setAccounts(nextAccounts);
         if (liveSvcs.length > 0) {
@@ -325,7 +378,9 @@ function Storefront() {
             );
             const missingNewFood = TEMPLATE_SERVICES.filter(
               (s) =>
-                (s.code === 'FOOD-ICE-100' || s.code === 'FOOD-RING-100') &&
+                (s.code === 'FOOD-ICE-100' ||
+                  s.code === 'FOOD-RING-100' ||
+                  s.code === 'TOOL-SAW-100') &&
                 !existingCodes.has(s.code.toUpperCase())
             );
             nextServices = [...liveSvcs, ...missingCoin, ...missingNewFood];
@@ -337,12 +392,7 @@ function Storefront() {
           }
         }
         setServices(nextServices);
-        setUsingTemplateCatalog(
-          liveAccs.length === 0 ||
-            liveSvcs.length === 0 ||
-            !liveAccs.some((a) => a.code === 'KHO-D02') ||
-            !liveAccs.some((a) => a.code === 'KHO-K02')
-        );
+        setUsingTemplateCatalog(liveAccs.length === 0 || liveSvcs.length === 0);
       } else {
         setAccounts(TEMPLATE_ACCOUNTS);
         setServices(TEMPLATE_SERVICES);
@@ -516,52 +566,6 @@ function Storefront() {
       .filter((entry) => isOrderExpiringSoon(entry.schedule));
   }, [myOrders]);
 
-  const discountedHighlights = useMemo(() => {
-    const accDeals = accounts
-      .filter((a) => a.status === 'available' && (a.discountPercent ?? 0) > 0)
-      .map((a) => ({
-        key: `acc-${a.id}`,
-        code: a.code,
-        title: a.title,
-        subtitle: `LV ${a.level} · Barn ${formatNumber(a.barn)} / Silo ${formatNumber(a.silo)}`,
-        categoryLabel: getTierLabel(a.tier),
-        image: getAccountImage(a.imageKey, a.imageUrls?.[0] || a.imageUrl, siteImages),
-        discount: Math.round(a.discountPercent ?? 0),
-        originalPrice: a.price,
-        price: getDiscountedPrice(a.price, a.discountPercent),
-        section: 'accounts' as const,
-        account: a,
-      }));
-    const seenSvcCodes = new Set<string>();
-    const svcDeals = services
-      .filter((s) => {
-        if (!s.active || s.inStock === false || (s.discountPercent ?? 0) <= 0) return false;
-        const codeKey = (s.code || s.title).trim().toUpperCase();
-        if (seenSvcCodes.has(codeKey)) return false;
-        seenSvcCodes.add(codeKey);
-        return true;
-      })
-      .map((s) => ({
-        key: `svc-${s.id}`,
-        code: s.code,
-        title: s.title,
-        subtitle: s.unitLabel || s.etaText || s.description,
-        categoryLabel: getServiceCategoryLabel(s.category),
-        image: getServiceImage(s.category, siteImages, s),
-        discount: Math.round(s.discountPercent ?? 0),
-        originalPrice: s.price,
-        price: getDiscountedPrice(s.price, s.discountPercent),
-        section:
-          s.category === 'food'
-            ? ('food-section' as const)
-            : s.category === 'coin'
-            ? ('coin-section' as const)
-            : ('services' as const),
-        account: null as HayDayAccount | null,
-      }));
-    return [...accDeals, ...svcDeals].sort((a, b) => b.discount - a.discount).slice(0, 8);
-  }, [accounts, services, siteImages]);
-
   const handleToggleShopOpen = async () => {
     if (!isAdmin) return;
     const next: ShopSettings = { ...shopSettings, isOpen: !shopSettings.isOpen };
@@ -652,7 +656,11 @@ function Storefront() {
     }
     const stock = account.stockCount ?? 1;
     if (account.status !== 'available' || stock <= 0) return false;
-    const finalPrice = getDiscountedPrice(account.price, account.discountPercent);
+    const finalPrice = getDiscountedPrice(
+      account.price,
+      account.discountPercent,
+      account.discountAmount
+    );
     setCart((prev) => {
       const existing = prev.find((i) => i.id === account.id);
       if (existing) return prev;
@@ -730,7 +738,7 @@ function Storefront() {
     }
 
     const qtyToAdd = isUpgradeOrLandPkg ? 1 : Math.max(1, Math.min(20, quantity));
-    const unitPrice = getDiscountedPrice(pkg.price, pkg.discountPercent);
+    const unitPrice = getDiscountedPrice(pkg.price, pkg.discountPercent, pkg.discountAmount);
     const durationDays = getServiceDurationDays(pkg.code, pkg.unitLabel) ?? undefined;
     setCart((prev) => {
       const existing = prev.find((i) => i.id === pkg.id && !i.renewalFromOrderCode);
@@ -934,8 +942,15 @@ function Storefront() {
                 },
                 {
                   value: 'food_materials',
-                  label: t('Food - Nguyên Liệu', 'Food & Materials'),
+                  label: 'Food',
                   Icon: UtensilsCrossed,
+                  activeClass: 'bg-[#1B5E37] text-white border-[#1B5E37] shadow-xs',
+                  idleClass: 'bg-white text-[#1A2820] border-[#D8E5DA] hover:bg-[#EDF6F0] hover:border-[#BFD8C6]',
+                },
+                {
+                  value: 'tools',
+                  label: 'Dụng cụ',
+                  Icon: Axe,
                   activeClass: 'bg-[#1B5E37] text-white border-[#1B5E37] shadow-xs',
                   idleClass: 'bg-white text-[#1A2820] border-[#D8E5DA] hover:bg-[#EDF6F0] hover:border-[#BFD8C6]',
                 },
@@ -964,6 +979,8 @@ function Storefront() {
                         ? 'services'
                         : item.value === 'food_materials'
                         ? 'food-section'
+                        : item.value === 'tools'
+                        ? 'tools-section'
                         : item.value === 'coin'
                         ? 'coin-section'
                         : 'accounts';
@@ -1092,77 +1109,6 @@ function Storefront() {
           </div>
         )}
 
-        {/* Highlighted discounted items with image and full info */}
-        {discountedHighlights.length > 0 && (
-          <div className="max-w-6xl mx-auto px-3 sm:px-6 pt-4">
-            <div className="discount-highlights-frame rounded-3xl overflow-hidden border border-[#F59E0B]/45 bg-gradient-to-br from-[#FFF7ED] via-[#FFFBEB] to-[#ECFDF5] shadow-[0_14px_34px_-22px_rgba(234,88,12,0.45)]">
-              <div className="h-1.5 w-full bg-gradient-to-r from-[#E11D48] via-[#F59E0B] to-[#0D9488]" />
-              <div className="px-4 sm:px-6 py-4 sm:py-5">
-                <div className="flex items-center justify-between gap-2 mb-3.5">
-                  <div className="flex items-center gap-2.5 text-sm sm:text-base font-extrabold text-[#18241C]">
-                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-[#E11D48] to-[#EA580C] text-white shadow-sm shrink-0">
-                      <Tag className="w-4 h-4" />
-                    </span>
-                    <span className="tracking-tight">Đang giảm giá nổi bật</span>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
-                  {discountedHighlights.map((deal) => (
-                    <button
-                      key={deal.key}
-                      type="button"
-                      onClick={() => {
-                        if (deal.account) {
-                          setSelectedAccount(deal.account);
-                        } else {
-                          scrollToSection(deal.section);
-                        }
-                      }}
-                      className="group text-left rounded-2xl bg-white border border-[#FED7AA] hover:border-[#EA580C] overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 shadow-[0_6px_18px_-14px_rgba(24,36,28,0.45)] hover:shadow-md cursor-pointer"
-                    >
-                      <div className="relative aspect-[16/10] w-full bg-[#EFF2EC] overflow-hidden">
-                        <SafeImage
-                          src={deal.image}
-                          alt={deal.title}
-                          fallbackLabel={deal.code}
-                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
-                        />
-                        <span className="absolute top-2 right-2 rounded-lg bg-gradient-to-r from-[#E11D48] to-[#EA580C] px-2 py-0.5 font-price text-[10px] sm:text-[11px] font-extrabold text-white shadow-sm">
-                          -{deal.discount}%
-                        </span>
-                      </div>
-                      <div className="p-2.5 sm:p-3 flex-1 flex flex-col gap-1 min-w-0">
-                        <p className="text-[10px] font-semibold text-[#526056] truncate">
-                          {deal.account ? (
-                            <>
-                              <span className="font-mono text-[#18241C]">{deal.code}</span> ·{' '}
-                            </>
-                          ) : null}
-                          {deal.categoryLabel}
-                        </p>
-                        <p className="text-xs sm:text-[13px] font-bold text-[#18241C] leading-snug line-clamp-2">
-                          {deal.title}
-                        </p>
-                        <p className="text-[11px] text-[#526056] line-clamp-1">
-                          {deal.subtitle}
-                        </p>
-                        <div className="mt-auto pt-1.5 flex flex-wrap items-baseline gap-x-1.5">
-                          <span className="font-price text-sm sm:text-[15px] font-extrabold text-[#E11D48] tabular-nums">
-                            {formatVND(deal.price)}
-                          </span>
-                          <span className="font-price text-[10px] sm:text-[11px] text-[#78857C] line-through tabular-nums">
-                            {formatVND(deal.originalPrice)}
-                          </span>
-                        </div>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
         {/* Expiring soon reminder banner (<= 2 days) */}
         {expiringOrders.length > 0 && (
           <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4">
@@ -1201,7 +1147,10 @@ function Storefront() {
             loading={loadingCatalog}
             showIllustrationLabel={showIllustrationLabel}
             sectionFilter={pageTab === 'acc_kho' ? accKhoSubTab : 'all'}
-            onViewDetail={(acc) => setSelectedAccount(acc)}
+            savedIds={savedAccountIds}
+            recentlyViewedIds={recentlyViewedIds}
+            onToggleSave={handleToggleSaveAccount}
+            onViewDetail={handleOpenAccountDetail}
             onAddToCart={handleAddAccount}
             onBuyNow={handleBuyNowAccount}
           />
@@ -1230,6 +1179,22 @@ function Storefront() {
             services={services}
             siteImages={siteImages}
             loading={loadingCatalog}
+            mode="food"
+            savedIds={savedServiceIds}
+            onToggleSave={handleToggleSaveService}
+            onAddService={handleAddService}
+            onBuyNowService={handleBuyNowService}
+          />
+        )}
+
+        {(pageTab === 'all' || pageTab === 'tools') && (
+          <FoodAndMaterialsSections
+            services={services}
+            siteImages={siteImages}
+            loading={loadingCatalog}
+            mode="tools"
+            savedIds={savedServiceIds}
+            onToggleSave={handleToggleSaveService}
             onAddService={handleAddService}
             onBuyNowService={handleBuyNowService}
           />
@@ -1255,6 +1220,8 @@ function Storefront() {
         siteImages={siteImages}
         shopSettings={shopSettings}
         showIllustrationLabel={showIllustrationLabel}
+        isSaved={selectedAccount ? savedAccountIds.includes(selectedAccount.id) : false}
+        onToggleSave={handleToggleSaveAccount}
         onClose={() => setSelectedAccount(null)}
         onAddToCart={handleAddAccount}
         onBuyNow={handleBuyNowAccount}

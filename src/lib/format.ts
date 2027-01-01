@@ -19,10 +19,10 @@ export const VIETNAM_TIMEZONE = 'Asia/Ho_Chi_Minh';
 export const UPGRADE_SERVICE_NOTICE =
   'Treo cố định 1acc - mỗi ngày qua mua - Shop treo thủ công, không sử dụng bot/auto nếu có sai sót liên hệ qua Zalo / Facebook để được hỗ trợ.';
 export const BEFORE_22H_NOTICE =
-  'Quy định: Vui lòng mua từ 7:00 giờ sáng đến 22:00 giờ tối cùng ngày, đồ được làm mới sau 23:00 giờ tối cùng ngày.';
+  'Quy định: Mua từ 7:00 giờ sáng đến 22:00 giờ tối , đồ được làm mới sau 23:00 giờ tối cùng ngày';
 export const AFTER_22H_NOTICE = 'Mua đồ sau 22:00 tối hôm sau sẽ không có đồ';
 export const ONE_DAY_BEFORE_22H_NOTICE =
-  'Quy định: Vui lòng mua từ 7:00 giờ sáng đến 22:00 giờ tối cùng ngày, đồ được làm mới sau 23:00 giờ tối cùng ngày.';
+  'Quy định: Mua từ 7:00 giờ sáng đến 22:00 giờ tối , đồ được làm mới sau 23:00 giờ tối cùng ngày';
 export const ORDER_WAITING_FRIEND_TEXT = 'Chờ giao hàng - shop gửi kết bạn trong ngày';
 export const ORDER_WAITING_STATUS_LEVEL_TEXT =
   'Shop sẽ thông báo thông tin Level + tên acc treo đồ ở mục trạng thái đơn hàng.';
@@ -66,9 +66,10 @@ export function isUpgradeOrderPaymentConfirmed(order: {
 export function getEmptyBarnDepositAmount(acc: {
   price: number;
   discountPercent?: number;
+  discountAmount?: number;
   depositAmount?: number;
 }): number {
-  const finalPrice = getDiscountedPrice(acc.price, acc.discountPercent);
+  const finalPrice = getDiscountedPrice(acc.price, acc.discountPercent, acc.discountAmount);
   const raw = Math.round(Number(acc.depositAmount ?? 0));
   if (raw >= 1000) {
     return Math.min(finalPrice, raw);
@@ -86,10 +87,30 @@ export function getEmptyBarnStageLabel(
   return 'Đã nhận đơn order acc kho trống (2–3 ngày)';
 }
 
+export function normalizeDiscountPercent(discountPercent?: number): number {
+  const raw = Number(discountPercent ?? 0);
+  if (!Number.isFinite(raw) || raw <= 0) return 0;
+  return Math.max(0, Math.min(95, raw));
+}
+
+export function formatDiscountPercent(discountPercent?: number): string {
+  const pct = normalizeDiscountPercent(discountPercent);
+  if (pct <= 0) return '0';
+  return pct.toFixed(2).replace(/\.?0+$/, '') || '0';
+}
+
+export function calcExactDiscountPercent(price: number, amount: number): number {
+  if (price <= 0 || amount <= 0) return 0;
+  const maxDiscount = price > 1000 ? price - 1000 : price;
+  const clamped = Math.min(maxDiscount, amount);
+  if (clamped <= 0) return 0;
+  return Math.max(0, Math.min(95, Math.round((clamped / price) * 1_000_000) / 10_000));
+}
+
 export function sortByDiscountFirst<T extends { discountPercent?: number }>(list: T[]): T[] {
   return [...list].sort((a, b) => {
-    const da = Math.max(0, Math.round(a.discountPercent ?? 0));
-    const db = Math.max(0, Math.round(b.discountPercent ?? 0));
+    const da = normalizeDiscountPercent(a.discountPercent);
+    const db = normalizeDiscountPercent(b.discountPercent);
     if ((da > 0) !== (db > 0)) return db > 0 ? 1 : -1;
     if (da > 0 && db > 0 && db !== da) return db - da;
     return 0;
@@ -245,22 +266,9 @@ export const SITE_IMAGE_SLOTS: Array<{
   label: string;
   location: string;
 }> = [
-  { key: 'hero', label: 'Ảnh bìa trang chủ (Hero)', location: 'Khu vực đầu trang' },
-  { key: 'food', label: 'Ảnh gói Food lộn xộn', location: 'Mục Food' },
-  { key: 'itemIceCream', label: 'Ảnh Chén kem (100 cái)', location: 'Mục Food - Nguyên liệu' },
-  { key: 'itemDiamondRing', label: 'Ảnh Nhẫn kim cương (100 cái)', location: 'Mục Food - Nguyên liệu' },
-  { key: 'coin', label: 'Ảnh mục Coin (Xu)', location: 'Mục Coin (Xu)' },
-  { key: 'barnSilo', label: 'Banner Nâng kho Barn & Silo', location: 'Mục Nâng Kho - Mở Đất' },
-  { key: 'land', label: 'Banner Mở rộng đất', location: 'Mục Nâng Kho - Mở Đất' },
   { key: 'pkgBarn', label: 'Biểu tượng gói Barn', location: 'Thẻ gói & Nguyên liệu Barn' },
   { key: 'pkgSilo', label: 'Biểu tượng gói Silo', location: 'Thẻ gói & Nguyên liệu Silo' },
   { key: 'pkgLand', label: 'Biểu tượng gói Mở đất', location: 'Thẻ gói & Nguyên liệu Land' },
-  { key: 'barnShopDemo', label: 'Ảnh sạp 89 món Barn', location: 'Minh họa sạp Barn' },
-  { key: 'siloShopDemo', label: 'Ảnh sạp 89 món Silo', location: 'Minh họa sạp Silo' },
-  { key: 'landShopDemo', label: 'Ảnh sạp 89 món Land', location: 'Minh họa sạp Land' },
-  { key: 'starter', label: 'Ảnh mặc định Acc Kho Trống', location: 'Thẻ acc (khi không có ảnh riêng)' },
-  { key: 'pro', label: 'Ảnh mặc định Acc tầm trung', location: 'Thẻ acc (khi không có ảnh riêng)' },
-  { key: 'vip', label: 'Ảnh mặc định Acc Kho Có Đồ', location: 'Thẻ acc (khi không có ảnh riêng)' },
 ];
 
 export function isUsableImageUrl(raw?: string): boolean {
@@ -380,10 +388,19 @@ export function formatShortCoins(coins: number): string {
   return `${coins}`;
 }
 
-export function getDiscountedPrice(price: number, discountPercent?: number): number {
-  const pct = Math.max(0, Math.min(90, Math.round(discountPercent ?? 0)));
-  if (pct <= 0) return Math.round(price);
-  return Math.max(1000, Math.round((price * (100 - pct)) / 100));
+export function getDiscountedPrice(
+  price: number,
+  discountPercent?: number,
+  discountAmount?: number
+): number {
+  const basePrice = Math.round(price);
+  const exactAmt = Math.round(Number(discountAmount ?? 0));
+  if (exactAmt > 0) {
+    return Math.max(1000, basePrice - exactAmt);
+  }
+  const pct = normalizeDiscountPercent(discountPercent);
+  if (pct <= 0) return basePrice;
+  return Math.max(1000, Math.round((basePrice * (100 - pct)) / 100));
 }
 
 export function formatDiamondsDisplay(diamonds: number, diamondsRandom?: boolean): string {
@@ -406,7 +423,7 @@ export function getWarrantyPolicy(tier: AccountTier): {
       lockDays: 58,
       items: [
         'Bảo hành khóa lớn 58 ngày',
-        'Bảo hành Lv7 Theo dõi và "sunik" mua shop',
+        'Bảo hành Lv7 Theo dõi và bot “Sunik" mua shop',
         'Các vấn đề khác không bảo hành',
       ],
     };
@@ -416,7 +433,7 @@ export function getWarrantyPolicy(tier: AccountTier): {
     lockDays: 60,
     items: [
       'Bảo hành khóa lớn 60 ngày',
-      'Bảo hành Lv7 Theo dõi và "sunik" mua shop',
+      'Bảo hành Lv7 Theo dõi và bot “Sunik" mua shop',
       'Các vấn đề khác không bảo hành',
     ],
   };
@@ -461,7 +478,7 @@ export function resolveAccountWarranty(acc: {
   const items: string[] = [];
   if (hasWarranty) {
     items.push(lockLabel);
-    items.push('Bảo hành Lv7 Theo dõi và "sunik" mua shop');
+    items.push('Bảo hành Lv7 Theo dõi và bot “Sunik" mua shop');
     items.push('Các vấn đề khác không bảo hành');
   }
 

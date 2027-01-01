@@ -107,7 +107,7 @@ export function UpgradeGuideModal({ open, onDismiss }: UpgradeGuideModalProps) {
           <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs leading-relaxed text-rose-900">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
             <p>
-              <strong>Quy định:</strong> Vui lòng mua từ 7:00 giờ sáng đến 22:00 giờ tối cùng ngày, đồ được làm mới sau 23:00 giờ tối cùng ngày. <strong>Lưu ý:</strong> mua 9 trước rồi mua 80 món sau.
+              <strong>Quy định:</strong> Mua từ 7:00 giờ sáng đến 22:00 giờ tối , đồ được làm mới sau 23:00 giờ tối cùng ngày. <strong>Lưu ý:</strong> mua 9 trước rồi mua 80 món sau.
             </p>
           </div>
         </div>

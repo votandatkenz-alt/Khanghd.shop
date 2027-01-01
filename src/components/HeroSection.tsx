@@ -212,9 +212,9 @@ export function HeroSection({
                   className={`marquee-wrapper mb-5 rounded-xl border p-2.5 flex items-center gap-2.5 overflow-hidden ${theme.barClass}`}
                 >
                   <span
-                    className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold tracking-wide uppercase ${theme.badgeClass}`}
+                    className={`shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wide uppercase ${theme.badgeClass}`}
                   >
-                    <Megaphone className="w-3.5 h-3.5 shrink-0" />
+                    <Megaphone className="w-2.5 h-2.5 shrink-0" />
                     <span>{t('Thông báo', 'Notice')}</span>
                   </span>
 

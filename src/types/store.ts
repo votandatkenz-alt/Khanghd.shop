@@ -52,6 +52,7 @@ export interface HayDayAccount {
   highlights: string;
   supercellStatus: string;
   discountPercent?: number;
+  discountAmount?: number;
   stockCount?: number;
   warehouseContents?: string;
   diamondsRandom?: boolean;
@@ -80,6 +81,7 @@ export interface ServicePackage {
   sortOrder: number;
   inStock?: boolean;
   discountPercent?: number;
+  discountAmount?: number;
   imageUrl?: string;
   createdAt?: unknown;
   updatedAt?: unknown;

@@ -50,8 +50,10 @@ import {
   ANNOUNCEMENT_THEMES,
   DEFAULT_ANNOUNCEMENT_TEXT,
   DEFAULT_FARM_INFO,
+  calcExactDiscountPercent,
   extractOrderSchedule,
   formatDateShort,
+  formatDiscountPercent,
   formatNumber,
   formatTimestamp,
   formatVND,
@@ -60,6 +62,7 @@ import {
   getAccountStatusLabel,
   getDiscountedPrice,
   getEmptyBarnDepositAmount,
+  normalizeDiscountPercent,
   getEmptyBarnStageLabel,
   getFriendRequestStatusText,
   getImageKeyForTier,
@@ -231,15 +234,33 @@ export function AdminPanel({
   });
 
   // Account add/edit state
+  const [accAdminTierTab, setAccAdminTierTab] = useState<'kho_co_do' | 'kho_trong'>('kho_co_do');
   const [showAccForm, setShowAccForm] = useState(false);
   const [editingAccId, setEditingAccId] = useState<string | null>(null);
   const [accForm, setAccForm] = useState(EMPTY_ACC_FORM);
+  const [accNumDraft, setAccNumDraft] = useState<Record<string, string>>({
+    level: '50',
+    barn: '3000',
+    silo: '1000',
+    price: '250000',
+    depositAmount: '100000',
+    coins: '1000000',
+    diamonds: '100',
+    landExpanded: '0',
+    townLevel: '1',
+    stockCount: '1',
+    discountAmount: '',
+  });
   const [accImageLinkDraft, setAccImageLinkDraft] = useState('');
 
   // Service add/edit state
   const [showSvcForm, setShowSvcForm] = useState(false);
   const [editingSvcId, setEditingSvcId] = useState<string | null>(null);
   const [svcForm, setSvcForm] = useState(EMPTY_SVC_FORM);
+  const [svcNumDraft, setSvcNumDraft] = useState<Record<string, string>>({
+    price: '17000',
+    discountAmount: '',
+  });
 
   // Shop settings form
   const [settingsForm, setSettingsForm] = useState<ShopSettings>({
@@ -495,18 +516,28 @@ export function AdminPanel({
     try {
       const res = await seedCatalogToFirestore();
       await onRefreshCatalog();
-      flashNotice(`Đã đồng bộ ${res.accounts} acc và ${res.services} gói dịch vụ lên Supabase.`);
+      if (res.accounts === 0 && res.services === 0) {
+        flashNotice('Tất cả acc và gói mẫu đã tồn tại trên Supabase (không ghi đè dữ liệu thật).');
+      } else {
+        flashNotice(`Đã đồng bộ thêm ${res.accounts} acc và ${res.services} gói dịch vụ lên Supabase.`);
+      }
     } catch (err) {
-      let detail = '';
+      let rawMsg = '';
       if (err instanceof Error && err.message) {
         try {
           const parsed = JSON.parse(err.message) as { error?: string };
-          detail = parsed.error ? ` (${parsed.error})` : '';
+          rawMsg = parsed.error ?? err.message;
         } catch {
-          detail = ` (${err.message.slice(0, 120)})`;
+          rawMsg = err.message;
         }
       }
-      setError(`Đồng bộ dữ liệu mẫu thất bại${detail}. Hãy thử đăng nhập lại bằng email quản trị.`);
+      const detail = rawMsg ? ` (${rawMsg.slice(0, 140)})` : '';
+      const isConstraint = /duplicate key|unique constraint/i.test(rawMsg);
+      setError(
+        isConstraint
+          ? `Đồng bộ dữ liệu mẫu bị trùng mã đã có sẵn trên Supabase${detail}.`
+          : `Đồng bộ dữ liệu mẫu thất bại${detail}. Hãy thử đăng nhập lại bằng email quản trị.`
+      );
     } finally {
       setSeeding(false);
     }
@@ -1067,9 +1098,39 @@ export function AdminPanel({
     }
   };
 
+  const parseDraftNum = (raw?: string): number => {
+    const digits = (raw ?? '').replace(/\D/g, '');
+    return digits ? Number(digits) : 0;
+  };
+
+  const calcDiscountPctFromAmount = (price: number, amount: number): number => {
+    return calcExactDiscountPercent(price, amount);
+  };
+
   const openNewAccountForm = () => {
+    const prefix = accAdminTierTab === 'kho_trong' ? 'KHO-T' : 'KHO-D';
+    const autoCode = `${prefix}-${Date.now().toString(36).toUpperCase().slice(-5)}`;
     setEditingAccId(null);
-    setAccForm(EMPTY_ACC_FORM);
+    setAccForm({
+      ...EMPTY_ACC_FORM,
+      code: autoCode,
+      tier: accAdminTierTab,
+      hasLockWarranty60: accAdminTierTab !== 'kho_trong',
+      hasLockWarranty58: accAdminTierTab === 'kho_trong',
+    });
+    setAccNumDraft({
+      level: '',
+      barn: '',
+      silo: '',
+      price: '',
+      depositAmount: accAdminTierTab === 'kho_trong' ? '100000' : '',
+      coins: '',
+      diamonds: '',
+      landExpanded: '',
+      townLevel: '1',
+      stockCount: '1',
+      discountAmount: '',
+    });
     setAccImageLinkDraft('');
     setShowAccForm(true);
   };
@@ -1087,6 +1148,13 @@ export function AdminPanel({
     if (existingUrls.length === 0 && acc.imageUrl?.trim()) {
       existingUrls.push(acc.imageUrl.trim());
     }
+    const existingPct = normalizeDiscountPercent(acc.discountPercent);
+    const existingDiscAmt =
+      acc.discountAmount && acc.discountAmount > 0
+        ? Math.round(acc.discountAmount)
+        : existingPct > 0
+        ? Math.max(0, Math.round((acc.price * existingPct) / 100))
+        : 0;
     setEditingAccId(acc.id);
     setAccForm({
       code: acc.code,
@@ -1104,7 +1172,7 @@ export function AdminPanel({
       machinesUnlocked: acc.machinesUnlocked,
       price: acc.price,
       depositAmount: acc.depositAmount ?? 100000,
-      discountPercent: acc.discountPercent ?? 0,
+      discountPercent: existingPct,
       stockCount: acc.stockCount ?? 1,
       status: acc.status,
       imageUrl: existingUrls[0] ?? '',
@@ -1124,6 +1192,19 @@ export function AdminPanel({
           : acc.tier === 'kho_trong'),
       highlights: acc.highlights,
       supercellStatus: acc.supercellStatus,
+    });
+    setAccNumDraft({
+      level: acc.level ? String(acc.level) : '',
+      barn: acc.barn ? String(acc.barn) : '',
+      silo: acc.silo ? String(acc.silo) : '',
+      price: acc.price ? String(acc.price) : '',
+      depositAmount: acc.depositAmount ? String(acc.depositAmount) : '',
+      coins: acc.coins ? String(acc.coins) : '',
+      diamonds: acc.diamonds ? String(acc.diamonds) : '',
+      landExpanded: acc.landExpanded ? String(acc.landExpanded) : '',
+      townLevel: acc.townLevel ? String(acc.townLevel) : '1',
+      stockCount: acc.stockCount !== undefined ? String(acc.stockCount) : '1',
+      discountAmount: existingDiscAmt > 0 ? String(existingDiscAmt) : '',
     });
     setAccImageLinkDraft('');
     setShowAccForm(true);
@@ -1240,13 +1321,30 @@ export function AdminPanel({
   const handleSaveAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
+      const priceVal = parseDraftNum(accNumDraft.price);
+      const discAmtVal = parseDraftNum(accNumDraft.discountAmount);
+      const discountPercent = calcDiscountPctFromAmount(priceVal, discAmtVal);
+      const finalCode =
+        editingAccId && accForm.code?.trim()
+          ? accForm.code.trim()
+          : `${accForm.tier === 'kho_trong' ? 'KHO-T' : 'KHO-D'}-${Date.now().toString(36).toUpperCase().slice(-5)}`;
       const finalUrls = accForm.imageUrls.slice(0, 3);
       await saveAccount({
         ...accForm,
+        code: finalCode,
+        level: parseDraftNum(accNumDraft.level),
+        barn: parseDraftNum(accNumDraft.barn),
+        silo: parseDraftNum(accNumDraft.silo),
+        coins: parseDraftNum(accNumDraft.coins),
+        diamonds: parseDraftNum(accNumDraft.diamonds),
+        landExpanded: Math.min(100, parseDraftNum(accNumDraft.landExpanded)),
+        townLevel: Math.max(1, parseDraftNum(accNumDraft.townLevel) || 1),
+        price: priceVal,
+        discountPercent,
+        discountAmount: discAmtVal,
+        stockCount: Math.max(0, Math.min(999, parseDraftNum(accNumDraft.stockCount))),
         depositAmount:
-          accForm.tier === 'kho_trong'
-            ? Math.max(0, Math.round(Number(accForm.depositAmount) || 0))
-            : 0,
+          accForm.tier === 'kho_trong' ? Math.max(0, parseDraftNum(accNumDraft.depositAmount)) : 0,
         id: editingAccId ?? undefined,
         imageKey: getImageKeyForTier(accForm.tier),
         imageUrl: finalUrls[0] ?? '',
@@ -1259,17 +1357,25 @@ export function AdminPanel({
       setAccImageLinkDraft('');
       flashNotice(editingAccId ? 'Đã cập nhật thông tin tài khoản.' : 'Đã đăng tài khoản mới lên cửa hàng.');
     } catch {
-      setError('Không thể lưu tài khoản. Hãy kiểm tra mã acc (chữ in hoa, số, dấu -) và dung lượng ảnh.');
+      setError('Không thể lưu tài khoản. Hãy kiểm tra thông tin và dung lượng ảnh.');
     }
   };
 
   const openNewServiceForm = () => {
     setEditingSvcId(null);
     setSvcForm(EMPTY_SVC_FORM);
+    setSvcNumDraft({ price: '', discountAmount: '' });
     setShowSvcForm(true);
   };
 
   const openEditServiceForm = (svc: ServicePackage) => {
+    const existingPct = normalizeDiscountPercent(svc.discountPercent);
+    const existingDiscAmt =
+      svc.discountAmount && svc.discountAmount > 0
+        ? Math.round(svc.discountAmount)
+        : existingPct > 0
+        ? Math.max(0, Math.round((svc.price * existingPct) / 100))
+        : 0;
     setEditingSvcId(svc.id);
     setSvcForm({
       code: svc.code,
@@ -1281,9 +1387,13 @@ export function AdminPanel({
       etaText: svc.etaText,
       materialsSummary: svc.materialsSummary,
       inStock: svc.inStock !== false,
-      discountPercent: svc.discountPercent ?? 0,
+      discountPercent: existingPct,
       imageUrl: svc.imageUrl ?? '',
       sortOrder: svc.sortOrder,
+    });
+    setSvcNumDraft({
+      price: svc.price ? String(svc.price) : '',
+      discountAmount: existingDiscAmt > 0 ? String(existingDiscAmt) : '',
     });
     setShowSvcForm(true);
   };
@@ -1323,8 +1433,14 @@ export function AdminPanel({
   const handleSaveService = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
+      const priceVal = parseDraftNum(svcNumDraft.price);
+      const discAmtVal = parseDraftNum(svcNumDraft.discountAmount);
+      const discountPercent = calcDiscountPctFromAmount(priceVal, discAmtVal);
       await saveServicePackage({
         ...svcForm,
+        price: priceVal,
+        discountPercent,
+        discountAmount: discAmtVal,
         id: editingSvcId ?? undefined,
         active: true,
       });
@@ -2625,52 +2741,81 @@ export function AdminPanel({
           )}
 
           {/* ACCOUNTS TAB */}
-          {tab === 'accounts' && (
-            <div className="space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs text-[#526056]">
-                  {usingTemplateCatalog
-                    ? 'Đang xem dữ liệu mẫu. Nhấn "Đồng bộ dữ liệu mẫu để sửa" ở trên để chỉnh sửa/xoá từng acc.'
-                    : 'Dữ liệu đang lưu trực tiếp trên Supabase.'}
-                </p>
+          {tab === 'accounts' && (() => {
+            const stockedAdminAccounts = accounts.filter((a) => a.tier !== 'kho_trong');
+            const emptyAdminAccounts = accounts.filter((a) => a.tier === 'kho_trong');
+            const filteredAdminAccounts =
+              accAdminTierTab === 'kho_trong' ? emptyAdminAccounts : stockedAdminAccounts;
+            const formPriceVal = parseDraftNum(accNumDraft.price);
+            const formDiscAmt = parseDraftNum(accNumDraft.discountAmount);
+            const formDiscPct = calcDiscountPctFromAmount(formPriceVal, formDiscAmt);
+            const formFinalPrice = getDiscountedPrice(formPriceVal, formDiscPct, formDiscAmt);
+
+            return (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="inline-flex p-1 bg-[#EDF6F0] dark:bg-[#1C2F32] border border-[#D8E5DA] dark:border-[#2A4346] rounded-xl gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setAccAdminTierTab('kho_co_do')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      accAdminTierTab === 'kho_co_do'
+                        ? 'bg-[#1B5E37] text-white shadow-xs'
+                        : 'text-[#4F6357] dark:text-[#ADC2BC] hover:text-[#1A2820]'
+                    }`}
+                  >
+                    Kho có đồ ({stockedAdminAccounts.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAccAdminTierTab('kho_trong')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      accAdminTierTab === 'kho_trong'
+                        ? 'bg-[#D49316] text-white shadow-xs'
+                        : 'text-[#4F6357] dark:text-[#ADC2BC] hover:text-[#1A2820]'
+                    }`}
+                  >
+                    Kho trống ({emptyAdminAccounts.length})
+                  </button>
+                </div>
+
                 <button
                   type="button"
                   onClick={openNewAccountForm}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1E6B43] rounded-lg hover:bg-[#175535] cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Đăng acc mới</span>
+                  <span>
+                    Đăng {accAdminTierTab === 'kho_trong' ? 'acc kho trống' : 'acc kho có đồ'} mới
+                  </span>
                 </button>
               </div>
+
+              <p className="text-xs text-[#526056]">
+                {usingTemplateCatalog
+                  ? 'Đang xem dữ liệu mẫu. Nhấn "Đồng bộ dữ liệu mẫu để sửa" ở trên để chỉnh sửa/xoá từng acc.'
+                  : 'Dữ liệu đang lưu trực tiếp trên Supabase. Có thể xoá trống ô số để tự nhập mới.'}
+              </p>
 
               {showAccForm && (
                 <form
                   onSubmit={handleSaveAccount}
-                  className="p-5 bg-[#F7F8F5] border border-[#E2E6DF] rounded-xl grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs"
+                  className="p-4 sm:p-5 bg-[#F7F8F5] border border-[#E2E6DF] rounded-xl grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs"
                 >
                   <div className="col-span-2 sm:col-span-4 font-semibold text-[#18241C] text-sm">
                     {editingAccId ? 'Chỉnh sửa tài khoản' : 'Đăng tài khoản mới'}
                   </div>
-                  <label className="block">
-                    <span className="text-[#526056] block mb-1">Mã acc</span>
-                    <input
-                      required
-                      value={accForm.code}
-                      onChange={(e) => setAccForm({ ...accForm, code: e.target.value.toUpperCase() })}
-                      className="w-full px-2.5 py-1.5 bg-white border border-[#E2E6DF] rounded-md font-mono"
-                    />
-                  </label>
-                  <label className="block col-span-2">
+                  <label className="block col-span-2 sm:col-span-3">
                     <span className="text-[#526056] block mb-1">Tiêu đề</span>
                     <input
                       required
                       value={accForm.title}
                       onChange={(e) => setAccForm({ ...accForm, title: e.target.value })}
                       placeholder="Acc Kho Trống 2.000 Barn"
-                      className="w-full px-2.5 py-1.5 bg-white border border-[#E2E6DF] rounded-md"
+                      className="w-full px-2.5 h-9 bg-white border border-[#E2E6DF] rounded-md"
                     />
                   </label>
-                  <label className="block">
+                  <label className="block col-span-2 sm:col-span-1">
                     <span className="text-[#526056] block mb-1">Loại acc</span>
                     <select
                       value={accForm.tier === 'kho_trong' ? 'kho_trong' : 'kho_co_do'}
@@ -2683,7 +2828,7 @@ export function AdminPanel({
                           hasLockWarranty58: accForm.hasWarranty && nextTier === 'kho_trong',
                         });
                       }}
-                      className="w-full px-2.5 py-1.5 bg-white border border-[#E2E6DF] rounded-md"
+                      className="w-full px-2.5 h-9 bg-white border border-[#E2E6DF] rounded-md"
                     >
                       <option value="kho_co_do">Acc kho có đồ</option>
                       <option value="kho_trong">Acc kho trống</option>
@@ -2833,128 +2978,171 @@ export function AdminPanel({
                   <label className="block">
                     <span className="text-[#526056] block mb-1">Level</span>
                     <input
-                      type="number"
-                      value={accForm.level}
-                      onChange={(e) => setAccForm({ ...accForm, level: Number(e.target.value) })}
-                      className="w-full px-2.5 py-1.5 bg-white border border-[#E2E6DF] rounded-md font-mono"
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="Nhập level"
+                      value={accNumDraft.level}
+                      onChange={(e) =>
+                        setAccNumDraft((p) => ({ ...p, level: e.target.value.replace(/\D/g, '') }))
+                      }
+                      className="w-full px-2.5 h-9 bg-white border border-[#E2E6DF] rounded-md font-mono"
                     />
                   </label>
                   <label className="block">
                     <span className="text-[#526056] block mb-1">Kho Barn</span>
                     <input
-                      type="number"
-                      value={accForm.barn}
-                      onChange={(e) => setAccForm({ ...accForm, barn: Number(e.target.value) })}
-                      className="w-full px-2.5 py-1.5 bg-white border border-[#E2E6DF] rounded-md font-mono"
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="Nhập Barn"
+                      value={accNumDraft.barn}
+                      onChange={(e) =>
+                        setAccNumDraft((p) => ({ ...p, barn: e.target.value.replace(/\D/g, '') }))
+                      }
+                      className="w-full px-2.5 h-9 bg-white border border-[#E2E6DF] rounded-md font-mono"
                     />
                   </label>
                   <label className="block">
                     <span className="text-[#526056] block mb-1">Kho Silo</span>
                     <input
-                      type="number"
-                      value={accForm.silo}
-                      onChange={(e) => setAccForm({ ...accForm, silo: Number(e.target.value) })}
-                      className="w-full px-2.5 py-1.5 bg-white border border-[#E2E6DF] rounded-md font-mono"
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="Nhập Silo"
+                      value={accNumDraft.silo}
+                      onChange={(e) =>
+                        setAccNumDraft((p) => ({ ...p, silo: e.target.value.replace(/\D/g, '') }))
+                      }
+                      className="w-full px-2.5 h-9 bg-white border border-[#E2E6DF] rounded-md font-mono"
                     />
                   </label>
                   <label className="block">
-                    <span className="text-[#526056] block mb-1">Giá (VNĐ)</span>
+                    <span className="text-[#526056] block mb-1">Giá bán (VNĐ)</span>
                     <input
-                      type="number"
-                      value={accForm.price}
-                      onChange={(e) => setAccForm({ ...accForm, price: Number(e.target.value) })}
-                      className="w-full px-2.5 py-1.5 bg-white border border-[#E2E6DF] rounded-md font-mono"
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="Nhập giá bán"
+                      value={accNumDraft.price}
+                      onChange={(e) =>
+                        setAccNumDraft((p) => ({ ...p, price: e.target.value.replace(/\D/g, '') }))
+                      }
+                      className="w-full px-2.5 h-9 bg-white border border-[#E2E6DF] rounded-md font-mono"
                     />
                   </label>
                   {accForm.tier === 'kho_trong' && (
                     <label className="block">
                       <span className="text-amber-800 font-semibold block mb-1">
-                        Tiền cọc acc kho trống (VNĐ)
+                        Tiền cọc kho trống (VNĐ)
                       </span>
                       <input
-                        type="number"
-                        min={0}
-                        step={1000}
-                        value={accForm.depositAmount}
-                        onChange={(e) =>
-                          setAccForm({
-                            ...accForm,
-                            depositAmount: Math.max(0, Number(e.target.value) || 0),
-                          })
-                        }
+                        type="text"
+                        inputMode="numeric"
                         placeholder="100000"
-                        className="w-full px-2.5 py-1.5 bg-amber-50 border border-amber-300 rounded-md font-mono font-semibold text-amber-950"
+                        value={accNumDraft.depositAmount}
+                        onChange={(e) =>
+                          setAccNumDraft((p) => ({
+                            ...p,
+                            depositAmount: e.target.value.replace(/\D/g, ''),
+                          }))
+                        }
+                        className="w-full px-2.5 h-9 bg-amber-50 border border-amber-300 rounded-md font-mono font-semibold text-amber-950"
                       />
                     </label>
                   )}
                   <label className="block">
-                    <span className="text-[#526056] block mb-1">Vàng</span>
+                    <span className="text-[#526056] block mb-1">Vàng (Coin)</span>
                     <input
-                      type="number"
-                      value={accForm.coins}
-                      onChange={(e) => setAccForm({ ...accForm, coins: Number(e.target.value) })}
-                      className="w-full px-2.5 py-1.5 bg-white border border-[#E2E6DF] rounded-md font-mono"
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="Nhập vàng"
+                      value={accNumDraft.coins}
+                      onChange={(e) =>
+                        setAccNumDraft((p) => ({ ...p, coins: e.target.value.replace(/\D/g, '') }))
+                      }
+                      className="w-full px-2.5 h-9 bg-white border border-[#E2E6DF] rounded-md font-mono"
                     />
                   </label>
                   <label className="block">
                     <span className="text-[#526056] block mb-1">Kim cương</span>
                     <input
-                      type="number"
-                      value={accForm.diamonds}
-                      onChange={(e) => setAccForm({ ...accForm, diamonds: Number(e.target.value) })}
-                      className="w-full px-2.5 py-1.5 bg-white border border-[#E2E6DF] rounded-md font-mono"
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="Nhập KC"
+                      value={accNumDraft.diamonds}
+                      onChange={(e) =>
+                        setAccNumDraft((p) => ({
+                          ...p,
+                          diamonds: e.target.value.replace(/\D/g, ''),
+                        }))
+                      }
+                      className="w-full px-2.5 h-9 bg-white border border-[#E2E6DF] rounded-md font-mono"
                     />
                   </label>
                   <label className="block">
                     <span className="text-[#526056] block mb-1">Mở đất (%)</span>
                     <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      value={accForm.landExpanded}
-                      onChange={(e) => setAccForm({ ...accForm, landExpanded: Number(e.target.value) })}
-                      className="w-full px-2.5 py-1.5 bg-white border border-[#E2E6DF] rounded-md font-mono"
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="0 - 100"
+                      value={accNumDraft.landExpanded}
+                      onChange={(e) =>
+                        setAccNumDraft((p) => ({
+                          ...p,
+                          landExpanded: e.target.value.replace(/\D/g, '').slice(0, 3),
+                        }))
+                      }
+                      className="w-full px-2.5 h-9 bg-white border border-[#E2E6DF] rounded-md font-mono"
                     />
                   </label>
                   <label className="block">
                     <span className="text-[#526056] block mb-1">Thị trấn LV</span>
                     <input
-                      type="number"
-                      value={accForm.townLevel}
-                      onChange={(e) => setAccForm({ ...accForm, townLevel: Number(e.target.value) })}
-                      className="w-full px-2.5 py-1.5 bg-white border border-[#E2E6DF] rounded-md font-mono"
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="1"
+                      value={accNumDraft.townLevel}
+                      onChange={(e) =>
+                        setAccNumDraft((p) => ({
+                          ...p,
+                          townLevel: e.target.value.replace(/\D/g, '').slice(0, 3),
+                        }))
+                      }
+                      className="w-full px-2.5 h-9 bg-white border border-[#E2E6DF] rounded-md font-mono"
                     />
                   </label>
                   <label className="block">
-                    <span className="text-[#526056] block mb-1">Giảm giá (%)</span>
+                    <span className="text-[#526056] block mb-1">Tiền muốn giảm (VNĐ)</span>
                     <input
-                      type="number"
-                      min={0}
-                      max={90}
-                      value={accForm.discountPercent}
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="VD: 50000"
+                      value={accNumDraft.discountAmount}
                       onChange={(e) =>
-                        setAccForm({
-                          ...accForm,
-                          discountPercent: Math.max(0, Math.min(90, Number(e.target.value) || 0)),
-                        })
+                        setAccNumDraft((p) => ({
+                          ...p,
+                          discountAmount: e.target.value.replace(/\D/g, ''),
+                        }))
                       }
-                      className="w-full px-2.5 py-1.5 bg-white border border-[#E2E6DF] rounded-md font-mono"
+                      className="w-full px-2.5 h-9 bg-white border border-[#E2E6DF] rounded-md font-mono"
                     />
+                    {formPriceVal > 0 && formDiscAmt > 0 && (
+                      <span className="block text-[10px] font-bold text-[#DC2626] mt-1">
+                        Tự tính: -{formatDiscountPercent(formDiscPct)}% · Còn {formatVND(formFinalPrice)}
+                      </span>
+                    )}
                   </label>
                   <label className="block">
                     <span className="text-[#526056] block mb-1">Số farm hiện có</span>
                     <input
-                      type="number"
-                      min={0}
-                      max={999}
-                      value={accForm.stockCount}
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="1"
+                      value={accNumDraft.stockCount}
                       onChange={(e) =>
-                        setAccForm({
-                          ...accForm,
-                          stockCount: Math.max(0, Math.min(999, Number(e.target.value) || 0)),
-                        })
+                        setAccNumDraft((p) => ({
+                          ...p,
+                          stockCount: e.target.value.replace(/\D/g, '').slice(0, 3),
+                        }))
                       }
-                      className="w-full px-2.5 py-1.5 bg-white border border-[#E2E6DF] rounded-md font-mono"
+                      className="w-full px-2.5 h-9 bg-white border border-[#E2E6DF] rounded-md font-mono"
                     />
                   </label>
                   <label className="block col-span-2">
@@ -3075,28 +3263,171 @@ export function AdminPanel({
                 </form>
               )}
 
-              <div className="overflow-x-auto border border-[#E2E6DF] rounded-xl">
+              {/* Mobile stacked account cards */}
+              <div className="md:hidden space-y-3">
+                {filteredAdminAccounts.length === 0 ? (
+                  <div className="rounded-xl border border-[#E2E6DF] bg-[#F7F8F5] p-6 text-center text-xs text-[#526056]">
+                    Chưa có acc nào trong mục {accAdminTierTab === 'kho_trong' ? 'Kho trống' : 'Kho có đồ'}.
+                  </div>
+                ) : (
+                  filteredAdminAccounts.map((acc) => {
+                    const pct = normalizeDiscountPercent(acc.discountPercent);
+                    const discAmt =
+                      acc.discountAmount && acc.discountAmount > 0
+                        ? Math.round(acc.discountAmount)
+                        : pct > 0
+                        ? Math.round((acc.price * pct) / 100)
+                        : 0;
+                    const finalPrice = getDiscountedPrice(acc.price, pct, acc.discountAmount);
+                    const stock = acc.stockCount ?? 1;
+                    const isInStock = acc.status === 'available' && stock > 0;
+                    return (
+                      <div key={acc.id} className="rounded-xl border border-[#E2E6DF] bg-white p-3.5 space-y-2.5">
+                        <div className="flex items-start gap-3">
+                          <div className="w-16 h-12 rounded-lg overflow-hidden border border-[#E2E6DF] shrink-0 bg-[#EFF2EC]">
+                            <SafeImage
+                              src={getAccountImages(acc.imageKey, acc.imageUrl, acc.imageUrls, siteImages)[0]}
+                              alt={acc.title}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-bold text-[#18241C] leading-snug line-clamp-2">{acc.title}</p>
+                            <p className="text-[11px] text-[#526056] mt-0.5">
+                              LV {acc.level} · {formatNumber(acc.barn)}/{formatNumber(acc.silo)}
+                            </p>
+                            <p className="font-price text-sm font-extrabold text-[#DC2626] mt-0.5">
+                              {formatVND(finalPrice)}
+                              {pct > 0 && (
+                                <span className="ml-1.5 text-[11px] font-bold text-[#B42318]">-{formatDiscountPercent(pct)}%</span>
+                              )}
+                            </p>
+                          </div>
+                        </div>
+
+                        {acc.source === 'firestore' && (
+                          <div className="grid grid-cols-2 gap-2 text-xs">
+                            <label className="block">
+                              <span className="text-[10px] font-semibold text-[#526056] block mb-0.5">
+                                Giảm (VNĐ)
+                              </span>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                placeholder="0"
+                                defaultValue={discAmt > 0 ? String(discAmt) : ''}
+                                key={`${acc.id}-mdisc-${discAmt}`}
+                                onBlur={async (e) => {
+                                  const rawAmt = parseDraftNum(e.target.value);
+                                  const nextPct = calcDiscountPctFromAmount(acc.price, rawAmt);
+                                  if (rawAmt === discAmt) return;
+                                  await updateAccountQuickFields(acc.id, {
+                                    discountPercent: nextPct,
+                                    discountAmount: rawAmt,
+                                  });
+                                  await onRefreshCatalog();
+                                  flashNotice(`Đã cập nhật giảm giá ${acc.title}: -${formatDiscountPercent(nextPct)}%`);
+                                }}
+                                className="w-full h-9 px-2.5 rounded-lg border border-[#E2E6DF] bg-[#F7F8F5] font-price"
+                              />
+                            </label>
+                            <label className="block">
+                              <span className="text-[10px] font-semibold text-[#526056] block mb-0.5">
+                                Số farm
+                              </span>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                placeholder="0"
+                                defaultValue={stock ? String(stock) : ''}
+                                key={`${acc.id}-mstock-${stock}`}
+                                onBlur={async (e) => {
+                                  const nextStock = Math.max(0, Math.min(999, parseDraftNum(e.target.value)));
+                                  if (nextStock === stock) return;
+                                  await updateAccountQuickFields(acc.id, { stockCount: nextStock });
+                                  await onRefreshCatalog();
+                                  flashNotice(`Đã cập nhật số farm: ${nextStock}`);
+                                }}
+                                className="w-full h-9 px-2.5 rounded-lg border border-[#E2E6DF] bg-[#F7F8F5] font-mono"
+                              />
+                            </label>
+                          </div>
+                        )}
+
+                        {acc.source === 'firestore' && (
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const nextStatus: AccountStatus = isInStock ? 'sold' : 'available';
+                                const nextStock = !isInStock && stock <= 0 ? 1 : stock;
+                                await updateAccountQuickFields(acc.id, { status: nextStatus, stockCount: nextStock });
+                                await onRefreshCatalog();
+                                flashNotice(nextStatus === 'available' ? 'Đã bật Còn hàng.' : 'Đã bật Hết hàng.');
+                              }}
+                              className={`px-2.5 h-8 text-[11px] font-semibold rounded-lg border cursor-pointer ${
+                                isInStock
+                                  ? 'bg-[#E8F3EC] text-[#145333] border-[#1E6B43]/30'
+                                  : 'bg-[#FEF3F2] text-[#B42318] border-[#FECDCA]'
+                              }`}
+                            >
+                              {isInStock ? 'Còn hàng' : 'Hết hàng'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openEditAccountForm(acc)}
+                              className="inline-flex items-center gap-1 px-3 h-8 rounded-lg text-xs font-bold bg-[#1B5E37] text-white cursor-pointer ml-auto"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              <span>Sửa</span>
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Xoá ${acc.title}`}
+                              onClick={async () => {
+                                await removeAccount(acc.id);
+                                await onRefreshCatalog();
+                                flashNotice(`Đã xoá tài khoản ${acc.title}.`);
+                              }}
+                              className="w-8 h-8 inline-flex items-center justify-center rounded-lg border border-[#FECACA] bg-[#FEF3F2] text-[#B42318] cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Desktop account table (code column removed) */}
+              <div className="hidden md:block overflow-x-auto border border-[#E2E6DF] rounded-xl">
                 <table className="w-full text-sm text-left">
                   <thead className="bg-[#F7F8F5] text-xs text-[#526056] border-b border-[#E2E6DF]">
                     <tr>
-                      <th className="py-3 px-4 font-semibold">Mã</th>
                       <th className="py-3 px-4 font-semibold">Tiêu đề</th>
                       <th className="py-3 px-4 font-semibold">Level / Kho</th>
-                      <th className="py-3 px-4 font-semibold">Giá / Giảm %</th>
+                      <th className="py-3 px-4 font-semibold">Giá / Tiền giảm</th>
                       <th className="py-3 px-4 font-semibold">SL Farm</th>
                       <th className="py-3 px-4 font-semibold">Trạng thái &amp; Bảo hành</th>
                       <th className="py-3 px-4 font-semibold text-right">Thao tác</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#EFF2EC]">
-                    {accounts.map((acc) => {
-                      const pct = Math.max(0, Math.min(90, Math.round(acc.discountPercent ?? 0)));
-                      const finalPrice = getDiscountedPrice(acc.price, pct);
+                    {filteredAdminAccounts.map((acc) => {
+                      const pct = normalizeDiscountPercent(acc.discountPercent);
+                      const discAmt =
+                        acc.discountAmount && acc.discountAmount > 0
+                          ? Math.round(acc.discountAmount)
+                          : pct > 0
+                          ? Math.round((acc.price * pct) / 100)
+                          : 0;
+                      const finalPrice = getDiscountedPrice(acc.price, pct, acc.discountAmount);
                       const stock = acc.stockCount ?? 1;
                       const isInStock = acc.status === 'available' && stock > 0;
                       return (
                       <tr key={acc.id}>
-                        <td className="py-3 px-4 font-mono text-xs font-semibold">{acc.code}</td>
                         <td className="py-3 px-4">
                           <div className="flex items-center gap-3">
                             <div className="relative w-11 h-8 rounded overflow-hidden border border-[#E2E6DF] shrink-0 bg-[#EFF2EC]">
@@ -3123,7 +3454,7 @@ export function AdminPanel({
                           LV {acc.level} · {formatNumber(acc.barn)}/{formatNumber(acc.silo)}
                         </td>
                         <td className="py-3 px-4 font-mono text-xs tabular-nums">
-                          <p className="font-semibold text-[#18241C]">{formatVND(finalPrice)}</p>
+                          <p className="font-semibold text-[#DC2626]">{formatVND(finalPrice)}</p>
                           {acc.tier === 'kho_trong' && (
                             <p className="text-[11px] font-semibold text-amber-800">
                               Cọc: {formatVND(getEmptyBarnDepositAmount(acc))}
@@ -3131,29 +3462,33 @@ export function AdminPanel({
                           )}
                           {pct > 0 && (
                             <p className="text-[11px] text-[#B42318]">
-                              -{pct}% <span className="line-through text-[#78857C]">{formatVND(acc.price)}</span>
+                              -{formatDiscountPercent(pct)}% <span className="line-through text-[#78857C]">{formatVND(acc.price)}</span>
                             </p>
                           )}
                           {acc.source === 'firestore' && (
                             <div className="inline-flex items-center gap-1 mt-1">
                               <span className="text-[10px] text-[#526056]">Giảm:</span>
                               <input
-                                type="number"
-                                min={0}
-                                max={90}
-                                defaultValue={pct}
-                                key={`${acc.id}-disc-${pct}`}
+                                type="text"
+                                inputMode="numeric"
+                                placeholder="0"
+                                defaultValue={discAmt > 0 ? String(discAmt) : ''}
+                                key={`${acc.id}-disc-${discAmt}`}
                                 onBlur={async (e) => {
-                                  const nextPct = Math.max(0, Math.min(90, Math.round(Number(e.target.value) || 0)));
-                                  if (nextPct === pct) return;
-                                  await updateAccountQuickFields(acc.id, { discountPercent: nextPct });
+                                  const rawAmt = parseDraftNum(e.target.value);
+                                  const nextPct = calcDiscountPctFromAmount(acc.price, rawAmt);
+                                  if (rawAmt === discAmt) return;
+                                  await updateAccountQuickFields(acc.id, {
+                                    discountPercent: nextPct,
+                                    discountAmount: rawAmt,
+                                  });
                                   await onRefreshCatalog();
-                                  flashNotice(`Đã cập nhật giảm giá ${acc.code}: ${nextPct}%`);
+                                  flashNotice(`Đã cập nhật giảm giá ${acc.title}: -${formatDiscountPercent(nextPct)}%`);
                                 }}
-                                aria-label={`Giảm giá % ${acc.code}`}
-                                className="w-12 px-1 py-0.5 text-[11px] border border-[#E2E6DF] rounded bg-white text-center"
+                                aria-label={`Tiền giảm giá ${acc.title}`}
+                                className="w-20 px-1.5 py-0.5 text-[11px] border border-[#E2E6DF] rounded bg-white text-center"
                               />
-                              <span className="text-[10px] text-[#526056]">%</span>
+                              <span className="text-[10px] text-[#526056]">đ</span>
                             </div>
                           )}
                         </td>
@@ -3161,19 +3496,19 @@ export function AdminPanel({
                           {acc.source === 'firestore' ? (
                             <div className="inline-flex items-center gap-1">
                               <input
-                                type="number"
-                                min={0}
-                                max={999}
-                                defaultValue={stock}
+                                type="text"
+                                inputMode="numeric"
+                                placeholder="0"
+                                defaultValue={stock ? String(stock) : ''}
                                 key={`${acc.id}-stock-${stock}`}
                                 onBlur={async (e) => {
-                                  const nextStock = Math.max(0, Math.min(999, Number(e.target.value) || 0));
+                                  const nextStock = Math.max(0, Math.min(999, parseDraftNum(e.target.value)));
                                   if (nextStock === stock) return;
                                   await updateAccountQuickFields(acc.id, { stockCount: nextStock });
                                   await onRefreshCatalog();
-                                  flashNotice(`Đã cập nhật số farm ${acc.code}: ${nextStock}`);
+                                  flashNotice(`Đã cập nhật số farm ${acc.title}: ${nextStock}`);
                                 }}
-                                aria-label={`Số farm ${acc.code}`}
+                                aria-label={`Số farm ${acc.title}`}
                                 className="w-14 px-1.5 py-1 text-xs border border-[#E2E6DF] rounded bg-white text-center"
                               />
                             </div>
@@ -3329,7 +3664,8 @@ export function AdminPanel({
                 </table>
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {/* SERVICES TAB */}
           {tab === 'services' && (
@@ -3434,27 +3770,42 @@ export function AdminPanel({
                   <label className="block">
                     <span className="text-[#526056] block mb-1">Giá gốc (VNĐ)</span>
                     <input
-                      type="number"
-                      value={svcForm.price}
-                      onChange={(e) => setSvcForm({ ...svcForm, price: Number(e.target.value) })}
-                      className="w-full px-2.5 py-1.5 bg-white border border-[#E2E6DF] rounded-md font-price"
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="Nhập giá gốc"
+                      value={svcNumDraft.price}
+                      onChange={(e) =>
+                        setSvcNumDraft((p) => ({ ...p, price: e.target.value.replace(/\D/g, '') }))
+                      }
+                      className="w-full px-2.5 h-10 bg-white border border-[#E2E6DF] rounded-md font-price"
                     />
                   </label>
                   <label className="block">
-                    <span className="text-[#526056] block mb-1">Giảm giá (%)</span>
+                    <span className="text-[#526056] block mb-1">Tiền muốn giảm (VNĐ)</span>
                     <input
-                      type="number"
-                      min={0}
-                      max={90}
-                      value={svcForm.discountPercent}
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="VD: 5000"
+                      value={svcNumDraft.discountAmount}
                       onChange={(e) =>
-                        setSvcForm({
-                          ...svcForm,
-                          discountPercent: Math.max(0, Math.min(90, Number(e.target.value) || 0)),
-                        })
+                        setSvcNumDraft((p) => ({
+                          ...p,
+                          discountAmount: e.target.value.replace(/\D/g, ''),
+                        }))
                       }
-                      className="w-full px-2.5 py-1.5 bg-white border border-[#E2E6DF] rounded-md font-price"
+                      className="w-full px-2.5 h-10 bg-white border border-[#E2E6DF] rounded-md font-price"
                     />
+                    {(() => {
+                      const sp = parseDraftNum(svcNumDraft.price);
+                      const sd = parseDraftNum(svcNumDraft.discountAmount);
+                      const pct = calcDiscountPctFromAmount(sp, sd);
+                      if (sp <= 0 || sd <= 0) return null;
+                      return (
+                        <span className="block text-[10px] font-bold text-[#DC2626] mt-1">
+                          Tự tính: -{formatDiscountPercent(pct)}% · Còn {formatVND(getDiscountedPrice(sp, pct, sd))}
+                        </span>
+                      );
+                    })()}
                   </label>
                   <label className="block">
                     <span className="text-[#526056] block mb-1">Tình trạng kho</span>
@@ -3633,129 +3984,271 @@ export function AdminPanel({
                               Chưa có gói nào trong nhóm này.
                             </p>
                           ) : (
-                            <div className="overflow-x-auto">
-                              <table className="w-full text-sm text-left">
-                                <thead className="bg-[#FAFBF9] text-xs text-[#526056] border-b border-[#EFF2EC]">
-                                  <tr>
-                                    <th className="py-2.5 px-4 font-semibold">Mã</th>
-                                    <th className="py-2.5 px-4 font-semibold">Gói dịch vụ</th>
-                                    <th className="py-2.5 px-4 font-semibold">Giá / Giảm %</th>
-                                    <th className="py-2.5 px-4 font-semibold">Kho hàng</th>
-                                    <th className="py-2.5 px-4 font-semibold text-right">Thao tác</th>
-                                  </tr>
-                                </thead>
-                                <tbody className="divide-y divide-[#EFF2EC]">
-                                  {groupServices.map((svc) => {
-                                    const inStock = svc.inStock !== false;
-                                    const pct = Math.max(0, Math.min(90, Math.round(svc.discountPercent ?? 0)));
-                                    const discounted = getDiscountedPrice(svc.price, pct);
-                                    return (
-                                      <tr key={svc.id}>
-                                        <td className="py-3 px-4 font-mono text-xs font-semibold">{svc.code}</td>
-                                        <td className="py-3 px-4">
-                                          <p className="font-medium text-[#18241C]">{svc.title}</p>
-                                          <p className="text-xs text-[#526056]">
+                            <>
+                              {/* Mobile-friendly stacked service cards */}
+                              <div className="md:hidden divide-y divide-[#EFF2EC]">
+                                {groupServices.map((svc) => {
+                                  const inStock = svc.inStock !== false;
+                                  const pct = normalizeDiscountPercent(svc.discountPercent);
+                                  const discAmt =
+                                    svc.discountAmount && svc.discountAmount > 0
+                                      ? Math.round(svc.discountAmount)
+                                      : pct > 0
+                                      ? Math.round((svc.price * pct) / 100)
+                                      : 0;
+                                  const discounted = getDiscountedPrice(svc.price, pct, svc.discountAmount);
+                                  return (
+                                    <div key={svc.id} className="p-3.5 space-y-2.5">
+                                      <div className="flex items-start justify-between gap-2">
+                                        <div className="min-w-0">
+                                          <p className="text-sm font-bold text-[#18241C] leading-snug">{svc.title}</p>
+                                          <p className="text-[11px] text-[#526056] mt-0.5">
                                             {getServiceCategoryLabel(svc.category)} · {svc.unitLabel}
                                           </p>
-                                        </td>
-                                        <td className="py-3 px-4">
-                                          <div className="flex flex-wrap items-center gap-2">
-                                            <span className="font-price text-xs font-bold text-[#C2410C] tabular-nums">
-                                              {formatVND(discounted)}
-                                            </span>
-                                            {pct > 0 && (
-                                              <span className="font-price text-[11px] text-[#78857C] line-through tabular-nums">
-                                                {formatVND(svc.price)}
-                                              </span>
-                                            )}
-                                            <label className="inline-flex items-center gap-1 text-[11px] text-[#526056]">
-                                              <span>-</span>
-                                              <input
-                                                type="number"
-                                                min={0}
-                                                max={90}
-                                                defaultValue={pct}
-                                                onBlur={async (e) => {
-                                                  const nextPct = Math.max(0, Math.min(90, Number(e.target.value) || 0));
-                                                  if (nextPct === pct) return;
-                                                  try {
-                                                    if (svc.source === 'firestore') {
-                                                      await updateServiceQuickFields(svc.id, { discountPercent: nextPct });
-                                                    } else {
-                                                      await saveServicePackage({ ...svc, discountPercent: nextPct });
-                                                    }
-                                                    await onRefreshCatalog();
-                                                    flashNotice(`Đã cập nhật giảm giá ${nextPct}% cho ${svc.code}.`);
-                                                  } catch {
-                                                    setError('Không thể cập nhật % giảm giá.');
-                                                  }
-                                                }}
-                                                className="w-12 rounded border border-[#E2E6DF] bg-[#F7F8F5] px-1.5 py-0.5 font-price text-[11px]"
-                                              />
-                                              <span>%</span>
-                                            </label>
-                                          </div>
-                                        </td>
-                                        <td className="py-3 px-4">
-                                          <button
-                                            type="button"
-                                            onClick={async () => {
+                                        </div>
+                                        <div className="text-right shrink-0">
+                                          <p className="font-price text-sm font-extrabold text-[#DC2626] tabular-nums">
+                                            {formatVND(discounted)}
+                                          </p>
+                                          {pct > 0 && (
+                                            <p className="text-[10px] font-bold text-[#B42318]">
+                                              -{formatDiscountPercent(pct)}% <span className="line-through text-[#78857C]">{formatVND(svc.price)}</span>
+                                            </p>
+                                          )}
+                                        </div>
+                                      </div>
+
+                                      <div className="flex items-end gap-2">
+                                        <label className="flex-1 min-w-0">
+                                          <span className="text-[10px] font-semibold text-[#526056] block mb-0.5">
+                                            Tiền giảm (VNĐ)
+                                          </span>
+                                          <input
+                                            type="text"
+                                            inputMode="numeric"
+                                            placeholder="0"
+                                            defaultValue={discAmt > 0 ? String(discAmt) : ''}
+                                            key={`${svc.id}-msdisc-${discAmt}`}
+                                            onBlur={async (e) => {
+                                              const rawAmt = parseDraftNum(e.target.value);
+                                              const nextPct = calcDiscountPctFromAmount(svc.price, rawAmt);
+                                              if (rawAmt === discAmt) return;
                                               try {
                                                 if (svc.source === 'firestore') {
-                                                  await updateServiceQuickFields(svc.id, { inStock: !inStock });
+                                                  await updateServiceQuickFields(svc.id, {
+                                                    discountPercent: nextPct,
+                                                    discountAmount: rawAmt,
+                                                  });
                                                 } else {
-                                                  await saveServicePackage({ ...svc, inStock: !inStock });
+                                                  await saveServicePackage({
+                                                    ...svc,
+                                                    discountPercent: nextPct,
+                                                    discountAmount: rawAmt,
+                                                  });
                                                 }
                                                 await onRefreshCatalog();
-                                                flashNotice(
-                                                  `Đã chuyển ${svc.code} sang "${!inStock ? 'Còn hàng' : 'Hết hàng'}".`
-                                                );
+                                                flashNotice(`Đã cập nhật giảm giá -${formatDiscountPercent(nextPct)}% cho ${svc.title}.`);
                                               } catch {
-                                                setError('Không thể cập nhật trạng thái kho hàng.');
+                                                setError('Không thể cập nhật giảm giá.');
                                               }
                                             }}
-                                            className={`rounded-md px-2.5 py-1 text-[11px] font-bold cursor-pointer border ${
-                                              inStock
-                                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                                                : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
-                                            }`}
+                                            className="w-full h-10 rounded-lg border border-[#E2E6DF] bg-[#F7F8F5] px-2.5 font-price text-sm"
+                                          />
+                                        </label>
+                                        <button
+                                          type="button"
+                                          onClick={async () => {
+                                            try {
+                                              if (svc.source === 'firestore') {
+                                                await updateServiceQuickFields(svc.id, { inStock: !inStock });
+                                              } else {
+                                                await saveServicePackage({ ...svc, inStock: !inStock });
+                                              }
+                                              await onRefreshCatalog();
+                                              flashNotice(`Đã chuyển ${svc.title} sang "${!inStock ? 'Còn hàng' : 'Hết hàng'}".`);
+                                            } catch {
+                                              setError('Không thể cập nhật trạng thái kho hàng.');
+                                            }
+                                          }}
+                                          className={`h-10 px-3 rounded-lg text-xs font-bold cursor-pointer border shrink-0 ${
+                                            inStock
+                                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                              : 'bg-slate-100 text-slate-700 border-slate-300'
+                                          }`}
+                                        >
+                                          {inStock ? 'Còn hàng' : 'Hết hàng'}
+                                        </button>
+                                      </div>
+
+                                      <div className="flex items-center gap-2 pt-0.5">
+                                        <button
+                                          type="button"
+                                          onClick={() => openEditServiceForm(svc)}
+                                          className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 rounded-lg text-xs font-bold bg-[#1B5E37] text-white cursor-pointer"
+                                        >
+                                          <Pencil className="w-3.5 h-3.5" />
+                                          <span>Sửa thông tin / giá</span>
+                                        </button>
+                                        {svc.source === 'firestore' && (
+                                          <button
+                                            type="button"
+                                            aria-label={`Xoá ${svc.title}`}
+                                            onClick={async () => {
+                                              await removeServicePackage(svc.id);
+                                              await onRefreshCatalog();
+                                              flashNotice(`Đã xoá gói ${svc.title}.`);
+                                            }}
+                                            className="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-[#FECACA] bg-[#FEF3F2] text-[#B42318] cursor-pointer shrink-0"
                                           >
-                                            {inStock ? 'Còn hàng' : 'Hết hàng'}
+                                            <Trash2 className="w-4 h-4" />
                                           </button>
-                                        </td>
-                                        <td className="py-3 px-4 text-right whitespace-nowrap">
-                                          <div className="inline-flex items-center gap-1">
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+
+                              {/* Desktop table */}
+                              <div className="hidden md:block overflow-x-auto">
+                                <table className="w-full text-sm text-left">
+                                  <thead className="bg-[#FAFBF9] text-xs text-[#526056] border-b border-[#EFF2EC]">
+                                    <tr>
+                                      <th className="py-2.5 px-4 font-semibold">Mã</th>
+                                      <th className="py-2.5 px-4 font-semibold">Gói dịch vụ</th>
+                                      <th className="py-2.5 px-4 font-semibold">Giá / Tiền giảm</th>
+                                      <th className="py-2.5 px-4 font-semibold">Kho hàng</th>
+                                      <th className="py-2.5 px-4 font-semibold text-right">Thao tác</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-[#EFF2EC]">
+                                    {groupServices.map((svc) => {
+                                      const inStock = svc.inStock !== false;
+                                      const pct = normalizeDiscountPercent(svc.discountPercent);
+                                      const discAmt =
+                                        svc.discountAmount && svc.discountAmount > 0
+                                          ? Math.round(svc.discountAmount)
+                                          : pct > 0
+                                          ? Math.round((svc.price * pct) / 100)
+                                          : 0;
+                                      const discounted = getDiscountedPrice(svc.price, pct, svc.discountAmount);
+                                      return (
+                                        <tr key={svc.id}>
+                                          <td className="py-3 px-4 font-mono text-xs font-semibold">{svc.code}</td>
+                                          <td className="py-3 px-4">
+                                            <p className="font-medium text-[#18241C]">{svc.title}</p>
+                                            <p className="text-xs text-[#526056]">
+                                              {getServiceCategoryLabel(svc.category)} · {svc.unitLabel}
+                                            </p>
+                                          </td>
+                                          <td className="py-3 px-4">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                              <span className="font-price text-xs font-bold text-[#DC2626] tabular-nums">
+                                                {formatVND(discounted)}
+                                              </span>
+                                              {pct > 0 && (
+                                                <span className="font-price text-[11px] text-[#B42318]">
+                                                  -{formatDiscountPercent(pct)}% <span className="text-[#78857C] line-through tabular-nums">{formatVND(svc.price)}</span>
+                                                </span>
+                                              )}
+                                              <label className="inline-flex items-center gap-1 text-[11px] text-[#526056]">
+                                                <span>Giảm:</span>
+                                                <input
+                                                  type="text"
+                                                  inputMode="numeric"
+                                                  placeholder="0"
+                                                  defaultValue={discAmt > 0 ? String(discAmt) : ''}
+                                                  key={`${svc.id}-sdisc-${discAmt}`}
+                                                  onBlur={async (e) => {
+                                                    const rawAmt = parseDraftNum(e.target.value);
+                                                    const nextPct = calcDiscountPctFromAmount(svc.price, rawAmt);
+                                                    if (rawAmt === discAmt) return;
+                                                    try {
+                                                      if (svc.source === 'firestore') {
+                                                        await updateServiceQuickFields(svc.id, {
+                                                          discountPercent: nextPct,
+                                                          discountAmount: rawAmt,
+                                                        });
+                                                      } else {
+                                                        await saveServicePackage({
+                                                          ...svc,
+                                                          discountPercent: nextPct,
+                                                          discountAmount: rawAmt,
+                                                        });
+                                                      }
+                                                      await onRefreshCatalog();
+                                                      flashNotice(`Đã cập nhật giảm giá -${formatDiscountPercent(nextPct)}% cho ${svc.code}.`);
+                                                    } catch {
+                                                      setError('Không thể cập nhật giảm giá.');
+                                                    }
+                                                  }}
+                                                  className="w-20 rounded border border-[#E2E6DF] bg-[#F7F8F5] px-1.5 py-0.5 font-price text-[11px]"
+                                                />
+                                                <span>đ</span>
+                                              </label>
+                                            </div>
+                                          </td>
+                                          <td className="py-3 px-4">
                                             <button
                                               type="button"
-                                              aria-label={`Sửa ${svc.code}`}
-                                              onClick={() => openEditServiceForm(svc)}
-                                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold text-[#1E6B43] hover:bg-[#E8F3EC] cursor-pointer"
+                                              onClick={async () => {
+                                                try {
+                                                  if (svc.source === 'firestore') {
+                                                    await updateServiceQuickFields(svc.id, { inStock: !inStock });
+                                                  } else {
+                                                    await saveServicePackage({ ...svc, inStock: !inStock });
+                                                  }
+                                                  await onRefreshCatalog();
+                                                  flashNotice(
+                                                    `Đã chuyển ${svc.code} sang "${!inStock ? 'Còn hàng' : 'Hết hàng'}".`
+                                                  );
+                                                } catch {
+                                                  setError('Không thể cập nhật trạng thái kho hàng.');
+                                                }
+                                              }}
+                                              className={`rounded-md px-2.5 py-1 text-[11px] font-bold cursor-pointer border ${
+                                                inStock
+                                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                                                  : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
+                                              }`}
                                             >
-                                              <Pencil className="w-3.5 h-3.5" />
-                                              <span>Sửa chữ/giá</span>
+                                              {inStock ? 'Còn hàng' : 'Hết hàng'}
                                             </button>
-                                            {svc.source === 'firestore' && (
+                                          </td>
+                                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                                            <div className="inline-flex items-center gap-1">
                                               <button
                                                 type="button"
-                                                aria-label={`Xoá ${svc.code}`}
-                                                onClick={async () => {
-                                                  await removeServicePackage(svc.id);
-                                                  await onRefreshCatalog();
-                                                  flashNotice(`Đã xoá gói ${svc.code}.`);
-                                                }}
-                                                className="p-1.5 text-[#78857C] hover:text-[#B42318] cursor-pointer"
+                                                aria-label={`Sửa ${svc.code}`}
+                                                onClick={() => openEditServiceForm(svc)}
+                                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold text-[#1E6B43] hover:bg-[#E8F3EC] cursor-pointer"
                                               >
-                                                <Trash2 className="w-4 h-4" />
+                                                <Pencil className="w-3.5 h-3.5" />
+                                                <span>Sửa chữ/giá</span>
                                               </button>
-                                            )}
-                                          </div>
-                                        </td>
-                                      </tr>
-                                    );
-                                  })}
-                                </tbody>
-                              </table>
-                            </div>
+                                              {svc.source === 'firestore' && (
+                                                <button
+                                                  type="button"
+                                                  aria-label={`Xoá ${svc.code}`}
+                                                  onClick={async () => {
+                                                    await removeServicePackage(svc.id);
+                                                    await onRefreshCatalog();
+                                                    flashNotice(`Đã xoá gói ${svc.code}.`);
+                                                  }}
+                                                  className="p-1.5 text-[#78857C] hover:text-[#B42318] cursor-pointer"
+                                                >
+                                                  <Trash2 className="w-4 h-4" />
+                                                </button>
+                                              )}
+                                            </div>
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </>
                           )}
                         </div>
                       );

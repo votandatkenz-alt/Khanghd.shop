@@ -245,11 +245,12 @@ export function MaterialCalculator({
                         </p>
                         <p className="text-sm sm:text-base font-extrabold text-[#1A2820] mt-0.5">
                           Gói {recommendation.label}
-                          <span className="ml-2 font-price text-[#B45309] tabular-nums">
+                          <span className="ml-2 font-price text-[#DC2626] dark:text-[#F87171] tabular-nums">
                             {formatVND(
                               getDiscountedPrice(
                                 recommendation.pkg.price,
-                                recommendation.pkg.discountPercent
+                                recommendation.pkg.discountPercent,
+                                recommendation.pkg.discountAmount
                               ) * recommendation.qty
                             )}
                           </span>
@@ -274,7 +275,11 @@ export function MaterialCalculator({
                   <div className="flex flex-wrap items-center gap-2 pt-1">
                     <span className="text-xs text-[#4F6357] mr-1">Chọn nhanh gói khác:</span>
                     {alternativePackages.map(({ pkg, days }) => {
-                      const price = getDiscountedPrice(pkg.price, pkg.discountPercent);
+                      const price = getDiscountedPrice(
+                        pkg.price,
+                        pkg.discountPercent,
+                        pkg.discountAmount
+                      );
                       const isRecommended = recommendation?.pkg.id === pkg.id && recommendation.qty === 1;
                       return (
                         <button
@@ -288,7 +293,7 @@ export function MaterialCalculator({
                           }`}
                         >
                           <span>{days} ngày</span>
-                          <span className="font-price font-bold text-[#B45309] tabular-nums">
+                          <span className="font-price font-bold text-[#DC2626] dark:text-[#F87171] tabular-nums">
                             {formatVND(price)}
                           </span>
                         </button>

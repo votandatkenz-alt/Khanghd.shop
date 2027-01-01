@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Globe, Menu, Moon, ShoppingBag, Sparkles, Sun, User, X } from 'lucide-react';
+import { Menu, Moon, ShoppingBag, Sparkles, Sun, User, X } from 'lucide-react';
 import { useThemeLanguage } from '../contexts/ThemeLanguageContext';
 
 export type ActiveSection = 'home' | 'accounts' | 'services' | 'orders' | 'admin';
@@ -34,7 +34,7 @@ export function Header({
   onNavigateSection,
 }: HeaderProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { themeMode, toggleThemeMode, lang, toggleLang, t } = useThemeLanguage();
+  const { themeMode, toggleThemeMode, t } = useThemeLanguage();
 
   const handleNav = (action: () => void) => {
     setMobileOpen(false);
@@ -53,7 +53,7 @@ export function Header({
             className="inline-flex items-center gap-1.5 min-w-0 cursor-pointer hover:opacity-90 transition-opacity text-left py-1"
           >
             <Sparkles className="w-4 h-4 text-[#D49316] shrink-0 hidden sm:block" aria-hidden="true" />
-            <span className="font-display text-[17px] sm:text-xl font-extrabold tracking-tight brand-shimmer truncate min-w-0">
+            <span className="font-display text-[17px] sm:text-xl font-extrabold leading-normal py-0.5 brand-shimmer truncate min-w-0">
               {brand}
             </span>
           </button>
@@ -98,15 +98,6 @@ export function Header({
             ) : (
               <Moon className="w-4 h-4" />
             )}
-          </button>
-          <button
-            type="button"
-            onClick={toggleLang}
-            title={lang === 'vi' ? 'Switch to English' : 'Chuyển sang Tiếng Việt'}
-            className="inline-flex items-center justify-center gap-1 px-2.5 h-9 rounded-xl border border-[#D8E5DA] bg-white text-xs font-bold text-[#1A2820] hover:bg-[#EDF6F0] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Globe className="hidden sm:block w-3.5 h-3.5 text-[#1B5E37]" />
-            <span>{lang === 'vi' ? 'VI' : 'EN'}</span>
           </button>
           <button
             type="button"
@@ -172,13 +163,6 @@ export function Header({
             className="text-left py-2.5 px-2 text-sm font-medium text-[#18241C] hover:bg-[#EFF2EC] rounded-lg"
           >
             Food
-          </button>
-          <button
-            type="button"
-            onClick={() => handleNav(() => onNavigateSection('materials-section'))}
-            className="text-left py-2.5 px-2 text-sm font-medium text-[#18241C] hover:bg-[#EFF2EC] rounded-lg"
-          >
-            {t('Nguyên Liệu', 'Materials')}
           </button>
           <button
             type="button"
