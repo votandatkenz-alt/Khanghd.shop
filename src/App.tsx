@@ -1222,26 +1222,32 @@ function Storefront() {
 
         {/* Featured Discounts banner — shown ONLY on the All tab so it never intrudes into Tools or other tabs */}
         {pageTab === 'all' && discountedHighlights.length > 0 && (
-          <div className="max-w-6xl mx-auto px-3.5 sm:px-6 pt-5 sm:pt-6">
-            <div className="rounded-2xl border border-[#FECDCA] bg-white overflow-hidden shadow-[0_8px_24px_-16px_rgba(220,38,38,0.28)]">
+          <div className="max-w-6xl mx-auto px-3.5 sm:px-6 pt-5 sm:pt-7">
+            <div className="rounded-2xl border-[1.5px] border-[#FCA5A5] bg-white overflow-hidden shadow-[0_12px_32px_-16px_rgba(220,38,38,0.32)]">
               <div className="h-1.5 bg-gradient-to-r from-[#DC2626] via-[#EA580C] to-[#F59E0B]" />
-              <div className="p-3.5 sm:p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA]">
-                      <Tag className="w-4 h-4" />
+              <div className="p-4 sm:p-6">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                  <div className="flex items-center gap-2.5">
+                    <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-gradient-to-br from-[#DC2626] to-[#EA580C] text-white shadow-sm shrink-0">
+                      <Tag className="w-4.5 h-4.5" />
                     </span>
                     <div>
-                      <h2 className="text-sm sm:text-base font-extrabold text-[#1A2820] leading-tight">
+                      <h2 className="font-display text-base sm:text-xl font-extrabold text-[#1A2820] leading-tight">
                         Đang giảm giá nổi bật
                       </h2>
-                      <p className="text-[11px] text-[#526056]">
-                        {discountedHighlights.length} sản phẩm đang có ưu đãi
+                      <p className="text-xs text-[#526056] mt-0.5">
+                        {discountedHighlights.length} sản phẩm đang ưu đãi — bấm vào để xem chi tiết
                       </p>
                     </div>
                   </div>
                 </div>
-                <div className="flex gap-2.5 sm:gap-3 overflow-x-auto pb-1 snap-x snap-mandatory sm:grid sm:grid-cols-2 lg:grid-cols-4 sm:overflow-visible">
+                <div
+                  className={
+                    discountedHighlights.length === 1
+                      ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4'
+                      : 'flex gap-3.5 sm:gap-4 overflow-x-auto pb-2 snap-x snap-mandatory sm:grid sm:grid-cols-2 lg:grid-cols-4 sm:overflow-visible sm:pb-0'
+                  }
+                >
                   {discountedHighlights.map((item) => (
                     <button
                       key={item.key}
@@ -1291,9 +1297,13 @@ function Storefront() {
                           });
                         }, 40);
                       }}
-                      className="snap-start shrink-0 w-[235px] sm:w-auto flex items-center gap-2.5 p-2.5 rounded-xl border border-[#FEE2E2] bg-white hover:bg-[#FEF2F2] hover:border-[#FCA5A5] dark:bg-[#162019] dark:border-[#7F1D1D]/60 dark:hover:bg-[#291717] transition-colors text-left cursor-pointer"
+                      className={`group flex flex-col rounded-2xl border-[1.5px] border-[#FECACA] bg-white hover:border-[#EF4444] hover:-translate-y-0.5 dark:bg-[#162628] dark:border-[#7F1D1D]/70 dark:hover:border-[#F87171] overflow-hidden shadow-[0_8px_20px_-14px_rgba(220,38,38,0.28)] transition-all duration-200 text-left cursor-pointer ${
+                        discountedHighlights.length === 1
+                          ? 'w-full'
+                          : 'snap-start shrink-0 w-[72vw] max-w-[270px] sm:w-auto sm:max-w-none'
+                      }`}
                     >
-                      <div className="relative w-12 h-12 rounded-lg overflow-hidden bg-[#F7F8F5] border border-[#E2E6DF] shrink-0 flex items-center justify-center">
+                      <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#FAF7EF] dark:bg-[#1C2F32] flex items-center justify-center">
                         {item.imageUrl ? (
                           <SafeImage
                             src={item.imageUrl}
@@ -1303,28 +1313,33 @@ function Storefront() {
                                 : getServiceImage(item.service.category, siteImages)
                             }
                             alt={item.title}
-                            className="w-full h-full object-cover"
+                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
                           />
                         ) : (
-                          <Tag className="w-5 h-5 text-[#DC2626]" />
+                          <Tag className="w-10 h-10 text-[#DC2626] opacity-70" />
                         )}
-                        <span className="absolute top-0.5 right-0.5 px-1 py-px rounded text-[9px] font-extrabold bg-[#DC2626] text-white leading-tight">
+                        <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-white/95 dark:bg-[#162628]/90 text-[#1B5E37] dark:text-[#6EE7B7] text-[11px] font-bold border border-[#D8E5DA] dark:border-[#2F5256] shadow-xs">
+                          {item.subtitle}
+                        </span>
+                        <span className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-lg text-xs font-extrabold bg-[#DC2626] text-white shadow-sm leading-none">
                           -{formatDiscountPercent(item.discountPercent)}%
                         </span>
                       </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[10px] font-bold text-[#1B5E37] truncate">
-                          {item.subtitle}
-                        </p>
-                        <p className="text-xs font-bold text-[#1A2820] line-clamp-1">
+                      <div className="p-3.5 flex-1 flex flex-col justify-between gap-2.5">
+                        <p className="text-sm font-extrabold text-[#1A2820] leading-snug line-clamp-2">
                           {item.title}
                         </p>
-                        <div className="flex items-baseline gap-1.5 mt-0.5">
-                          <span className="font-price text-xs font-extrabold text-[#DC2626] tabular-nums">
-                            {formatVND(item.finalPrice)}
-                          </span>
-                          <span className="font-price text-[10px] text-[#78857C] line-through tabular-nums">
-                            {formatVND(item.originalPrice)}
+                        <div className="pt-2 border-t border-[#F3F4F6] dark:border-[#2A4346] flex items-end justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-price text-base sm:text-lg font-extrabold text-[#DC2626] leading-tight tabular-nums">
+                              {formatVND(item.finalPrice)}
+                            </p>
+                            <p className="font-price text-xs text-[#78857C] line-through tabular-nums mt-0.5">
+                              {formatVND(item.originalPrice)}
+                            </p>
+                          </div>
+                          <span className="shrink-0 inline-flex items-center px-2.5 py-1 rounded-lg bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA] dark:bg-[#3B1919] dark:text-[#FCA5A5] dark:border-[#7F1D1D] text-xs font-bold group-hover:bg-[#DC2626] group-hover:text-white transition-colors">
+                            Xem ngay
                           </span>
                         </div>
                       </div>
