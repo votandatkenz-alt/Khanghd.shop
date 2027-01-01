@@ -6,6 +6,7 @@ import { AdminPanel } from './components/AdminPanel';
 import { AuthModal } from './components/AuthModal';
 import { CartDrawer } from './components/CartDrawer';
 import { CoinSection } from './components/CoinSection';
+import { DecorServiceSection } from './components/DecorServiceSection';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FloatingContact } from './components/FloatingContact';
 import { Header } from './components/Header';
@@ -22,12 +23,15 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeLanguageProvider, useThemeLanguage } from './contexts/ThemeLanguageContext';
 import { TEMPLATE_ACCOUNTS, TEMPLATE_SERVICES } from './data/catalog';
 import {
+  DEFAULT_DECOR_CONFIG,
   fetchAccounts,
+  fetchDecorServiceConfig,
   fetchMyOrders,
   fetchServicePackages,
   fetchShopSettings,
   fetchSiteImages,
   invalidateSupabaseCache,
+  saveDecorServiceConfig,
   saveShopSettings,
   subscribeAllChatThreadsForAdmin,
   subscribeAllOrdersForAdmin,
@@ -58,6 +62,7 @@ import {
 import type {
   AnnouncementColor,
   CartItem,
+  DecorServiceConfig,
   HayDayAccount,
   OrderRecord,
   ServiceCategory,
@@ -74,6 +79,7 @@ function Storefront() {
   const [services, setServices] = useState<ServicePackage[]>(TEMPLATE_SERVICES);
   const [shopSettings, setShopSettings] = useState<ShopSettings>(SHOP_CONTACT);
   const [siteImages, setSiteImages] = useState<SiteImageMap>({});
+  const [decorConfig, setDecorConfig] = useState<DecorServiceConfig>(DEFAULT_DECOR_CONFIG);
   const [usingTemplateCatalog, setUsingTemplateCatalog] = useState(true);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
 
@@ -313,13 +319,15 @@ function Storefront() {
 
     setLoadingCatalog(true);
     try {
-      const [liveAccs, liveSvcs, liveSettings, liveImages] = await Promise.all([
+      const [liveAccs, liveSvcs, liveSettings, liveImages, liveDecor] = await Promise.all([
         fetchAccounts(forceRefresh),
         fetchServicePackages(forceRefresh),
         fetchShopSettings(forceRefresh),
         fetchSiteImages(forceRefresh).catch(() => ({} as SiteImageMap)),
+        fetchDecorServiceConfig(forceRefresh).catch(() => DEFAULT_DECOR_CONFIG),
       ]);
       setSiteImages(liveImages);
+      setDecorConfig(liveDecor);
       let nextSettings: ShopSettings | null = null;
       if (liveSettings) {
         if (typeof liveSettings.showIllustrationLabel === 'boolean') {
@@ -634,6 +642,17 @@ function Storefront() {
     } finally {
       setTogglingCoinStatus(false);
     }
+  };
+
+  const handleSaveDecorConfig = async (next: DecorServiceConfig) => {
+    if (!isAdmin) return;
+    await saveDecorServiceConfig(next);
+    setDecorConfig(next);
+    showToast(
+      next.enabled
+        ? 'Đã cập nhật mục Lấy decor bên đường (ON)!'
+        : 'Đã tắt mục Lấy decor bên đường (OFF).'
+    );
   };
 
   const availableAccountCount = useMemo(
@@ -1218,6 +1237,16 @@ function Storefront() {
               </button>
             </div>
           </div>
+        )}
+
+        {/* Roadside Decor Pickup section at the top of the page (Admin ON/OFF + 2:1 photo upload) */}
+        {pageTab === 'all' && (
+          <DecorServiceSection
+            config={decorConfig}
+            shopSettings={shopSettings}
+            isAdmin={isAdmin}
+            onSaveConfig={handleSaveDecorConfig}
+          />
         )}
 
         {/* Featured Discounts banner — shown ONLY on the All tab so it never intrudes into Tools or other tabs */}

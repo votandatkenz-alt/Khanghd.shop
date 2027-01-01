@@ -244,6 +244,15 @@ export interface ShopSettings {
   showIllustrationLabel?: boolean;
 }
 
+export interface DecorServiceConfig {
+  enabled: boolean;
+  imageUrl: string;
+  caption: string;
+  price: number;
+  timeText: string;
+  requirementText: string;
+}
+
 export interface ChatThread {
   id: string;
   userId: string;

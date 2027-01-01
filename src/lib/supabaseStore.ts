@@ -21,6 +21,7 @@ import type {
   ChatMessage,
   ChatMessageType,
   ChatThread,
+  DecorServiceConfig,
   EmptyBarnOrderStage,
   HayDayAccount,
   OrderLookupRecord,
@@ -325,7 +326,17 @@ const SERVICE_COLS =
   'id,code,category,title,description,unit_label,price,eta_text,materials_summary,active,sort_order,in_stock,discount_percent,image_url';
 
 const EXACT_DISCOUNT_KEY = '__exact_discounts__';
+const DECOR_CONFIG_KEY = '__decor_service_config__';
 let exactDiscountCache: { data: Record<string, number>; ts: number } | null = null;
+
+export const DEFAULT_DECOR_CONFIG: DecorServiceConfig = {
+  enabled: true,
+  imageUrl: '',
+  caption: 'Đồ decor sau khi lấy',
+  price: 10000,
+  timeText: '5 - 10 phút',
+  requirementText: 'gửi acc kèm gmail (không gửi mật khẩu)',
+};
 
 function applyExactDiscount(
   id: string,
@@ -906,13 +917,99 @@ export async function fetchSiteImages(forceRefresh = false): Promise<SiteImageMa
     if (error) throw new Error(error.message);
     const map: SiteImageMap = {};
     for (const row of data ?? []) {
-      if (row.image_key && row.image_url && row.image_key !== EXACT_DISCOUNT_KEY) {
+      if (
+        row.image_key &&
+        row.image_url &&
+        row.image_key !== EXACT_DISCOUNT_KEY &&
+        row.image_key !== DECOR_CONFIG_KEY
+      ) {
         map[row.image_key as SiteImageKey] = String(row.image_url);
       }
     }
     writeCache('site_images', map);
     return map;
   });
+}
+
+export async function fetchDecorServiceConfig(forceRefresh = false): Promise<DecorServiceConfig> {
+  if (!isSupabaseClientConfigured()) {
+    try {
+      const raw = window.localStorage.getItem('khanghd_decor_config_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<DecorServiceConfig>;
+        return { ...DEFAULT_DECOR_CONFIG, ...parsed };
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_DECOR_CONFIG;
+  }
+  const cacheKey = 'decor_config';
+  if (!forceRefresh) {
+    const cached = readCache<DecorServiceConfig>(cacheKey);
+    if (cached) return cached;
+  }
+  const sb = requireSupabase();
+  try {
+    const { data, error } = await sb
+      .from('site_images')
+      .select('image_url')
+      .eq('image_key', DECOR_CONFIG_KEY)
+      .maybeSingle();
+    if (error || !data?.image_url) {
+      return DEFAULT_DECOR_CONFIG;
+    }
+    const parsed = JSON.parse(String(data.image_url)) as Partial<DecorServiceConfig>;
+    const merged: DecorServiceConfig = {
+      enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : DEFAULT_DECOR_CONFIG.enabled,
+      imageUrl: typeof parsed.imageUrl === 'string' ? parsed.imageUrl.trim() : '',
+      caption:
+        typeof parsed.caption === 'string' && parsed.caption.trim()
+          ? parsed.caption.trim()
+          : DEFAULT_DECOR_CONFIG.caption,
+      price:
+        typeof parsed.price === 'number' && Number.isFinite(parsed.price) && parsed.price >= 0
+          ? Math.round(parsed.price)
+          : DEFAULT_DECOR_CONFIG.price,
+      timeText:
+        typeof parsed.timeText === 'string' && parsed.timeText.trim()
+          ? parsed.timeText.trim()
+          : DEFAULT_DECOR_CONFIG.timeText,
+      requirementText:
+        typeof parsed.requirementText === 'string' && parsed.requirementText.trim()
+          ? parsed.requirementText.trim()
+          : DEFAULT_DECOR_CONFIG.requirementText,
+    };
+    writeCache(cacheKey, merged);
+    return merged;
+  } catch {
+    return DEFAULT_DECOR_CONFIG;
+  }
+}
+
+export async function saveDecorServiceConfig(next: DecorServiceConfig): Promise<void> {
+  try {
+    window.localStorage.setItem('khanghd_decor_config_v1', JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+  if (!isSupabaseClientConfigured()) return;
+  const sb = requireSupabase();
+  const { error } = await sb.from('site_images').upsert(
+    {
+      image_key: DECOR_CONFIG_KEY,
+      image_url: JSON.stringify(next),
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'image_key' }
+  );
+  if (error) throw new Error(error.message);
+  memCache.delete('decor_config');
+  try {
+    window.localStorage.removeItem(`${SUPABASE_CATALOG_CACHE_KEY}_decor_config`);
+  } catch {
+    // ignore
+  }
 }
 
 export async function saveSiteImage(key: SiteImageKey, url: string): Promise<void> {

@@ -300,26 +300,6 @@ export function AccountSection({
             />
           </button>
 
-          {/* Save / Bookmark floating toggle */}
-          {onToggleSave && (
-            <button
-              type="button"
-              aria-label={isSaved ? 'Bỏ lưu acc' : 'Lưu acc này'}
-              aria-pressed={isSaved}
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleSave(acc.id);
-              }}
-              className={`absolute top-2 left-2 w-8 h-8 rounded-full flex items-center justify-center backdrop-blur-sm border transition-all cursor-pointer shadow-xs ${
-                isSaved
-                  ? 'bg-[#E11D48] text-white border-white/40 scale-105'
-                  : 'bg-[#1A2820]/60 text-white border-white/25 hover:bg-[#1A2820]/80'
-              }`}
-            >
-              <Heart className={`w-3.5 h-3.5 ${isSaved ? 'fill-current' : ''}`} />
-            </button>
-          )}
-
           {levelDiff !== null && levelDiff !== 0 && (
             <span className="pointer-events-none absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-[#1B5E37]/90 text-white text-[10px] font-bold shadow-xs">
               {levelDiff > 0 ? `+${levelDiff}` : levelDiff} LV so với tìm
@@ -374,10 +354,35 @@ export function AccountSection({
           )}
         </div>
 
-        {showIllustrationLabel && (
-          <div className="flex items-center justify-center gap-1.5 px-3 py-1 bg-[#FAF7EF] dark:bg-[#1C2F32] border-b border-[#E6DFD2] dark:border-[#2A4346] text-[10px] font-medium text-[#4F6357] dark:text-[#ADC2BC]">
-            <ImageIcon className="w-3 h-3 text-[#1B5E37] dark:text-[#63CF92] shrink-0" />
-            <span>Ảnh minh họa</span>
+        {(showIllustrationLabel || onToggleSave) && (
+          <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-[#FAF7EF] dark:bg-[#1C2F32] border-b border-[#E6DFD2] dark:border-[#2A4346]">
+            {showIllustrationLabel ? (
+              <div className="flex items-center gap-1.5 text-[10px] font-medium text-[#4F6357] dark:text-[#ADC2BC] min-w-0">
+                <ImageIcon className="w-3 h-3 text-[#1B5E37] dark:text-[#63CF92] shrink-0" />
+                <span className="truncate">Ảnh minh họa</span>
+              </div>
+            ) : (
+              <span />
+            )}
+            {onToggleSave && (
+              <button
+                type="button"
+                aria-label={isSaved ? 'Bỏ lưu acc' : 'Lưu acc này'}
+                aria-pressed={isSaved}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleSave(acc.id);
+                }}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold transition-all cursor-pointer shrink-0 ${
+                  isSaved
+                    ? 'bg-[#E11D48] text-white border-[#E11D48]'
+                    : 'bg-white dark:bg-[#162628] text-[#4F6357] dark:text-[#ADC2BC] border-[#D8E5DA] dark:border-[#325054] hover:border-[#E11D48] hover:text-[#E11D48]'
+                }`}
+              >
+                <Heart className={`w-3 h-3 ${isSaved ? 'fill-current' : ''}`} />
+                <span>{isSaved ? 'Đã thích' : 'Thích'}</span>
+              </button>
+            )}
           </div>
         )}
 
