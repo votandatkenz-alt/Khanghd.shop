@@ -75,6 +75,7 @@ import {
   getTodayDayMonthVN,
   getVietnamToday,
   isOrderExpiringSoon,
+  isToolService,
   isUpgradeOrderPaymentConfirmed,
   normalizeFarmTag,
   resolveAccountWarranty,
@@ -184,9 +185,10 @@ export function AdminPanel({
   const [loadingOrders, setLoadingOrders] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [addingQuickFood, setAddingQuickFood] = useState(false);
-  const [svcCategoryFilter, setSvcCategoryFilter] = useState<'all' | ServiceCategory>('all');
+  const [svcCategoryFilter, setSvcCategoryFilter] = useState<'all' | ServiceCategory | 'tools'>('all');
   const [addingQuickCoin, setAddingQuickCoin] = useState(false);
   const [addingQuickSnacks, setAddingQuickSnacks] = useState(false);
+  const [addingQuickTool, setAddingQuickTool] = useState(false);
   const [compressingImg, setCompressingImg] = useState(false);
   const [compressingSvcImg, setCompressingSvcImg] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -486,6 +488,9 @@ export function AdminPanel({
   const hasSnacksInFirestore =
     services.some((s) => s.source === 'firestore' && s.code === 'FOOD-ICE-100') &&
     services.some((s) => s.source === 'firestore' && s.code === 'FOOD-RING-100');
+  const hasSawToolInFirestore = services.some(
+    (s) => s.source === 'firestore' && s.code.toUpperCase() === 'TOOL-SAW-100'
+  );
   const hasCoinInFirestore = services.some((s) => s.source === 'firestore' && s.category === 'coin');
   const duplicateCoinDocs = (() => {
     const seen = new Set<string>();
@@ -698,6 +703,33 @@ export function AdminPanel({
       setError('Không thể thêm nhanh Chén kem & Nhẫn kim cương.');
     } finally {
       setAddingQuickSnacks(false);
+    }
+  };
+
+  const handleQuickAddSawTool = async () => {
+    setAddingQuickTool(true);
+    setError(null);
+    try {
+      await saveServicePackage({
+        code: 'TOOL-SAW-100',
+        category: 'food',
+        title: 'Cưa (100 cái)',
+        description: 'Cưa Hay Day dùng để chặt cây khô trên nông trại, giao theo combo 100 cái.',
+        unitLabel: '100 cái',
+        price: 1000,
+        etaText: 'Liên hệ Zalo / Facebook',
+        materialsSummary: 'Số lượng: 100 cái',
+        active: true,
+        inStock: true,
+        discountPercent: 0,
+        sortOrder: 17,
+      });
+      await onRefreshCatalog();
+      flashNotice('Đã thêm gói Cưa (100 cái) vào mục Dụng cụ trên Supabase.');
+    } catch {
+      setError('Không thể thêm nhanh gói Cưa (100 cái).');
+    } finally {
+      setAddingQuickTool(false);
     }
   };
 
@@ -1225,6 +1257,7 @@ export function AdminPanel({
     try {
       const idToken = await getSupabaseAccessToken();
       let usedAnyStorage = false;
+      let lastStorageError: string | undefined;
       const uploaded: string[] = [];
       for (const file of picked) {
         const dataUrl = await compressImageToDataUrl(file, {
@@ -1232,13 +1265,14 @@ export function AdminPanel({
           maxBytes: 450_000,
           preferWebP: true,
         });
-        const { url: finalUrl, usedStorage } = await uploadImageToSupabaseStorage({
+        const { url: finalUrl, usedStorage, storageError } = await uploadImageToSupabaseStorage({
           firebaseIdToken: idToken,
           dataUrl,
           folder: 'accounts',
           fileNamePrefix: accForm.code || 'acc',
         });
         if (usedStorage) usedAnyStorage = true;
+        else if (storageError) lastStorageError = storageError;
         uploaded.push(finalUrl);
       }
       setAccForm((prev) => {
@@ -1253,11 +1287,13 @@ export function AdminPanel({
         files.length > remainingSlots
           ? ` (chỉ lấy ${remainingSlots} ảnh đầu vì tối đa 3 ảnh/acc)`
           : '';
-      flashNotice(
-        usedAnyStorage
-          ? `Đã tải ${uploaded.length} ảnh lên kho ảnh Supabase (siêu nhẹ)${extraWarning}.`
-          : `Đã tải lên ${uploaded.length} ảnh và tối ưu dung lượng${extraWarning}.`
-      );
+      if (usedAnyStorage) {
+        flashNotice(`Đã tải ${uploaded.length} ảnh lên kho ảnh Supabase (siêu nhẹ)${extraWarning}.`);
+      } else {
+        flashNotice(
+          `Đã lưu tạm ${uploaded.length} ảnh dạng nén nội tuyến (chưa lên được Supabase Storage${lastStorageError ? `: ${lastStorageError.slice(0, 80)}` : ''})${extraWarning}.`
+        );
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể xử lý ảnh này.');
     } finally {
@@ -1363,7 +1399,24 @@ export function AdminPanel({
 
   const openNewServiceForm = () => {
     setEditingSvcId(null);
-    setSvcForm(EMPTY_SVC_FORM);
+    if (svcCategoryFilter === 'tools') {
+      setSvcForm({
+        ...EMPTY_SVC_FORM,
+        code: `TOOL-${Date.now().toString(36).toUpperCase().slice(-4)}`,
+        category: 'food',
+        unitLabel: '100 cái',
+        etaText: 'Liên hệ Zalo / Facebook',
+        materialsSummary: 'Số lượng: 100 cái',
+        sortOrder: 18,
+      });
+    } else if (svcCategoryFilter !== 'all') {
+      setSvcForm({
+        ...EMPTY_SVC_FORM,
+        category: svcCategoryFilter,
+      });
+    } else {
+      setSvcForm(EMPTY_SVC_FORM);
+    }
     setSvcNumDraft({ price: '', discountAmount: '' });
     setShowSvcForm(true);
   };
@@ -3693,6 +3746,16 @@ export function AdminPanel({
                       {addingQuickSnacks ? 'Đang thêm...' : '+ Chén kem & Nhẫn kim cương'}
                     </button>
                   )}
+                  {!hasSawToolInFirestore && (
+                    <button
+                      type="button"
+                      disabled={addingQuickTool}
+                      onClick={() => void handleQuickAddSawTool()}
+                      className="px-3 py-2 text-xs font-semibold text-[#1E40AF] bg-[#DBEAFE] rounded-lg hover:bg-[#BFDBFE] cursor-pointer whitespace-nowrap"
+                    >
+                      {addingQuickTool ? 'Đang thêm...' : '+ Cưa (100 cái)'}
+                    </button>
+                  )}
                   {duplicateCoinDocs.length > 0 && (
                     <button
                       type="button"
@@ -3755,8 +3818,27 @@ export function AdminPanel({
                   <label className="block">
                     <span className="text-[#526056] block mb-1">Loại</span>
                     <select
-                      value={svcForm.category}
-                      onChange={(e) => setSvcForm({ ...svcForm, category: e.target.value as ServiceCategory })}
+                      value={isToolService(svcForm) ? 'tools' : svcForm.category}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === 'tools') {
+                          const cleanCode = svcForm.code.trim().toUpperCase();
+                          const nextCode = cleanCode.startsWith('TOOL-')
+                            ? cleanCode
+                            : `TOOL-${cleanCode.replace(/^(FOOD|BARN|SILO|LAND|COIN)-?/, '') || 'NEW'}`;
+                          setSvcForm({
+                            ...svcForm,
+                            category: 'food',
+                            code: nextCode,
+                            unitLabel: svcForm.unitLabel.includes('food') ? '100 cái' : svcForm.unitLabel,
+                          });
+                          return;
+                        }
+                        const nextCode = isToolService(svcForm)
+                          ? svcForm.code.replace(/^TOOL-/i, val === 'food' ? 'FOOD-' : `${val.toUpperCase()}-`)
+                          : svcForm.code;
+                        setSvcForm({ ...svcForm, category: val as ServiceCategory, code: nextCode });
+                      }}
                       className="w-full px-2.5 py-1.5 bg-white border border-[#E2E6DF] rounded-md"
                     >
                       <option value="barn">Nâng kho Barn</option>
@@ -3764,6 +3846,7 @@ export function AdminPanel({
                       <option value="combo_kho">Combo kho</option>
                       <option value="land">Mở đất</option>
                       <option value="food">Food lộn xộn</option>
+                      <option value="tools">Dụng cụ</option>
                       <option value="coin">Coin (Xu)</option>
                     </select>
                   </label>
@@ -3917,16 +4000,29 @@ export function AdminPanel({
 
               {/* Category filter pills for easy package management */}
               {(() => {
-                const groups: Array<{ value: ServiceCategory; label: string; badgeClass: string }> = [
+                const matchGroup = (s: ServicePackage, value: ServiceCategory | 'tools') =>
+                  value === 'tools'
+                    ? isToolService(s)
+                    : value === 'food'
+                    ? s.category === 'food' && !isToolService(s)
+                    : s.category === value;
+
+                const groups: Array<{
+                  value: ServiceCategory | 'tools';
+                  label: string;
+                  badgeClass: string;
+                  alwaysShow?: boolean;
+                }> = [
                   { value: 'barn', label: 'Nâng kho Barn', badgeClass: 'bg-[#FFEDD5] text-[#9A3412] border-[#FED7AA]' },
                   { value: 'silo', label: 'Nâng kho Silo', badgeClass: 'bg-[#FEF3C7] text-[#92400E] border-[#FDE68A]' },
                   { value: 'combo_kho', label: 'Combo kho', badgeClass: 'bg-[#F3E8FF] text-[#6B21A8] border-[#E9D5FF]' },
                   { value: 'land', label: 'Mở đất (Land)', badgeClass: 'bg-[#E0F2FE] text-[#075985] border-[#BAE6FD]' },
                   { value: 'food', label: 'Food / Nguyên liệu', badgeClass: 'bg-[#DCFCE7] text-[#166534] border-[#BBF7D0]' },
+                  { value: 'tools', label: 'Dụng cụ', badgeClass: 'bg-[#DBEAFE] text-[#1E40AF] border-[#BFDBFE]', alwaysShow: true },
                   { value: 'coin', label: 'Coin (Xu)', badgeClass: 'bg-[#FEF9C3] text-[#854D0E] border-[#FDE047]' },
                 ];
                 const nonEmptyGroups = groups.filter(
-                  (g) => svcCategoryFilter === g.value || services.some((s) => s.category === g.value)
+                  (g) => svcCategoryFilter === g.value || services.some((s) => matchGroup(s, g.value))
                 );
                 const visibleGroups =
                   svcCategoryFilter === 'all'
@@ -3948,8 +4044,8 @@ export function AdminPanel({
                         Tất cả ({services.length})
                       </button>
                       {groups.map((g) => {
-                        const count = services.filter((s) => s.category === g.value).length;
-                        if (count === 0 && svcCategoryFilter !== g.value) return null;
+                        const count = services.filter((s) => matchGroup(s, g.value)).length;
+                        if (count === 0 && !g.alwaysShow && svcCategoryFilter !== g.value) return null;
                         return (
                           <button
                             key={g.value}
@@ -3968,7 +4064,7 @@ export function AdminPanel({
                     </div>
 
                     {visibleGroups.map((group) => {
-                      const groupServices = services.filter((s) => s.category === group.value);
+                      const groupServices = services.filter((s) => matchGroup(s, group.value));
                       return (
                         <div key={group.value} className="border border-[#E2E6DF] rounded-xl overflow-hidden bg-white">
                           <div className="px-4 py-2.5 bg-[#F7F8F5] border-b border-[#E2E6DF] flex items-center justify-between gap-2">
@@ -4003,7 +4099,7 @@ export function AdminPanel({
                                         <div className="min-w-0">
                                           <p className="text-sm font-bold text-[#18241C] leading-snug">{svc.title}</p>
                                           <p className="text-[11px] text-[#526056] mt-0.5">
-                                            {getServiceCategoryLabel(svc.category)} · {svc.unitLabel}
+                                            {getServiceCategoryLabel(svc.category, svc.code)} · {svc.unitLabel}
                                           </p>
                                         </div>
                                         <div className="text-right shrink-0">
@@ -4138,7 +4234,7 @@ export function AdminPanel({
                                           <td className="py-3 px-4">
                                             <p className="font-medium text-[#18241C]">{svc.title}</p>
                                             <p className="text-xs text-[#526056]">
-                                              {getServiceCategoryLabel(svc.category)} · {svc.unitLabel}
+                                              {getServiceCategoryLabel(svc.category, svc.code)} · {svc.unitLabel}
                                             </p>
                                           </td>
                                           <td className="py-3 px-4">

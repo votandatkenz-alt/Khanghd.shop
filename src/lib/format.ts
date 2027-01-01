@@ -12,6 +12,12 @@ import type {
   TopupStatus,
   WalletTxType,
 } from '../types/store';
+import heroHaydayFarmImg from '../assets/images/hero_hayday_farm_1798317661459.jpg';
+import accTierStarterImg from '../assets/images/acc_tier_starter_1798317662285.jpg';
+import accTierProImg from '../assets/images/acc_tier_pro_1798317663988.jpg';
+import accTierVipImg from '../assets/images/acc_tier_vip_1798317661865.jpg';
+import serviceBarnSiloImg from '../assets/images/service_barn_silo_1798317661713.jpg';
+import serviceLandExpansionImg from '../assets/images/service_land_expansion_1798317664273.jpg';
 
 export const ADMIN_EMAIL = 'votandatkenz@gmail.com';
 export const EMPTY_WAREHOUSE_DEPOSIT = 100_000;
@@ -105,6 +111,10 @@ export function calcExactDiscountPercent(price: number, amount: number): number 
   const clamped = Math.min(maxDiscount, amount);
   if (clamped <= 0) return 0;
   return Math.max(0, Math.min(95, Math.round((clamped / price) * 1_000_000) / 10_000));
+}
+
+export function isToolService(svc: { code?: string }): boolean {
+  return (svc.code ?? '').trim().toUpperCase().startsWith('TOOL-');
 }
 
 export function sortByDiscountFirst<T extends { discountPercent?: number }>(list: T[]): T[] {
@@ -240,12 +250,12 @@ export const SHOP_CONTACT = {
 };
 
 export const IMAGE_PATHS: Record<SiteImageKey, string> = {
-  hero: '/src/assets/images/hero_hayday_farm_1798317661459.jpg',
-  starter: '/src/assets/images/acc_tier_starter_1798317662285.jpg',
-  pro: '/src/assets/images/acc_tier_pro_1798317663988.jpg',
-  vip: '/src/assets/images/acc_tier_vip_1798317661865.jpg',
-  barnSilo: '/src/assets/images/service_barn_silo_1798317661713.jpg',
-  land: '/src/assets/images/service_land_expansion_1798317664273.jpg',
+  hero: heroHaydayFarmImg,
+  starter: accTierStarterImg,
+  pro: accTierProImg,
+  vip: accTierVipImg,
+  barnSilo: serviceBarnSiloImg,
+  land: serviceLandExpansionImg,
   food: '/assets/aistudio/1798366176721_6900461221853050264_6900461221853050264_2dc092409a86c9bb1f3697e7a0e7cc7c_bc4d6135.jpg',
   coin: '',
   itemIceCream: '',
@@ -659,7 +669,8 @@ export function getAccountStatusLabel(status: AccountStatus): string {
   }
 }
 
-export function getServiceCategoryLabel(category: ServiceCategory): string {
+export function getServiceCategoryLabel(category: ServiceCategory, code?: string): string {
+  if (code && isToolService({ code })) return 'Dụng cụ';
   switch (category) {
     case 'barn':
       return 'Nâng kho Barn';

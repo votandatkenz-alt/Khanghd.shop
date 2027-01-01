@@ -186,6 +186,8 @@ export function AdminImagesTab({
     setBusyId(`acc:${acc.id}`);
     try {
       const idToken = await getSupabaseAccessToken();
+      let usedAnyStorage = false;
+      let lastStorageError: string | undefined;
       const uploaded: string[] = [];
       for (let i = 0; i < picked.length; i++) {
         const dataUrl = await compressImageToDataUrl(picked[i], {
@@ -193,12 +195,14 @@ export function AdminImagesTab({
           maxBytes: 450_000,
           preferWebP: true,
         });
-        const { url } = await uploadImageToSupabaseStorage({
+        const { url, usedStorage, storageError } = await uploadImageToSupabaseStorage({
           firebaseIdToken: idToken,
           dataUrl,
           folder: 'accounts',
           fileNamePrefix: `${acc.code.toLowerCase()}-${Date.now()}-${i + 1}`,
         });
+        if (usedStorage) usedAnyStorage = true;
+        else if (storageError) lastStorageError = storageError;
         uploaded.push(url);
       }
       const nextUrls = [...currentUrls, ...uploaded].slice(0, 3);
@@ -207,7 +211,11 @@ export function AdminImagesTab({
         imageUrls: nextUrls,
       });
       await onRefreshCatalog();
-      onNotice(`Đã tải ${uploaded.length} ảnh WebP cho acc ${acc.code}.`);
+      onNotice(
+        usedAnyStorage
+          ? `Đã tải ${uploaded.length} ảnh WebP cho acc ${acc.code} lên Supabase Storage.`
+          : `Đã lưu tạm ${uploaded.length} ảnh nén nội tuyến cho ${acc.code} (chưa lên được Supabase Storage${lastStorageError ? `: ${lastStorageError.slice(0, 80)}` : ''}).`
+      );
     } catch (err) {
       onError(err instanceof Error ? err.message : `Không thể tải ảnh cho acc ${acc.code}.`);
     } finally {

@@ -59,7 +59,10 @@ export function compressImageToDataUrl(
   const hardMaxBytes = Math.min(520_000, Math.round(targetMaxBytes * 1.12));
 
   return new Promise((resolve, reject) => {
-    if (!file.type.startsWith('image/')) {
+    const looksLikeImage =
+      file.type.startsWith('image/') ||
+      (!file.type && /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(file.name));
+    if (!looksLikeImage) {
       reject(new Error('Vui lòng chọn đúng tệp hình ảnh (JPG, PNG, WebP).'));
       return;
     }

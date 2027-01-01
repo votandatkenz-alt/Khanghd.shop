@@ -127,11 +127,31 @@ function toDateOrNull(val: unknown): Date | null {
   return Number.isFinite(d.getTime()) ? d : null;
 }
 
+function parseImageUrlArray(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw
+      .filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
+      .map((u) => u.trim());
+  }
+  if (typeof raw === 'string' && raw.trim().startsWith('[')) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed
+          .filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
+          .map((u) => u.trim());
+      }
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
 function mapAccount(row: Record<string, unknown>): HayDayAccount {
-  const imageUrls = Array.isArray(row.image_urls)
-    ? row.image_urls.filter((u): u is string => typeof u === 'string' && u.length > 0)
-    : [];
-  const primaryImg = typeof row.image_url === 'string' ? row.image_url : imageUrls[0];
+  const imageUrls = parseImageUrlArray(row.image_urls);
+  const rawPrimary = typeof row.image_url === 'string' ? row.image_url.trim() : '';
+  const primaryImg = rawPrimary || imageUrls[0] || undefined;
   return {
     id: String(row.id),
     code: String(row.code),
@@ -181,7 +201,10 @@ function mapService(row: Record<string, unknown>): ServicePackage {
     sortOrder: Number(row.sort_order ?? 0),
     inStock: row.in_stock !== false,
     discountPercent: Number(row.discount_percent ?? 0),
-    imageUrl: typeof row.image_url === 'string' ? row.image_url : undefined,
+    imageUrl:
+      typeof row.image_url === 'string' && row.image_url.trim()
+        ? row.image_url.trim()
+        : undefined,
     source: 'firestore',
   };
 }

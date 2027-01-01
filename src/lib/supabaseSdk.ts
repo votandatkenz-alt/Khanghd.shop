@@ -62,11 +62,13 @@ export async function uploadImageDirectToSupabaseStorage(params: {
   dataUrl: string;
   folder: 'accounts' | 'services' | 'site' | 'orders';
   fileNamePrefix?: string;
-}): Promise<{ url: string; path: string } | null> {
+}): Promise<{ url: string; path: string; error?: undefined } | { url: null; path: null; error: string } | null> {
   const sb = getSupabaseBrowserClient();
   if (!sb) return null;
   const { data: sessionData } = await sb.auth.getSession();
-  if (!sessionData.session) return null;
+  if (!sessionData.session) {
+    return { url: null, path: null, error: 'Phiên đăng nhập quản trị Supabase chưa sẵn sàng.' };
+  }
 
   const blob = dataUrlToBlob(params.dataUrl);
   const ext = blob.type === 'image/webp' ? 'webp' : blob.type === 'image/png' ? 'png' : 'jpg';
@@ -84,10 +86,12 @@ export async function uploadImageDirectToSupabaseStorage(params: {
   });
 
   if (error) {
-    return null;
+    return { url: null, path: null, error: error.message || 'Storage upload failed' };
   }
 
   const { data: pub } = sb.storage.from(SHOP_IMAGES_BUCKET).getPublicUrl(objectPath);
-  if (!pub?.publicUrl) return null;
+  if (!pub?.publicUrl) {
+    return { url: null, path: null, error: 'Không lấy được link ảnh công khai từ Supabase Storage.' };
+  }
   return { url: pub.publicUrl, path: objectPath };
 }

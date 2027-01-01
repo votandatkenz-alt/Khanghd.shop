@@ -240,7 +240,8 @@ export async function uploadImageToSupabaseStorage(params: {
   dataUrl: string;
   folder: 'accounts' | 'services' | 'site' | 'orders';
   fileNamePrefix?: string;
-}): Promise<{ url: string; usedStorage: boolean }> {
+}): Promise<{ url: string; usedStorage: boolean; storageError?: string }> {
+  let storageError: string | undefined;
   // 1) Prefer direct Supabase Storage upload via active Supabase Auth Admin session
   try {
     const { uploadImageDirectToSupabaseStorage } = await import('./supabaseSdk');
@@ -252,13 +253,16 @@ export async function uploadImageToSupabaseStorage(params: {
     if (direct?.url) {
       return { url: direct.url, usedStorage: true };
     }
-  } catch {
-    // Fallback to server upload endpoint
+    if (direct?.error) {
+      storageError = direct.error;
+    }
+  } catch (err) {
+    storageError = err instanceof Error ? err.message : undefined;
   }
 
   // 2) Fallback: server-side upload endpoint using Bearer token
   if (!params.firebaseIdToken) {
-    return { url: params.dataUrl, usedStorage: false };
+    return { url: params.dataUrl, usedStorage: false, storageError };
   }
   try {
     const resp = await fetch('/api/supabase/upload-image', {
@@ -277,9 +281,13 @@ export async function uploadImageToSupabaseStorage(params: {
     if (parsed.ok && parsed.data?.url && /^https:\/\//i.test(parsed.data.url)) {
       return { url: parsed.data.url, usedStorage: true };
     }
-    return { url: params.dataUrl, usedStorage: false };
+    return {
+      url: params.dataUrl,
+      usedStorage: false,
+      storageError: parsed.error || storageError,
+    };
   } catch {
-    return { url: params.dataUrl, usedStorage: false };
+    return { url: params.dataUrl, usedStorage: false, storageError };
   }
 }
 

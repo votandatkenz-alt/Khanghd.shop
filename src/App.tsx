@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Axe, Bell, ClipboardList, Coins, Hammer, LayoutGrid, Package, PackageOpen, UserSquare2, UtensilsCrossed, X } from 'lucide-react';
+import { Axe, Bell, ClipboardList, Coins, Hammer, LayoutGrid, Package, PackageOpen, Tag, UserSquare2, UtensilsCrossed, X } from 'lucide-react';
 import { AccountDetailModal } from './components/AccountDetailModal';
 import { AccountSection } from './components/AccountSection';
 import { AdminPanel } from './components/AdminPanel';
@@ -12,6 +12,7 @@ import { Header } from './components/Header';
 import { HeroSection } from './components/HeroSection';
 import { OrderLookupModal } from './components/OrderLookupModal';
 import { OrdersPanel } from './components/OrdersPanel';
+import { SafeImage } from './components/SafeImage';
 import { ServiceSection } from './components/ServiceSection';
 import { FoodAndMaterialsSections } from './components/FoodAndMaterialsSections';
 import { SeasonalOverlay } from './components/SeasonalOverlay';
@@ -36,14 +37,20 @@ import {
   addDays,
   DEFAULT_ANNOUNCEMENT_TEXT,
   extractOrderSchedule,
+  formatDiscountPercent,
   formatNumber,
+  getAccountImage,
   getDiscountedPrice,
   getOrderStatusLabel,
+  getServiceCategoryLabel,
   getServiceDurationDays,
+  getServiceImage,
   getTierLabel,
   getVietnamToday,
   isOrderExpiringSoon,
+  isToolService,
   isUpgradeOrderPaymentConfirmed,
+  normalizeDiscountPercent,
   SHOP_CONTACT,
   toVietnamDateKey,
   formatVND,
@@ -634,6 +641,80 @@ function Storefront() {
     [accounts]
   );
 
+  const discountedHighlights = useMemo(() => {
+    type HighlightItem =
+      | {
+          key: string;
+          kind: 'account';
+          account: HayDayAccount;
+          title: string;
+          subtitle: string;
+          imageUrl: string;
+          originalPrice: number;
+          finalPrice: number;
+          discountPercent: number;
+        }
+      | {
+          key: string;
+          kind: 'service';
+          service: ServicePackage;
+          title: string;
+          subtitle: string;
+          imageUrl: string;
+          originalPrice: number;
+          finalPrice: number;
+          discountPercent: number;
+        };
+
+    const items: HighlightItem[] = [];
+
+    for (const acc of accounts) {
+      if (acc.status !== 'available' || (acc.stockCount ?? 1) <= 0) continue;
+      const pct = normalizeDiscountPercent(acc.discountPercent);
+      const finalPrice = getDiscountedPrice(acc.price, acc.discountPercent, acc.discountAmount);
+      if (pct <= 0 && finalPrice >= acc.price) continue;
+      const effectivePct =
+        pct > 0 ? pct : Math.max(0, Math.round(((acc.price - finalPrice) / acc.price) * 10000) / 100);
+      items.push({
+        key: `acc-${acc.id}`,
+        kind: 'account',
+        account: acc,
+        title: acc.title,
+        subtitle: acc.tier === 'kho_trong' ? 'Acc Kho Trống' : 'Acc Kho Có Đồ',
+        imageUrl: getAccountImage(acc.imageKey, acc.imageUrl, siteImages),
+        originalPrice: acc.price,
+        finalPrice,
+        discountPercent: effectivePct,
+      });
+    }
+
+    for (const svc of services) {
+      if (!svc.active || svc.inStock === false) continue;
+      if (svc.category === 'coin' && shopSettings.coinEnabled === false) continue;
+      const pct = normalizeDiscountPercent(svc.discountPercent);
+      const finalPrice = getDiscountedPrice(svc.price, svc.discountPercent, svc.discountAmount);
+      if (pct <= 0 && finalPrice >= svc.price) continue;
+      const effectivePct =
+        pct > 0 ? pct : Math.max(0, Math.round(((svc.price - finalPrice) / svc.price) * 10000) / 100);
+      items.push({
+        key: `svc-${svc.id}`,
+        kind: 'service',
+        service: svc,
+        title: svc.title,
+        subtitle: getServiceCategoryLabel(svc.category, svc.code),
+        imageUrl: getServiceImage(svc.category, siteImages, {
+          code: svc.code,
+          imageUrl: svc.imageUrl,
+        }),
+        originalPrice: svc.price,
+        finalPrice,
+        discountPercent: effectivePct,
+      });
+    }
+
+    return items.sort((a, b) => b.discountPercent - a.discountPercent);
+  }, [accounts, services, siteImages, shopSettings.coinEnabled]);
+
   const cartCount = useMemo(() => cart.reduce((sum, i) => sum + i.quantity, 0), [cart]);
 
   const selectedUpgradeCategory = useMemo<'barn' | 'silo' | 'land' | 'combo_kho' | null>(() => {
@@ -1135,6 +1216,122 @@ function Storefront() {
               >
                 Xem &amp; Gia hạn ngay
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* Featured Discounts banner — shown ONLY on the All tab so it never intrudes into Tools or other tabs */}
+        {pageTab === 'all' && discountedHighlights.length > 0 && (
+          <div className="max-w-6xl mx-auto px-3.5 sm:px-6 pt-5 sm:pt-6">
+            <div className="rounded-2xl border border-[#FECDCA] bg-white overflow-hidden shadow-[0_8px_24px_-16px_rgba(220,38,38,0.28)]">
+              <div className="h-1.5 bg-gradient-to-r from-[#DC2626] via-[#EA580C] to-[#F59E0B]" />
+              <div className="p-3.5 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA]">
+                      <Tag className="w-4 h-4" />
+                    </span>
+                    <div>
+                      <h2 className="text-sm sm:text-base font-extrabold text-[#1A2820] leading-tight">
+                        Đang giảm giá nổi bật
+                      </h2>
+                      <p className="text-[11px] text-[#526056]">
+                        {discountedHighlights.length} sản phẩm đang có ưu đãi
+                      </p>
+                    </div>
+                  </div>
+                </div>
+                <div className="flex gap-2.5 sm:gap-3 overflow-x-auto pb-1 snap-x snap-mandatory sm:grid sm:grid-cols-2 lg:grid-cols-4 sm:overflow-visible">
+                  {discountedHighlights.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => {
+                        if (item.kind === 'account') {
+                          handleOpenAccountDetail(item.account);
+                          return;
+                        }
+                        const svc = item.service;
+                        if (isToolService(svc)) {
+                          setPageTab('tools');
+                          window.setTimeout(() => {
+                            document.getElementById('tools-section')?.scrollIntoView({
+                              behavior: 'smooth',
+                              block: 'start',
+                            });
+                          }, 40);
+                          return;
+                        }
+                        if (svc.category === 'food') {
+                          setPageTab('food_materials');
+                          window.setTimeout(() => {
+                            document.getElementById('food-section')?.scrollIntoView({
+                              behavior: 'smooth',
+                              block: 'start',
+                            });
+                          }, 40);
+                          return;
+                        }
+                        if (svc.category === 'coin') {
+                          setPageTab('coin');
+                          window.setTimeout(() => {
+                            document.getElementById('coin-section')?.scrollIntoView({
+                              behavior: 'smooth',
+                              block: 'start',
+                            });
+                          }, 40);
+                          return;
+                        }
+                        setServiceCategory(svc.category);
+                        setPageTab('services');
+                        window.setTimeout(() => {
+                          document.getElementById('services')?.scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'start',
+                          });
+                        }, 40);
+                      }}
+                      className="snap-start shrink-0 w-[235px] sm:w-auto flex items-center gap-2.5 p-2.5 rounded-xl border border-[#FEE2E2] bg-white hover:bg-[#FEF2F2] hover:border-[#FCA5A5] dark:bg-[#162019] dark:border-[#7F1D1D]/60 dark:hover:bg-[#291717] transition-colors text-left cursor-pointer"
+                    >
+                      <div className="relative w-12 h-12 rounded-lg overflow-hidden bg-[#F7F8F5] border border-[#E2E6DF] shrink-0 flex items-center justify-center">
+                        {item.imageUrl ? (
+                          <SafeImage
+                            src={item.imageUrl}
+                            fallbackSrc={
+                              item.kind === 'account'
+                                ? getAccountImage(item.account.imageKey, undefined, siteImages)
+                                : getServiceImage(item.service.category, siteImages)
+                            }
+                            alt={item.title}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <Tag className="w-5 h-5 text-[#DC2626]" />
+                        )}
+                        <span className="absolute top-0.5 right-0.5 px-1 py-px rounded text-[9px] font-extrabold bg-[#DC2626] text-white leading-tight">
+                          -{formatDiscountPercent(item.discountPercent)}%
+                        </span>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[10px] font-bold text-[#1B5E37] truncate">
+                          {item.subtitle}
+                        </p>
+                        <p className="text-xs font-bold text-[#1A2820] line-clamp-1">
+                          {item.title}
+                        </p>
+                        <div className="flex items-baseline gap-1.5 mt-0.5">
+                          <span className="font-price text-xs font-extrabold text-[#DC2626] tabular-nums">
+                            {formatVND(item.finalPrice)}
+                          </span>
+                          <span className="font-price text-[10px] text-[#78857C] line-through tabular-nums">
+                            {formatVND(item.originalPrice)}
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
         )}

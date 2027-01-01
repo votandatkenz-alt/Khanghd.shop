@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Sprout } from 'lucide-react';
 
 interface SafeImageProps {
@@ -6,12 +6,36 @@ interface SafeImageProps {
   alt: string;
   className?: string;
   fallbackLabel?: string;
+  fallbackSrc?: string;
 }
 
-export function SafeImage({ src, alt, className = '', fallbackLabel }: SafeImageProps) {
-  const [failed, setFailed] = useState(false);
+export function SafeImage({
+  src,
+  alt,
+  className = '',
+  fallbackLabel,
+  fallbackSrc,
+}: SafeImageProps) {
+  const [stage, setStage] = useState<'primary' | 'retry' | 'fallback' | 'error'>('primary');
 
-  if (failed || !src) {
+  useEffect(() => {
+    setStage('primary');
+  }, [src, fallbackSrc]);
+
+  const trimmedSrc = (src ?? '').trim();
+  const trimmedFallback = (fallbackSrc ?? '').trim();
+  const canRetryHttp = /^https?:\/\//i.test(trimmedSrc);
+
+  const activeSrc =
+    stage === 'primary'
+      ? trimmedSrc
+      : stage === 'retry'
+      ? `${trimmedSrc}${trimmedSrc.includes('?') ? '&' : '?'}r=1`
+      : stage === 'fallback'
+      ? trimmedFallback
+      : '';
+
+  if (!activeSrc || stage === 'error') {
     return (
       <div
         className={`flex flex-col items-center justify-center bg-gradient-to-br from-[#E8F3EC] to-[#EFF2EC] text-[#1E6B43] p-6 text-center ${className}`}
@@ -24,10 +48,19 @@ export function SafeImage({ src, alt, className = '', fallbackLabel }: SafeImage
 
   return (
     <img
-      src={src}
+      src={activeSrc}
       alt={alt}
+      decoding="async"
       referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
+      onError={() => {
+        if (stage === 'primary' && canRetryHttp) {
+          setStage('retry');
+        } else if (stage !== 'fallback' && trimmedFallback && trimmedFallback !== trimmedSrc) {
+          setStage('fallback');
+        } else {
+          setStage('error');
+        }
+      }}
       className={className}
     />
   );

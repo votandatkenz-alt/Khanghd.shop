@@ -99,6 +99,7 @@ export function AccountDetailModal({
                 <SafeImage
                   key={images[safeIdx]}
                   src={images[safeIdx]}
+                  fallbackSrc={getAccountImages(account.imageKey, undefined, undefined, siteImages)[0]}
                   alt={`${account.title} - ảnh ${safeIdx + 1}`}
                   fallbackLabel={`${account.code} · Level ${account.level}`}
                   className="w-full h-full object-cover"

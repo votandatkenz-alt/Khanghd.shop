@@ -293,6 +293,7 @@ export function AccountSection({
           >
             <SafeImage
               src={images[activeImgIdx]}
+              fallbackSrc={getAccountImages(acc.imageKey, undefined, undefined, siteImages)[0]}
               alt={`${acc.title} - ảnh ${activeImgIdx + 1}`}
               fallbackLabel={`LV ${acc.level}`}
               className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
