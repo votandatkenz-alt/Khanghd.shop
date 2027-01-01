@@ -95,6 +95,23 @@
   animation-play-state: paused;
 }
 
+@keyframes tom-sway {
+  0%,
+  100% {
+    transform: rotate(-7deg) translateY(0px);
+  }
+  50% {
+    transform: rotate(7deg) translateY(-1.5px);
+  }
+}
+
+.animate-tom-sway {
+  display: inline-block;
+  transform-origin: bottom center;
+  animation: tom-sway 2.8s ease-in-out infinite;
+  will-change: transform;
+}
+
 @keyframes seasonal-fall {
   0% {
     transform: translateY(-10vh) translateX(0px) rotate(0deg);

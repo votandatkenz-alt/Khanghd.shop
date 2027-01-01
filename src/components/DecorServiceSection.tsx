@@ -170,7 +170,7 @@ export function DecorServiceSection({
                     Lấy decor bên đường
                   </h2>
                   <p className="text-xs text-[#4F6357] dark:text-[#ADC2BC]">
-                    Dịch vụ nhanh gọn, an toàn tuyệt đối
+                    Dịch vụ nhanh gọn
                   </p>
                 </div>
               </div>

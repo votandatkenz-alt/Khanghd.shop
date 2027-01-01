@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react';
-import { ArrowDownRight, Calculator, Check, Megaphone, Pencil, Power, Search, X } from 'lucide-react';
+import { ArrowDownRight, Calculator, Check, Heart, Megaphone, Pencil, Power, Search, X } from 'lucide-react';
 import {
   ANNOUNCEMENT_THEMES,
   DEFAULT_ANNOUNCEMENT_TEXT,
+  DEFAULT_HERO_SUBTITLE,
 } from '../lib/format';
 import type { AnnouncementColor, ShopSettings } from '../types/store';
 import { useThemeLanguage } from '../contexts/ThemeLanguageContext';
 
 interface HeroSectionProps {
   shopSettings: ShopSettings;
+  heroSubtitle?: string;
   availableAccountCount: number;
   isAdmin: boolean;
   togglingStatus: boolean;
@@ -19,6 +21,7 @@ interface HeroSectionProps {
     announcementEnabled: boolean;
     announcementColor: AnnouncementColor;
   }) => Promise<void>;
+  onSaveHeroSubtitle?: (next: string) => Promise<void>;
   onExploreAccounts: () => void;
   onJumpToCalculator: () => void;
   onOpenLookup: () => void;
@@ -28,12 +31,14 @@ const COLOR_OPTIONS: AnnouncementColor[] = ['sunset', 'amber', 'emerald', 'ocean
 
 export function HeroSection({
   shopSettings,
+  heroSubtitle,
   availableAccountCount,
   isAdmin,
   togglingStatus,
   savingAnnouncement = false,
   onToggleShopOpen,
   onSaveAnnouncement,
+  onSaveHeroSubtitle,
   onExploreAccounts,
   onJumpToCalculator,
   onOpenLookup,
@@ -49,10 +54,17 @@ export function HeroSection({
     (shopSettings.announcementText ?? '').trim() || DEFAULT_ANNOUNCEMENT_TEXT;
   const theme = ANNOUNCEMENT_THEMES[announcementColor];
 
+  const effectiveSubtitle = (heroSubtitle ?? '').trim() || DEFAULT_HERO_SUBTITLE;
+
   const [editing, setEditing] = useState(false);
   const [draftText, setDraftText] = useState(announcementText);
   const [draftEnabled, setDraftEnabled] = useState(announcementEnabled);
   const [draftColor, setDraftColor] = useState<AnnouncementColor>(announcementColor);
+
+  const [editingSubtitle, setEditingSubtitle] = useState(false);
+  const [draftSubtitle, setDraftSubtitle] = useState(effectiveSubtitle);
+  const [savingSubtitle, setSavingSubtitle] = useState(false);
+  const [subtitleError, setSubtitleError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!editing) {
@@ -61,6 +73,12 @@ export function HeroSection({
       setDraftColor(announcementColor);
     }
   }, [editing, announcementText, announcementEnabled, announcementColor]);
+
+  useEffect(() => {
+    if (!editingSubtitle) {
+      setDraftSubtitle(effectiveSubtitle);
+    }
+  }, [editingSubtitle, effectiveSubtitle]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -71,6 +89,21 @@ export function HeroSection({
       announcementColor: draftColor,
     });
     setEditing(false);
+  };
+
+  const handleSaveSubtitle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onSaveHeroSubtitle) return;
+    setSavingSubtitle(true);
+    setSubtitleError(null);
+    try {
+      await onSaveHeroSubtitle(draftSubtitle.trim().slice(0, 500) || DEFAULT_HERO_SUBTITLE);
+      setEditingSubtitle(false);
+    } catch {
+      setSubtitleError('Không thể lưu nội dung lúc này. Vui lòng thử lại.');
+    } finally {
+      setSavingSubtitle(false);
+    }
   };
 
   return (
@@ -261,10 +294,88 @@ export function HeroSection({
                 </div>
               ) : null}
 
-              <p className="font-sans text-[15px] sm:text-base font-medium leading-[1.65] text-[#284233] max-w-[50ch] mb-5 sm:mb-6">
-                Chuyên cung cấp tài khoản Hay Day và gói nâng kho Barn, Silo, mở rộng đất. Khách
-                hàng liên hệ zalo để shop tư vấn nhanh nhất.
-              </p>
+              {editingSubtitle && isAdmin ? (
+                <form
+                  onSubmit={(e) => void handleSaveSubtitle(e)}
+                  className="mb-5 sm:mb-6 p-3.5 rounded-xl bg-white border-2 border-[#1B5E37]/35 shadow-sm space-y-2.5 max-w-[60ch]"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#18241C] inline-flex items-center gap-1.5">
+                      <Heart className="w-3.5 h-3.5 text-[#E11D48] fill-[#E11D48]" />
+                      <span>Chỉnh sửa dòng giới thiệu shop</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setDraftSubtitle(DEFAULT_HERO_SUBTITLE)}
+                      className="text-[11px] font-semibold text-[#1B5E37] hover:underline cursor-pointer"
+                    >
+                      Khôi phục mẫu
+                    </button>
+                  </div>
+                  <textarea
+                    rows={3}
+                    maxLength={500}
+                    value={draftSubtitle}
+                    onChange={(e) => setDraftSubtitle(e.target.value)}
+                    placeholder="Nhập lời giới thiệu hiển thị trên đầu trang..."
+                    className="w-full px-3 py-2 text-xs sm:text-sm text-[#18241C] bg-[#F9FAFB] border border-[#D1D5DB] rounded-lg focus:outline-none focus:border-[#1B5E37] resize-none leading-relaxed"
+                  />
+                  {subtitleError && (
+                    <p className="text-[11px] font-semibold text-[#B42318]">{subtitleError}</p>
+                  )}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-mono text-[#526056]">
+                      {draftSubtitle.length}/500
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingSubtitle(false);
+                          setSubtitleError(null);
+                        }}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#526056] bg-[#EFF2EC] rounded-lg hover:bg-[#E2E6DF] cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>Huỷ</span>
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={savingSubtitle}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-[#1B5E37] rounded-lg hover:bg-[#14482A] disabled:opacity-60 cursor-pointer"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>{savingSubtitle ? 'Đang lưu...' : 'Lưu nội dung'}</span>
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              ) : (
+                <div className="mb-5 sm:mb-6 flex flex-col sm:flex-row sm:items-start gap-2 max-w-[60ch]">
+                  <p className="font-sans text-[15px] sm:text-base font-medium leading-[1.65] text-[#284233] flex-1">
+                    {effectiveSubtitle}
+                    <Heart
+                      className="inline-block w-4 h-4 text-[#E11D48] fill-[#E11D48] ml-1.5 -mt-0.5 align-middle"
+                      aria-hidden="true"
+                    />
+                  </p>
+                  {isAdmin && onSaveHeroSubtitle && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraftSubtitle(effectiveSubtitle);
+                        setSubtitleError(null);
+                        setEditingSubtitle(true);
+                      }}
+                      aria-label="Sửa dòng giới thiệu shop"
+                      className="self-start shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EDF6F0] text-[#1B5E37] border border-[#BFD8C6] text-[11px] font-semibold hover:bg-[#DCEEE2] cursor-pointer transition-colors"
+                    >
+                      <Pencil className="w-3 h-3" />
+                      <span>Sửa</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">

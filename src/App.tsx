@@ -26,12 +26,15 @@ import {
   DEFAULT_DECOR_CONFIG,
   fetchAccounts,
   fetchDecorServiceConfig,
+  fetchHeroSubtitle,
   fetchMyOrders,
   fetchServicePackages,
   fetchShopSettings,
+  fetchSiteAvatar,
   fetchSiteImages,
   invalidateSupabaseCache,
   saveDecorServiceConfig,
+  saveHeroSubtitle,
   saveShopSettings,
   subscribeAllChatThreadsForAdmin,
   subscribeAllOrdersForAdmin,
@@ -40,6 +43,8 @@ import {
 import {
   addDays,
   DEFAULT_ANNOUNCEMENT_TEXT,
+  DEFAULT_BRAND_AVATAR_URL,
+  DEFAULT_HERO_SUBTITLE,
   extractOrderSchedule,
   formatDiscountPercent,
   formatNumber,
@@ -80,6 +85,8 @@ function Storefront() {
   const [shopSettings, setShopSettings] = useState<ShopSettings>(SHOP_CONTACT);
   const [siteImages, setSiteImages] = useState<SiteImageMap>({});
   const [decorConfig, setDecorConfig] = useState<DecorServiceConfig>(DEFAULT_DECOR_CONFIG);
+  const [heroSubtitle, setHeroSubtitle] = useState<string>(DEFAULT_HERO_SUBTITLE);
+  const [siteAvatarUrl, setSiteAvatarUrl] = useState<string>(DEFAULT_BRAND_AVATAR_URL);
   const [usingTemplateCatalog, setUsingTemplateCatalog] = useState(true);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
 
@@ -296,6 +303,8 @@ function Storefront() {
       services: ServicePackage[];
       settings: ShopSettings | null;
       siteImages: SiteImageMap;
+      heroSubtitle?: string;
+      siteAvatarUrl?: string;
     } | null = null;
     try {
       const raw = window.localStorage.getItem(CACHE_KEY);
@@ -304,9 +313,23 @@ function Storefront() {
       cached = null;
     }
 
+    const normalizeBrandSettings = (s: ShopSettings): ShopSettings => ({
+      ...s,
+      brand:
+        !s.brand || /shop\s*khang\s*hayday/i.test(s.brand)
+          ? SHOP_CONTACT.brand
+          : s.brand,
+    });
+
     if (!forceRefresh && cached && Date.now() - cached.ts < CACHE_TTL_MS) {
       setSiteImages(cached.siteImages || {});
-      if (cached.settings) setShopSettings(cached.settings);
+      if (cached.settings) setShopSettings(normalizeBrandSettings(cached.settings));
+      if (typeof cached.heroSubtitle === 'string' && cached.heroSubtitle.trim()) {
+        setHeroSubtitle(cached.heroSubtitle);
+      }
+      if (typeof cached.siteAvatarUrl === 'string' && cached.siteAvatarUrl.trim()) {
+        setSiteAvatarUrl(cached.siteAvatarUrl);
+      }
       if (Array.isArray(cached.accounts) && cached.accounts.length > 0) {
         setAccounts(cached.accounts);
       }
@@ -319,21 +342,26 @@ function Storefront() {
 
     setLoadingCatalog(true);
     try {
-      const [liveAccs, liveSvcs, liveSettings, liveImages, liveDecor] = await Promise.all([
-        fetchAccounts(forceRefresh),
-        fetchServicePackages(forceRefresh),
-        fetchShopSettings(forceRefresh),
-        fetchSiteImages(forceRefresh).catch(() => ({} as SiteImageMap)),
-        fetchDecorServiceConfig(forceRefresh).catch(() => DEFAULT_DECOR_CONFIG),
-      ]);
+      const [liveAccs, liveSvcs, liveSettings, liveImages, liveDecor, liveSubtitle, liveAvatar] =
+        await Promise.all([
+          fetchAccounts(forceRefresh),
+          fetchServicePackages(forceRefresh),
+          fetchShopSettings(forceRefresh),
+          fetchSiteImages(forceRefresh).catch(() => ({} as SiteImageMap)),
+          fetchDecorServiceConfig(forceRefresh).catch(() => DEFAULT_DECOR_CONFIG),
+          fetchHeroSubtitle(forceRefresh).catch(() => DEFAULT_HERO_SUBTITLE),
+          fetchSiteAvatar(forceRefresh).catch(() => DEFAULT_BRAND_AVATAR_URL),
+        ]);
       setSiteImages(liveImages);
       setDecorConfig(liveDecor);
+      setHeroSubtitle(liveSubtitle);
+      setSiteAvatarUrl(liveAvatar);
       let nextSettings: ShopSettings | null = null;
       if (liveSettings) {
         if (typeof liveSettings.showIllustrationLabel === 'boolean') {
           setShowIllustrationLabel(liveSettings.showIllustrationLabel);
         }
-        nextSettings = {
+        nextSettings = normalizeBrandSettings({
           ...liveSettings,
           bankName:
             !liveSettings.bankName || /mb\s*bank/i.test(liveSettings.bankName)
@@ -372,7 +400,7 @@ function Storefront() {
               ? liveSettings.minTopupAmount
               : 2000,
           seasonTheme: liveSettings.seasonTheme ?? 'default',
-        };
+        });
         setShopSettings(nextSettings);
       }
       let nextAccounts = TEMPLATE_ACCOUNTS;
@@ -422,6 +450,8 @@ function Storefront() {
             services: nextServices,
             settings: nextSettings,
             siteImages: liveImages,
+            heroSubtitle: liveSubtitle,
+            siteAvatarUrl: liveAvatar,
           })
         );
       } catch {
@@ -446,6 +476,29 @@ function Storefront() {
   useEffect(() => {
     void loadCatalog(false);
   }, [loadCatalog]);
+
+  // Sync dynamic favicon & document title when admin updates brand or avatar
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const href = siteAvatarUrl?.trim() || DEFAULT_BRAND_AVATAR_URL;
+    const updateLink = (rel: string) => {
+      let link = document.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`);
+      if (!link) {
+        link = document.createElement('link');
+        link.rel = rel;
+        document.head.appendChild(link);
+      }
+      link.href = href;
+    };
+    updateLink('icon');
+    updateLink('apple-touch-icon');
+  }, [siteAvatarUrl]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const brandName = shopSettings.brand?.trim() || SHOP_CONTACT.brand;
+    document.title = `${brandName} — Acc Hay Day & Nâng Kho Barn, Silo, Mở Đất`;
+  }, [shopSettings.brand]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -653,6 +706,19 @@ function Storefront() {
         ? 'Đã cập nhật mục Lấy decor bên đường (ON)!'
         : 'Đã tắt mục Lấy decor bên đường (OFF).'
     );
+  };
+
+  const handleSaveHeroSubtitle = async (next: string) => {
+    if (!isAdmin) return;
+    const saved = await saveHeroSubtitle(next);
+    setHeroSubtitle(saved);
+    invalidateSupabaseCache('site_images');
+    showToast('Đã cập nhật dòng giới thiệu shop!');
+  };
+
+  const handleSiteAvatarChanged = (url: string) => {
+    setSiteAvatarUrl(url || DEFAULT_BRAND_AVATAR_URL);
+    invalidateSupabaseCache('site_images');
   };
 
   const availableAccountCount = useMemo(
@@ -978,6 +1044,7 @@ function Storefront() {
       <SeasonalOverlay theme={shopSettings.seasonTheme ?? 'default'} />
       <Header
         brand={shopSettings.brand}
+        avatarUrl={siteAvatarUrl}
         cartCount={cartCount}
         cartBump={cartBump}
         isAdmin={isAdmin}
@@ -997,12 +1064,14 @@ function Storefront() {
       <main className="flex-1 w-full max-w-full min-w-0">
         <HeroSection
           shopSettings={shopSettings}
+          heroSubtitle={heroSubtitle}
           availableAccountCount={availableAccountCount}
           isAdmin={isAdmin}
           togglingStatus={togglingShopStatus}
           savingAnnouncement={togglingShopStatus}
           onToggleShopOpen={() => void handleToggleShopOpen()}
           onSaveAnnouncement={handleSaveAnnouncement}
+          onSaveHeroSubtitle={handleSaveHeroSubtitle}
           onExploreAccounts={() => scrollToSection('accounts')}
           onJumpToCalculator={() => scrollToSection('calculator')}
           onOpenLookup={() => {
@@ -1536,6 +1605,7 @@ function Storefront() {
         services={services}
         shopSettings={shopSettings}
         siteImages={siteImages}
+        siteAvatarUrl={siteAvatarUrl}
         usingTemplateCatalog={usingTemplateCatalog}
         showIllustrationLabel={showIllustrationLabel}
         onToggleIllustrationLabel={handleToggleIllustrationLabel}
@@ -1549,6 +1619,7 @@ function Storefront() {
           setSiteImages(next);
           invalidateSupabaseCache('site_images');
         }}
+        onSiteAvatarChanged={handleSiteAvatarChanged}
       />
 
       <FloatingContact

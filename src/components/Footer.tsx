@@ -1,8 +1,9 @@
-import { SHOP_CONTACT } from '../lib/format';
+import { DEFAULT_BRAND_AVATAR_URL, SHOP_CONTACT } from '../lib/format';
 import type { ShopSettings } from '../types/store';
 
 interface FooterProps {
   shopSettings: ShopSettings;
+  avatarUrl?: string;
   isAdmin: boolean;
   onNavigateSection: (id: string) => void;
   onOpenOrders: () => void;
@@ -11,6 +12,7 @@ interface FooterProps {
 
 export function Footer({
   shopSettings,
+  avatarUrl,
   isAdmin,
   onNavigateSection,
   onOpenOrders,
@@ -22,7 +24,14 @@ export function Footer({
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-12">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-8 pb-8 border-b border-[#D8E5DA]">
           <div className="md:col-span-5">
-            <p className="font-display text-xl font-extrabold leading-normal py-0.5 brand-shimmer mb-2 inline-block">{shopSettings.brand}</p>
+            <div className="inline-flex items-center gap-1.5 mb-2">
+              <p className="font-display text-xl font-extrabold leading-normal py-0.5 brand-shimmer inline-block">{shopSettings.brand}</p>
+              <img
+                src={avatarUrl || DEFAULT_BRAND_AVATAR_URL}
+                alt={shopSettings.brand}
+                className="w-8 h-8 object-contain animate-tom-sway shrink-0 select-none pointer-events-none"
+              />
+            </div>
             <p className="text-sm text-[#526056] leading-relaxed max-w-sm">
               Cung cấp tài khoản Hay Day sạch liên kết Supercell ID và dịch vụ nâng kho Barn, Silo, mở
               đất nông trại giao nhanh mỗi ngày.

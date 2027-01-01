@@ -171,8 +171,12 @@ export const DEFAULT_FARM_INFO_LINES = [
 
 export const DEFAULT_FARM_INFO = DEFAULT_FARM_INFO_LINES.join(' · ');
 
+export const DEFAULT_BRAND_AVATAR_URL = '/assets/aistudio/Tom_50282cf1.webp';
+export const DEFAULT_HERO_SUBTITLE =
+  'Shop giao hàng thủ công không có Bot/Auto. Đơn hàng xử lý chậm nếu có sai sót, thắc mắc vui lòng liên hệ qua Zalo/ Facebook để được hỗ trợ sớm nhất nhennn...';
+
 export const DEFAULT_ANNOUNCEMENT_TEXT =
-  'Chào mừng bạn đến với Shop Khang Hayday! Hỗ trợ nhanh qua Zalo & Facebook · Nâng kho Barn, Silo & Mở đất từ 7h sáng đến 22h tối mỗi ngày!';
+  'Chào mừng bạn đến với Tom Shop! Hỗ trợ nhanh qua Zalo & Facebook · Nâng kho Barn, Silo & Mở đất từ 7h sáng đến 22h tối mỗi ngày!';
 
 export const ANNOUNCEMENT_THEMES: Record<
   AnnouncementColor,
@@ -231,7 +235,7 @@ export const COIN_TRADE_RULES = {
 } as const;
 
 export const SHOP_CONTACT = {
-  brand: 'Shop Khang Hayday',
+  brand: 'Tom Shop',
   zalo: '0977157644',
   momo: '0977157644',
   facebook: 'https://www.facebook.com/nguyen.khang.877915?locale=vi_VN',

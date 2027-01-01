@@ -241,7 +241,7 @@ export function AdminChatTab({ threads, onNotice, onError }: AdminChatTabProps) 
                       <p>{msg.text}</p>
                     </div>
                     <span className="text-[10px] text-[#78857C] mt-0.5 px-1">
-                      {isAdminMsg ? 'Shop Khang' : selectedThread.customerName} · {formatTimestamp(msg.createdAt)}
+                      {isAdminMsg ? 'Tom Shop' : selectedThread.customerName} · {formatTimestamp(msg.createdAt)}
                     </span>
                   </div>
                 );

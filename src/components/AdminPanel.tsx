@@ -108,6 +108,7 @@ interface AdminPanelProps {
   services: ServicePackage[];
   shopSettings: ShopSettings;
   siteImages: SiteImageMap;
+  siteAvatarUrl?: string;
   usingTemplateCatalog: boolean;
   showIllustrationLabel: boolean;
   onToggleIllustrationLabel: () => void;
@@ -115,6 +116,7 @@ interface AdminPanelProps {
   onRefreshCatalog: () => Promise<void>;
   onSettingsUpdated: (next: ShopSettings) => void;
   onSiteImagesChanged: (next: SiteImageMap) => void;
+  onSiteAvatarChanged?: (url: string) => void;
 }
 
 const EMPTY_ACC_FORM = {
@@ -168,6 +170,7 @@ export function AdminPanel({
   services,
   shopSettings,
   siteImages,
+  siteAvatarUrl,
   usingTemplateCatalog,
   showIllustrationLabel,
   onToggleIllustrationLabel,
@@ -175,6 +178,7 @@ export function AdminPanel({
   onRefreshCatalog,
   onSettingsUpdated,
   onSiteImagesChanged,
+  onSiteAvatarChanged,
 }: AdminPanelProps) {
   const { isAdmin } = useAuth();
   const [tab, setTab] = useState<
@@ -371,7 +375,7 @@ export function AdminPanel({
   const handleCopyOrderZaloMessage = async (order: OrderRecord) => {
     const schedule = order.status !== 'cancelled' ? extractOrderSchedule(order) : null;
     const lines: string[] = [
-      `Shop Khang Hay Day gửi thông tin đơn hàng:`,
+      `${shopSettings.brand || 'Tom Shop'} gửi thông tin đơn hàng:`,
       `• Mã đơn: #${order.orderCode}`,
     ];
     if (order.farmTag) lines.push(`• Tag trang trại: ${order.farmTag}`);
@@ -1668,9 +1672,11 @@ export function AdminPanel({
           {tab === 'images' && (
             <AdminImagesTab
               siteImages={siteImages}
+              siteAvatarUrl={siteAvatarUrl}
               accounts={accounts}
               services={services}
               onImagesChanged={onSiteImagesChanged}
+              onSiteAvatarChanged={onSiteAvatarChanged}
               onRefreshCatalog={onRefreshCatalog}
               onNotice={flashNotice}
               onError={(msg) => setError(msg)}

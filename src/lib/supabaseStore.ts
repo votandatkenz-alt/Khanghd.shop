@@ -3,6 +3,8 @@ import {
   addDays,
   calcExactDiscountPercent,
   DEFAULT_ANNOUNCEMENT_TEXT,
+  DEFAULT_BRAND_AVATAR_URL,
+  DEFAULT_HERO_SUBTITLE,
   formatDateShort,
   getInclusiveEndDate,
   getServiceDurationDays,
@@ -327,6 +329,8 @@ const SERVICE_COLS =
 
 const EXACT_DISCOUNT_KEY = '__exact_discounts__';
 const DECOR_CONFIG_KEY = '__decor_service_config__';
+const HERO_SUBTITLE_KEY = '__hero_subtitle__';
+const SITE_AVATAR_KEY = '__site_avatar__';
 let exactDiscountCache: { data: Record<string, number>; ts: number } | null = null;
 
 export const DEFAULT_DECOR_CONFIG: DecorServiceConfig = {
@@ -921,7 +925,9 @@ export async function fetchSiteImages(forceRefresh = false): Promise<SiteImageMa
         row.image_key &&
         row.image_url &&
         row.image_key !== EXACT_DISCOUNT_KEY &&
-        row.image_key !== DECOR_CONFIG_KEY
+        row.image_key !== DECOR_CONFIG_KEY &&
+        row.image_key !== HERO_SUBTITLE_KEY &&
+        row.image_key !== SITE_AVATAR_KEY
       ) {
         map[row.image_key as SiteImageKey] = String(row.image_url);
       }
@@ -1010,6 +1016,122 @@ export async function saveDecorServiceConfig(next: DecorServiceConfig): Promise<
   } catch {
     // ignore
   }
+}
+
+export async function fetchHeroSubtitle(forceRefresh = false): Promise<string> {
+  if (!isSupabaseClientConfigured()) {
+    try {
+      const local = window.localStorage.getItem('khanghd_hero_subtitle_v1');
+      if (local && local.trim()) return local.trim();
+    } catch {
+      // ignore
+    }
+    return DEFAULT_HERO_SUBTITLE;
+  }
+  const cacheKey = 'hero_subtitle';
+  if (!forceRefresh) {
+    const cached = readCache<string>(cacheKey);
+    if (cached && cached.trim()) return cached;
+  }
+  const sb = requireSupabase();
+  try {
+    const { data, error } = await sb
+      .from('site_images')
+      .select('image_url')
+      .eq('image_key', HERO_SUBTITLE_KEY)
+      .maybeSingle();
+    if (error || !data?.image_url) return DEFAULT_HERO_SUBTITLE;
+    const val = String(data.image_url).trim() || DEFAULT_HERO_SUBTITLE;
+    writeCache(cacheKey, val);
+    return val;
+  } catch {
+    return DEFAULT_HERO_SUBTITLE;
+  }
+}
+
+export async function saveHeroSubtitle(text: string): Promise<string> {
+  const clean = text.trim() || DEFAULT_HERO_SUBTITLE;
+  try {
+    window.localStorage.setItem('khanghd_hero_subtitle_v1', clean);
+  } catch {
+    // ignore
+  }
+  if (!isSupabaseClientConfigured()) return clean;
+  const sb = requireSupabase();
+  const { error } = await sb.from('site_images').upsert(
+    {
+      image_key: HERO_SUBTITLE_KEY,
+      image_url: clean,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'image_key' }
+  );
+  if (error) throw new Error(error.message);
+  memCache.delete('hero_subtitle');
+  try {
+    window.localStorage.removeItem(`${SUPABASE_CATALOG_CACHE_KEY}_hero_subtitle`);
+  } catch {
+    // ignore
+  }
+  return clean;
+}
+
+export async function fetchSiteAvatar(forceRefresh = false): Promise<string> {
+  if (!isSupabaseClientConfigured()) {
+    try {
+      const local = window.localStorage.getItem('khanghd_site_avatar_v1');
+      if (local && local.trim()) return local.trim();
+    } catch {
+      // ignore
+    }
+    return DEFAULT_BRAND_AVATAR_URL;
+  }
+  const cacheKey = 'site_avatar';
+  if (!forceRefresh) {
+    const cached = readCache<string>(cacheKey);
+    if (cached && cached.trim()) return cached;
+  }
+  const sb = requireSupabase();
+  try {
+    const { data, error } = await sb
+      .from('site_images')
+      .select('image_url')
+      .eq('image_key', SITE_AVATAR_KEY)
+      .maybeSingle();
+    if (error || !data?.image_url) return DEFAULT_BRAND_AVATAR_URL;
+    const val = String(data.image_url).trim() || DEFAULT_BRAND_AVATAR_URL;
+    writeCache(cacheKey, val);
+    return val;
+  } catch {
+    return DEFAULT_BRAND_AVATAR_URL;
+  }
+}
+
+export async function saveSiteAvatar(url: string): Promise<string> {
+  const clean = url.trim() || DEFAULT_BRAND_AVATAR_URL;
+  try {
+    window.localStorage.setItem('khanghd_site_avatar_v1', clean);
+  } catch {
+    // ignore
+  }
+  if (!isSupabaseClientConfigured()) return clean;
+  const sb = requireSupabase();
+  const { error } = await sb.from('site_images').upsert(
+    {
+      image_key: SITE_AVATAR_KEY,
+      image_url: clean,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'image_key' }
+  );
+  if (error) throw new Error(error.message);
+  memCache.delete('site_avatar');
+  try {
+    window.localStorage.removeItem(`${SUPABASE_CATALOG_CACHE_KEY}_site_avatar`);
+  } catch {
+    // ignore
+  }
+  return clean;
 }
 
 export async function saveSiteImage(key: SiteImageKey, url: string): Promise<void> {

@@ -3,11 +3,13 @@ import { ImagePlus, RotateCcw, Save, Search, Trash2 } from 'lucide-react';
 import { getSupabaseAccessToken } from '../lib/supabaseSdk';
 import {
   resetSiteImage,
+  saveSiteAvatar,
   saveSiteImage,
   updateAccountQuickFields,
   updateServiceQuickFields,
 } from '../lib/supabaseStore';
 import {
+  DEFAULT_BRAND_AVATAR_URL,
   getServiceCategoryLabel,
   getSiteImage,
   getTierLabel,
@@ -28,9 +30,11 @@ type ImageSection = 'site' | 'accounts' | 'services';
 
 interface AdminImagesTabProps {
   siteImages: SiteImageMap;
+  siteAvatarUrl?: string;
   accounts: HayDayAccount[];
   services: ServicePackage[];
   onImagesChanged: (next: SiteImageMap) => void;
+  onSiteAvatarChanged?: (url: string) => void;
   onRefreshCatalog: () => Promise<void>;
   onNotice: (msg: string) => void;
   onError: (msg: string) => void;
@@ -38,9 +42,11 @@ interface AdminImagesTabProps {
 
 export function AdminImagesTab({
   siteImages,
+  siteAvatarUrl,
   accounts,
   services,
   onImagesChanged,
+  onSiteAvatarChanged,
   onRefreshCatalog,
   onNotice,
   onError,
@@ -154,6 +160,76 @@ export function AdminImagesTab({
       onNotice('Đã khôi phục về ảnh mặc định.');
     } catch {
       onError('Không thể khôi phục ảnh mặc định.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  // --- Site avatar / favicon handlers ---
+  const currentAvatarUrl = siteAvatarUrl?.trim() || DEFAULT_BRAND_AVATAR_URL;
+  const isCustomAvatar = currentAvatarUrl !== DEFAULT_BRAND_AVATAR_URL;
+
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBusyId('site:avatar');
+    try {
+      const dataUrl = await compressImageToDataUrl(file, {
+        maxWidth: 512,
+        maxBytes: 260_000,
+        preferWebP: true,
+      });
+      const idToken = await getSupabaseAccessToken();
+      const { url: finalUrl, usedStorage } = await uploadImageToSupabaseStorage({
+        firebaseIdToken: idToken,
+        dataUrl,
+        folder: 'site',
+        fileNamePrefix: `avatar-${Date.now()}`,
+      });
+      const saved = await saveSiteAvatar(finalUrl);
+      onSiteAvatarChanged?.(saved);
+      setUrlDrafts((prev) => ({ ...prev, 'site:avatar': '' }));
+      onNotice(
+        usedStorage
+          ? 'Đã cập nhật ảnh đại diện web (Favicon & Logo cạnh tên shop)!'
+          : 'Đã lưu ảnh đại diện web mới.'
+      );
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Không thể tải ảnh đại diện lên.');
+    } finally {
+      setBusyId(null);
+      e.target.value = '';
+    }
+  };
+
+  const handleAvatarSaveUrl = async () => {
+    const raw = (urlDrafts['site:avatar'] ?? '').trim();
+    if (!raw || !(raw.startsWith('https://') || raw.startsWith('http://'))) {
+      onError('Vui lòng dán đường dẫn ảnh hợp lệ bắt đầu bằng https:// hoặc http://.');
+      return;
+    }
+    setBusyId('site:avatar');
+    try {
+      const saved = await saveSiteAvatar(raw);
+      onSiteAvatarChanged?.(saved);
+      setUrlDrafts((prev) => ({ ...prev, 'site:avatar': '' }));
+      onNotice('Đã lưu đường dẫn ảnh đại diện web.');
+    } catch {
+      onError('Không thể lưu ảnh đại diện lúc này.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleAvatarReset = async () => {
+    setBusyId('site:avatar');
+    try {
+      const saved = await saveSiteAvatar(DEFAULT_BRAND_AVATAR_URL);
+      onSiteAvatarChanged?.(saved);
+      setUrlDrafts((prev) => ({ ...prev, 'site:avatar': '' }));
+      onNotice('Đã khôi phục về ảnh Tom mặc định.');
+    } catch {
+      onError('Không thể khôi phục ảnh Tom mặc định.');
     } finally {
       setBusyId(null);
     }
@@ -359,7 +435,7 @@ export function AdminImagesTab({
               [
                 { id: 'accounts', label: `Ảnh Acc kho (${stats.accDone}/${stats.accTotal})` },
                 { id: 'services', label: `Ảnh Gói dịch vụ (${stats.svcDone}/${stats.svcTotal})` },
-                { id: 'site', label: `Biểu tượng gói (${stats.siteDone}/${stats.siteTotal})` },
+                { id: 'site', label: `Giao diện & Avatar (${stats.siteDone}/${stats.siteTotal})` },
               ] as const
             ).map((t) => (
               <button
@@ -640,7 +716,88 @@ export function AdminImagesTab({
 
       {/* SECTION 3: SITE IMAGES */}
       {section === 'site' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="space-y-4">
+          <div className="p-4 rounded-xl border border-[#BFD8C6] bg-white flex flex-col sm:flex-row sm:items-center gap-4">
+            <div className="w-20 h-20 rounded-xl border border-[#E2E6DF] bg-[#FCFAF3] flex items-center justify-center shrink-0 overflow-hidden p-2">
+              <SafeImage
+                src={currentAvatarUrl}
+                fallbackSrc={DEFAULT_BRAND_AVATAR_URL}
+                alt="Ảnh đại diện web"
+                fallbackLabel="Tom"
+                className="w-full h-full object-contain animate-tom-sway"
+              />
+            </div>
+            <div className="flex-1 min-w-0 space-y-2.5">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-[#18241C]">
+                    Ảnh đại diện web (Favicon &amp; Logo cạnh tên shop)
+                  </p>
+                  <p className="text-[11px] text-[#526056] leading-relaxed">
+                    Cập nhật ngay icon tab trình duyệt và hình động đung đưa kế chữ Tom Shop. Riêng ảnh thumbnail khi chia sẻ link Zalo/Facebook cần cập nhật trong thẻ og:image tĩnh.
+                  </p>
+                </div>
+                <span
+                  className={`shrink-0 px-2 py-0.5 rounded text-[10px] font-bold ${
+                    isCustomAvatar
+                      ? 'bg-[#DCFCE7] text-[#14532D]'
+                      : 'bg-[#EFF2EC] text-[#526056]'
+                  }`}
+                >
+                  {isCustomAvatar ? 'Ảnh riêng' : 'Tom mặc định'}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1E6B43] rounded-lg hover:bg-[#175535] cursor-pointer">
+                  <ImagePlus className="w-3.5 h-3.5" />
+                  <span>{busyId === 'site:avatar' ? 'Đang tải...' : 'Tải ảnh đại diện mới'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={busyId === 'site:avatar'}
+                    onChange={(e) => void handleAvatarUpload(e)}
+                    className="hidden"
+                  />
+                </label>
+                {isCustomAvatar && (
+                  <button
+                    type="button"
+                    disabled={busyId === 'site:avatar'}
+                    onClick={() => void handleAvatarReset()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#991B1B] bg-white border border-[#FECACA] rounded-lg hover:bg-[#FEE2E2] cursor-pointer disabled:opacity-60"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Khôi phục ảnh Tom mặc định</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="url"
+                  value={urlDrafts['site:avatar'] ?? ''}
+                  disabled={busyId === 'site:avatar'}
+                  onChange={(e) =>
+                    setUrlDrafts((prev) => ({ ...prev, 'site:avatar': e.target.value }))
+                  }
+                  placeholder="Hoặc dán link ảnh (https://...)"
+                  className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-[#F7F8F5] border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
+                />
+                <button
+                  type="button"
+                  disabled={busyId === 'site:avatar' || !(urlDrafts['site:avatar'] ?? '').trim()}
+                  onClick={() => void handleAvatarSaveUrl()}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-[#18241C] rounded-lg hover:bg-[#1E6B43] disabled:opacity-40 cursor-pointer shrink-0"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>Lưu link</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {SITE_IMAGE_SLOTS.map((slot) => {
             const isCustom = Boolean(siteImages[slot.key]?.trim());
             const previewSrc = getSiteImage(slot.key, siteImages);
@@ -744,6 +901,7 @@ export function AdminImagesTab({
               </div>
             );
           })}
+          </div>
         </div>
       )}
     </div>

@@ -1,11 +1,13 @@
 import { useState } from 'react';
-import { Menu, Moon, ShoppingBag, Sparkles, Sun, User, X } from 'lucide-react';
+import { Menu, Moon, ShoppingBag, Sun, User, X } from 'lucide-react';
 import { useThemeLanguage } from '../contexts/ThemeLanguageContext';
+import { DEFAULT_BRAND_AVATAR_URL } from '../lib/format';
 
 export type ActiveSection = 'home' | 'accounts' | 'services' | 'orders' | 'admin';
 
 interface HeaderProps {
   brand: string;
+  avatarUrl?: string;
   cartCount: number;
   cartBump?: boolean;
   isAdmin: boolean;
@@ -21,6 +23,7 @@ interface HeaderProps {
 
 export function Header({
   brand,
+  avatarUrl,
   cartCount,
   cartBump = false,
   isAdmin,
@@ -52,10 +55,14 @@ export function Header({
             onClick={() => handleNav(() => onNavigateSection('top'))}
             className="inline-flex items-center gap-1.5 min-w-0 cursor-pointer hover:opacity-90 transition-opacity text-left py-1"
           >
-            <Sparkles className="w-4 h-4 text-[#D49316] shrink-0 hidden sm:block" aria-hidden="true" />
             <span className="font-display text-[17px] sm:text-xl font-extrabold leading-normal py-0.5 brand-shimmer truncate min-w-0">
               {brand}
             </span>
+            <img
+              src={avatarUrl || DEFAULT_BRAND_AVATAR_URL}
+              alt={brand}
+              className="w-8 h-8 sm:w-9 sm:h-9 object-contain animate-tom-sway shrink-0 select-none pointer-events-none"
+            />
           </button>
         </div>
 
