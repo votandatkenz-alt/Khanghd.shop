@@ -51,6 +51,7 @@ import {
   DEFAULT_ANNOUNCEMENT_TEXT,
   DEFAULT_BRAND_AVATAR_URL,
   DEFAULT_HERO_SUBTITLE,
+  DEFAULT_SITE_AVATAR_URL,
   extractOrderSchedule,
   formatDiscountPercent,
   formatNumber,
@@ -149,7 +150,7 @@ function Storefront() {
   });
   const [togglingCoinSelfWithdraw, setTogglingCoinSelfWithdraw] = useState(false);
   const [heroSubtitle, setHeroSubtitle] = useState<string>(DEFAULT_HERO_SUBTITLE);
-  const [siteAvatarUrl, setSiteAvatarUrl] = useState<string>(DEFAULT_BRAND_AVATAR_URL);
+  const [siteAvatarUrl, setSiteAvatarUrl] = useState<string>(DEFAULT_SITE_AVATAR_URL);
   const [usingTemplateCatalog, setUsingTemplateCatalog] = useState(true);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
 
@@ -391,7 +392,11 @@ function Storefront() {
       if (typeof cached.heroSubtitle === 'string' && cached.heroSubtitle.trim()) {
         setHeroSubtitle(cached.heroSubtitle);
       }
-      if (typeof cached.siteAvatarUrl === 'string' && cached.siteAvatarUrl.trim()) {
+      if (
+        typeof cached.siteAvatarUrl === 'string' &&
+        cached.siteAvatarUrl.trim() &&
+        cached.siteAvatarUrl.trim() !== DEFAULT_BRAND_AVATAR_URL
+      ) {
         setSiteAvatarUrl(cached.siteAvatarUrl);
       }
       if (Array.isArray(cached.accounts) && cached.accounts.length > 0) {
@@ -424,7 +429,7 @@ function Storefront() {
         fetchSiteImages(forceRefresh).catch(() => ({} as SiteImageMap)),
         fetchDecorServiceConfig(forceRefresh).catch(() => DEFAULT_DECOR_CONFIG),
         fetchHeroSubtitle(forceRefresh).catch(() => DEFAULT_HERO_SUBTITLE),
-        fetchSiteAvatar(forceRefresh).catch(() => DEFAULT_BRAND_AVATAR_URL),
+        fetchSiteAvatar(forceRefresh).catch(() => DEFAULT_SITE_AVATAR_URL),
         fetchCoinSelfWithdrawEnabled(forceRefresh).catch(() => true),
         fetchProductionMachines(forceRefresh).catch(() => DEFAULT_PRODUCTION_MACHINES),
         fetchServiceMachineMap(forceRefresh).catch(() => ({} as Record<string, string>)),
@@ -560,13 +565,18 @@ function Storefront() {
   // Sync dynamic favicon & document title when admin updates brand or avatar
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    const href = siteAvatarUrl?.trim() || DEFAULT_BRAND_AVATAR_URL;
+    const href = siteAvatarUrl?.trim() || DEFAULT_SITE_AVATAR_URL;
     const updateLink = (rel: string) => {
       let link = document.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`);
       if (!link) {
         link = document.createElement('link');
         link.rel = rel;
         document.head.appendChild(link);
+      }
+      if (rel === 'icon') {
+        if (href.toLowerCase().endsWith('.png')) link.type = 'image/png';
+        else if (href.toLowerCase().endsWith('.webp')) link.type = 'image/webp';
+        else link.removeAttribute('type');
       }
       link.href = href;
     };
@@ -816,7 +826,7 @@ function Storefront() {
   };
 
   const handleSiteAvatarChanged = (url: string) => {
-    setSiteAvatarUrl(url || DEFAULT_BRAND_AVATAR_URL);
+    setSiteAvatarUrl(url || DEFAULT_SITE_AVATAR_URL);
     invalidateSupabaseCache('site_images');
   };
 
@@ -1163,7 +1173,6 @@ function Storefront() {
       <SeasonalOverlay theme={shopSettings.seasonTheme ?? 'default'} />
       <Header
         brand={shopSettings.brand}
-        avatarUrl={siteAvatarUrl}
         cartCount={cartCount}
         cartBump={cartBump}
         isAdmin={isAdmin}

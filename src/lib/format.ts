@@ -266,6 +266,7 @@ export function handleBulletTextareaEnter(
 }
 
 export const DEFAULT_BRAND_AVATAR_URL = '/assets/aistudio/Tom_50282cf1.webp';
+export const DEFAULT_SITE_AVATAR_URL = '/assets/aistudio/5089A67E-1CD4-4A10-9A66-1A33FD40EA58_d1bb1e3f.png';
 export const DEFAULT_HERO_SUBTITLE =
   'Shop giao hàng thủ công không có Bot/Auto. Đơn hàng xử lý chậm nếu có sai sót, thắc mắc vui lòng liên hệ qua Zalo/ Facebook để được hỗ trợ sớm nhất nhennn...';
 

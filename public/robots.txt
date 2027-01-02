@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /api/
 
-Sitemap: https://shopkhanghd.vercel.app/sitemap.xml
+Sitemap: https://tomshop.vercel.app/sitemap.xml

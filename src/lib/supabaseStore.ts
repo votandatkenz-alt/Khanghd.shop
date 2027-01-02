@@ -7,6 +7,7 @@ import {
   DEFAULT_BRAND_AVATAR_URL,
   DEFAULT_GMAIL_STATUS,
   DEFAULT_HERO_SUBTITLE,
+  DEFAULT_SITE_AVATAR_URL,
   formatDateShort,
   getInclusiveEndDate,
   getServiceDurationDays,
@@ -1183,19 +1184,24 @@ export async function saveHeroSubtitle(text: string): Promise<string> {
 }
 
 export async function fetchSiteAvatar(forceRefresh = false): Promise<string> {
+  const normalize = (raw: string | null | undefined): string => {
+    const val = (raw ?? '').trim();
+    if (!val || val === DEFAULT_BRAND_AVATAR_URL) return DEFAULT_SITE_AVATAR_URL;
+    return val;
+  };
   if (!isSupabaseClientConfigured()) {
     try {
       const local = window.localStorage.getItem('khanghd_site_avatar_v1');
-      if (local && local.trim()) return local.trim();
+      if (local && local.trim()) return normalize(local);
     } catch {
       // ignore
     }
-    return DEFAULT_BRAND_AVATAR_URL;
+    return DEFAULT_SITE_AVATAR_URL;
   }
   const cacheKey = 'site_avatar';
   if (!forceRefresh) {
     const cached = readCache<string>(cacheKey);
-    if (cached && cached.trim()) return cached;
+    if (cached && cached.trim()) return normalize(cached);
   }
   const sb = requireSupabase();
   try {
@@ -1204,17 +1210,17 @@ export async function fetchSiteAvatar(forceRefresh = false): Promise<string> {
       .select('image_url')
       .eq('image_key', SITE_AVATAR_KEY)
       .maybeSingle();
-    if (error || !data?.image_url) return DEFAULT_BRAND_AVATAR_URL;
-    const val = String(data.image_url).trim() || DEFAULT_BRAND_AVATAR_URL;
+    if (error || !data?.image_url) return DEFAULT_SITE_AVATAR_URL;
+    const val = normalize(String(data.image_url));
     writeCache(cacheKey, val);
     return val;
   } catch {
-    return DEFAULT_BRAND_AVATAR_URL;
+    return DEFAULT_SITE_AVATAR_URL;
   }
 }
 
 export async function saveSiteAvatar(url: string): Promise<string> {
-  const clean = url.trim() || DEFAULT_BRAND_AVATAR_URL;
+  const clean = url.trim() || DEFAULT_SITE_AVATAR_URL;
   try {
     window.localStorage.setItem('khanghd_site_avatar_v1', clean);
   } catch {

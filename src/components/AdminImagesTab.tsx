@@ -9,7 +9,7 @@ import {
   updateServiceQuickFields,
 } from '../lib/supabaseStore';
 import {
-  DEFAULT_BRAND_AVATAR_URL,
+  DEFAULT_SITE_AVATAR_URL,
   getServiceCategoryLabel,
   getSiteImage,
   getTierLabel,
@@ -171,8 +171,8 @@ export function AdminImagesTab({
   };
 
   // --- Site avatar / favicon handlers ---
-  const currentAvatarUrl = siteAvatarUrl?.trim() || DEFAULT_BRAND_AVATAR_URL;
-  const isCustomAvatar = currentAvatarUrl !== DEFAULT_BRAND_AVATAR_URL;
+  const currentAvatarUrl = siteAvatarUrl?.trim() || DEFAULT_SITE_AVATAR_URL;
+  const isCustomAvatar = currentAvatarUrl !== DEFAULT_SITE_AVATAR_URL;
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -229,7 +229,7 @@ export function AdminImagesTab({
   const handleAvatarReset = async () => {
     setBusyId('site:avatar');
     try {
-      const saved = await saveSiteAvatar(DEFAULT_BRAND_AVATAR_URL);
+      const saved = await saveSiteAvatar(DEFAULT_SITE_AVATAR_URL);
       onSiteAvatarChanged?.(saved);
       setUrlDrafts((prev) => ({ ...prev, 'site:avatar': '' }));
       onNotice('Đã khôi phục về ảnh Tom mặc định.');
@@ -793,23 +793,23 @@ export function AdminImagesTab({
       {section === 'site' && (
         <div className="space-y-4">
           <div className="p-4 rounded-xl border border-[#BFD8C6] bg-white flex flex-col sm:flex-row sm:items-center gap-4">
-            <div className="w-20 h-20 rounded-xl border border-[#E2E6DF] bg-[#FCFAF3] flex items-center justify-center shrink-0 overflow-hidden p-2">
+            <div className="w-20 h-20 rounded-xl border border-[#E2E6DF] bg-[#FCFAF3] flex items-center justify-center shrink-0 overflow-hidden">
               <SafeImage
                 src={currentAvatarUrl}
-                fallbackSrc={DEFAULT_BRAND_AVATAR_URL}
+                fallbackSrc={DEFAULT_SITE_AVATAR_URL}
                 alt="Ảnh đại diện web"
                 fallbackLabel="Tom"
-                className="w-full h-full object-contain animate-tom-sway"
+                className="w-full h-full object-cover"
               />
             </div>
             <div className="flex-1 min-w-0 space-y-2.5">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-[#18241C]">
-                    Ảnh đại diện web (Favicon &amp; Logo cạnh tên shop)
+                    Ảnh đại diện web (Avatar / Favicon)
                   </p>
                   <p className="text-[11px] text-[#526056] leading-relaxed">
-                    Cập nhật ngay icon tab trình duyệt và hình động đung đưa kế chữ Tom Shop. Riêng ảnh thumbnail khi chia sẻ link Zalo/Facebook cần cập nhật trong thẻ og:image tĩnh.
+                    Cập nhật ngay icon tab trình duyệt và biểu tượng màn hình chính. Nhân vật Tom đung đưa cạnh chữ Tom Shop vẫn giữ nguyên riêng biệt.
                   </p>
                 </div>
                 <span
