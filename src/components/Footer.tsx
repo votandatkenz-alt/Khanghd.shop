@@ -24,12 +24,12 @@ export function Footer({
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-12">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-8 pb-8 border-b border-[#D8E5DA]">
           <div className="md:col-span-5">
-            <div className="inline-flex items-center gap-1.5 mb-2">
-              <p className="font-display text-xl font-extrabold leading-normal py-0.5 brand-shimmer inline-block">{shopSettings.brand}</p>
+            <div className="inline-flex items-center gap-0.5 mb-2">
+              <p className="font-display text-2xl font-extrabold tracking-tight leading-normal py-0.5 brand-shimmer inline-block">{shopSettings.brand}</p>
               <img
                 src={avatarUrl || DEFAULT_BRAND_AVATAR_URL}
                 alt={shopSettings.brand}
-                className="w-8 h-8 object-contain animate-tom-sway shrink-0 select-none pointer-events-none"
+                className="w-10 h-10 -ml-0.5 object-contain animate-tom-sway shrink-0 select-none pointer-events-none"
               />
             </div>
             <p className="text-sm text-[#526056] leading-relaxed max-w-sm">

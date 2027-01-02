@@ -22,23 +22,29 @@ import { WelcomeNoticeModal } from './components/WelcomeNoticeModal';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeLanguageProvider, useThemeLanguage } from './contexts/ThemeLanguageContext';
 import { TEMPLATE_ACCOUNTS, TEMPLATE_SERVICES } from './data/catalog';
+import { DEFAULT_PRODUCTION_MACHINES, mergeMachinesWithDefaults } from './data/machines';
 import {
   DEFAULT_DECOR_CONFIG,
   fetchAccounts,
+  fetchCoinSelfWithdrawEnabled,
   fetchDecorServiceConfig,
   fetchHeroSubtitle,
   fetchMyOrders,
+  fetchProductionMachines,
+  fetchServiceMachineMap,
   fetchServicePackages,
   fetchShopSettings,
   fetchSiteAvatar,
   fetchSiteImages,
   invalidateSupabaseCache,
+  saveCoinSelfWithdrawEnabled,
   saveDecorServiceConfig,
   saveHeroSubtitle,
   saveShopSettings,
   subscribeAllChatThreadsForAdmin,
   subscribeAllOrdersForAdmin,
   subscribeMyOrders,
+  updateAccountGmailStatus,
 } from './lib/supabaseStore';
 import {
   addDays,
@@ -56,6 +62,7 @@ import {
   getServiceImage,
   getTierLabel,
   getVietnamToday,
+  isCoinSelfWithdrawService,
   isOrderExpiringSoon,
   isToolService,
   isUpgradeOrderPaymentConfirmed,
@@ -68,8 +75,10 @@ import type {
   AnnouncementColor,
   CartItem,
   DecorServiceConfig,
+  GmailStatus,
   HayDayAccount,
   OrderRecord,
+  ProductionMachine,
   ServiceCategory,
   ServicePackage,
   ShopSettings,
@@ -82,9 +91,63 @@ function Storefront() {
 
   const [accounts, setAccounts] = useState<HayDayAccount[]>(TEMPLATE_ACCOUNTS);
   const [services, setServices] = useState<ServicePackage[]>(TEMPLATE_SERVICES);
+  const [machines, setMachines] = useState<ProductionMachine[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('khanghd_machines_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as ProductionMachine[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return mergeMachinesWithDefaults(parsed);
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_PRODUCTION_MACHINES;
+  });
+  const [serviceMachineMap, setServiceMachineMap] = useState<Record<string, string>>(() => {
+    try {
+      const raw = window.localStorage.getItem('khanghd_service_machine_map_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<string, unknown>;
+        if (parsed && typeof parsed === 'object') {
+          const clean: Record<string, string> = {};
+          for (const [k, v] of Object.entries(parsed)) {
+            if (k && typeof v === 'string') clean[k] = v.trim();
+          }
+          return clean;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return {};
+  });
   const [shopSettings, setShopSettings] = useState<ShopSettings>(SHOP_CONTACT);
   const [siteImages, setSiteImages] = useState<SiteImageMap>({});
-  const [decorConfig, setDecorConfig] = useState<DecorServiceConfig>(DEFAULT_DECOR_CONFIG);
+  const [decorConfig, setDecorConfig] = useState<DecorServiceConfig>(() => {
+    try {
+      const raw = window.localStorage.getItem('khanghd_decor_config_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<DecorServiceConfig>;
+        if (parsed && typeof parsed === 'object') {
+          return { ...DEFAULT_DECOR_CONFIG, ...parsed };
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return DEFAULT_DECOR_CONFIG;
+  });
+  const [coinSelfWithdrawEnabled, setCoinSelfWithdrawEnabled] = useState<boolean>(() => {
+    try {
+      const raw = window.localStorage.getItem('khanghd_coin_self_withdraw_v1');
+      return raw === '0' ? false : true;
+    } catch {
+      return true;
+    }
+  });
+  const [togglingCoinSelfWithdraw, setTogglingCoinSelfWithdraw] = useState(false);
   const [heroSubtitle, setHeroSubtitle] = useState<string>(DEFAULT_HERO_SUBTITLE);
   const [siteAvatarUrl, setSiteAvatarUrl] = useState<string>(DEFAULT_BRAND_AVATAR_URL);
   const [usingTemplateCatalog, setUsingTemplateCatalog] = useState(true);
@@ -98,6 +161,7 @@ function Storefront() {
   const [prefillFarmTag, setPrefillFarmTag] = useState<string | undefined>(undefined);
   const [authOpen, setAuthOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
+  const [adminInitialTab, setAdminInitialTab] = useState<'orders' | 'images'>('orders');
   const [myOrders, setMyOrders] = useState<OrderRecord[]>([]);
   const [adminPendingOrderCount, setAdminPendingOrderCount] = useState(0);
   const [adminUnreadChatCount, setAdminUnreadChatCount] = useState(0);
@@ -342,20 +406,36 @@ function Storefront() {
 
     setLoadingCatalog(true);
     try {
-      const [liveAccs, liveSvcs, liveSettings, liveImages, liveDecor, liveSubtitle, liveAvatar] =
-        await Promise.all([
-          fetchAccounts(forceRefresh),
-          fetchServicePackages(forceRefresh),
-          fetchShopSettings(forceRefresh),
-          fetchSiteImages(forceRefresh).catch(() => ({} as SiteImageMap)),
-          fetchDecorServiceConfig(forceRefresh).catch(() => DEFAULT_DECOR_CONFIG),
-          fetchHeroSubtitle(forceRefresh).catch(() => DEFAULT_HERO_SUBTITLE),
-          fetchSiteAvatar(forceRefresh).catch(() => DEFAULT_BRAND_AVATAR_URL),
-        ]);
+      const [
+        liveAccs,
+        liveSvcs,
+        liveSettings,
+        liveImages,
+        liveDecor,
+        liveSubtitle,
+        liveAvatar,
+        liveCoinSelfWithdraw,
+        liveMachines,
+        liveServiceMachineMap,
+      ] = await Promise.all([
+        fetchAccounts(forceRefresh),
+        fetchServicePackages(forceRefresh),
+        fetchShopSettings(forceRefresh),
+        fetchSiteImages(forceRefresh).catch(() => ({} as SiteImageMap)),
+        fetchDecorServiceConfig(forceRefresh).catch(() => DEFAULT_DECOR_CONFIG),
+        fetchHeroSubtitle(forceRefresh).catch(() => DEFAULT_HERO_SUBTITLE),
+        fetchSiteAvatar(forceRefresh).catch(() => DEFAULT_BRAND_AVATAR_URL),
+        fetchCoinSelfWithdrawEnabled(forceRefresh).catch(() => true),
+        fetchProductionMachines(forceRefresh).catch(() => DEFAULT_PRODUCTION_MACHINES),
+        fetchServiceMachineMap(forceRefresh).catch(() => ({} as Record<string, string>)),
+      ]);
       setSiteImages(liveImages);
       setDecorConfig(liveDecor);
       setHeroSubtitle(liveSubtitle);
       setSiteAvatarUrl(liveAvatar);
+      setCoinSelfWithdrawEnabled(liveCoinSelfWithdraw);
+      setMachines(liveMachines);
+      setServiceMachineMap(liveServiceMachineMap);
       let nextSettings: ShopSettings | null = null;
       if (liveSettings) {
         if (typeof liveSettings.showIllustrationLabel === 'boolean') {
@@ -697,6 +777,25 @@ function Storefront() {
     }
   };
 
+  const handleToggleCoinSelfWithdraw = async () => {
+    if (!isAdmin) return;
+    const nextEnabled = !coinSelfWithdrawEnabled;
+    setTogglingCoinSelfWithdraw(true);
+    try {
+      const saved = await saveCoinSelfWithdrawEnabled(nextEnabled);
+      setCoinSelfWithdrawEnabled(saved);
+      showToast(
+        saved
+          ? 'Đã bật mục Coin – Khách tự rút (ON)'
+          : 'Đã tắt mục Coin – Khách tự rút (OFF)'
+      );
+    } catch {
+      showToast('Không thể cập nhật trạng thái Coin – Khách tự rút lúc này');
+    } finally {
+      setTogglingCoinSelfWithdraw(false);
+    }
+  };
+
   const handleSaveDecorConfig = async (next: DecorServiceConfig) => {
     if (!isAdmin) return;
     await saveDecorServiceConfig(next);
@@ -719,6 +818,18 @@ function Storefront() {
   const handleSiteAvatarChanged = (url: string) => {
     setSiteAvatarUrl(url || DEFAULT_BRAND_AVATAR_URL);
     invalidateSupabaseCache('site_images');
+  };
+
+  const handleUpdateAccountGmailStatus = async (accountId: string, nextStatus: GmailStatus) => {
+    if (!isAdmin) return;
+    const saved = await updateAccountGmailStatus(accountId, nextStatus);
+    setAccounts((prev) =>
+      prev.map((a) => (a.id === accountId ? { ...a, gmailStatus: saved } : a))
+    );
+    setSelectedAccount((prev) =>
+      prev && prev.id === accountId ? { ...prev, gmailStatus: saved } : prev
+    );
+    showToast(`Đã cập nhật tình trạng Gmail: ${saved}`);
   };
 
   const availableAccountCount = useMemo(
@@ -775,7 +886,11 @@ function Storefront() {
 
     for (const svc of services) {
       if (!svc.active || svc.inStock === false) continue;
-      if (svc.category === 'coin' && shopSettings.coinEnabled === false) continue;
+      if (isCoinSelfWithdrawService(svc)) {
+        if (!coinSelfWithdrawEnabled) continue;
+      } else if (svc.category === 'coin' && shopSettings.coinEnabled === false) {
+        continue;
+      }
       const pct = normalizeDiscountPercent(svc.discountPercent);
       const finalPrice = getDiscountedPrice(svc.price, svc.discountPercent, svc.discountAmount);
       if (pct <= 0 && finalPrice >= svc.price) continue;
@@ -798,7 +913,7 @@ function Storefront() {
     }
 
     return items.sort((a, b) => b.discountPercent - a.discountPercent);
-  }, [accounts, services, siteImages, shopSettings.coinEnabled]);
+  }, [accounts, services, siteImages, shopSettings.coinEnabled, coinSelfWithdrawEnabled]);
 
   const cartCount = useMemo(() => cart.reduce((sum, i) => sum + i.quantity, 0), [cart]);
 
@@ -870,6 +985,10 @@ function Storefront() {
     }
     if (pkg.inStock === false) {
       showToast('Gói này hiện đang hết hàng');
+      return false;
+    }
+    if (isCoinSelfWithdrawService(pkg) && !coinSelfWithdrawEnabled) {
+      showToast('Danh mục Coin – Khách tự rút hiện đang tạm tắt (OFF).');
       return false;
     }
     const isUpgradeOrLandPkg =
@@ -1057,7 +1176,10 @@ function Storefront() {
           setOrdersOpen(true);
         }}
         onOpenAccount={() => setAuthOpen(true)}
-        onOpenAdmin={() => setAdminOpen(true)}
+        onOpenAdmin={() => {
+          setAdminInitialTab('orders');
+          setAdminOpen(true);
+        }}
         onNavigateSection={scrollToSection}
       />
 
@@ -1308,13 +1430,17 @@ function Storefront() {
           </div>
         )}
 
-        {/* Roadside Decor Pickup section at the top of the page (Admin ON/OFF + 2:1 photo upload) */}
+        {/* Roadside Decor Pickup section at the top of the page (Admin ON/OFF + 2:1 photo managed in Admin -> Hình ảnh) */}
         {pageTab === 'all' && (
           <DecorServiceSection
             config={decorConfig}
             shopSettings={shopSettings}
             isAdmin={isAdmin}
             onSaveConfig={handleSaveDecorConfig}
+            onOpenAdminImages={() => {
+              setAdminInitialTab('images');
+              setAdminOpen(true);
+            }}
           />
         )}
 
@@ -1488,6 +1614,8 @@ function Storefront() {
           <FoodAndMaterialsSections
             services={services}
             siteImages={siteImages}
+            machines={machines}
+            serviceMachineMap={serviceMachineMap}
             loading={loadingCatalog}
             mode="food"
             savedIds={savedServiceIds}
@@ -1515,9 +1643,12 @@ function Storefront() {
             services={services}
             siteImages={siteImages}
             coinEnabled={shopSettings.coinEnabled !== false}
+            coinSelfWithdrawEnabled={coinSelfWithdrawEnabled}
             isAdmin={isAdmin}
             togglingCoin={togglingCoinStatus}
+            togglingCoinSelfWithdraw={togglingCoinSelfWithdraw}
             onToggleCoinEnabled={() => void handleToggleCoinEnabled()}
+            onToggleCoinSelfWithdraw={() => void handleToggleCoinSelfWithdraw()}
             onAddService={handleAddService}
             onBuyNowService={handleBuyNowService}
           />
@@ -1530,8 +1661,10 @@ function Storefront() {
         siteImages={siteImages}
         shopSettings={shopSettings}
         showIllustrationLabel={showIllustrationLabel}
+        isAdmin={isAdmin}
         isSaved={selectedAccount ? savedAccountIds.includes(selectedAccount.id) : false}
         onToggleSave={handleToggleSaveAccount}
+        onUpdateGmailStatus={isAdmin ? handleUpdateAccountGmailStatus : undefined}
         onClose={() => setSelectedAccount(null)}
         onAddToCart={handleAddAccount}
         onBuyNow={handleBuyNowAccount}
@@ -1601,11 +1734,15 @@ function Storefront() {
 
       <AdminPanel
         open={adminOpen}
+        initialTab={adminInitialTab}
         accounts={accounts}
         services={services}
+        machines={machines}
+        serviceMachineMap={serviceMachineMap}
         shopSettings={shopSettings}
         siteImages={siteImages}
         siteAvatarUrl={siteAvatarUrl}
+        decorConfig={decorConfig}
         usingTemplateCatalog={usingTemplateCatalog}
         showIllustrationLabel={showIllustrationLabel}
         onToggleIllustrationLabel={handleToggleIllustrationLabel}
@@ -1620,10 +1757,16 @@ function Storefront() {
           invalidateSupabaseCache('site_images');
         }}
         onSiteAvatarChanged={handleSiteAvatarChanged}
+        onSaveDecorConfig={handleSaveDecorConfig}
+        onMachinesChanged={(next) => setMachines(next)}
+        onServiceMachineLinkChanged={(serviceId, machineId) => {
+          setServiceMachineMap((prev) => ({ ...prev, [serviceId]: machineId }));
+        }}
       />
 
       <FloatingContact
         hours={shopSettings.hours}
+        shopOpen={shopSettings.isOpen !== false}
         open={chatOpen}
         onOpenChange={setChatOpen}
         cartCount={cartCount}

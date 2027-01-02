@@ -686,3 +686,46 @@ begin
     end;
   end if;
 end $$;
+
+-- ----------------------------------------------------------------------------
+-- 15. THƯ VIỆN MÁY SẢN XUẤT HAY DAY & LIÊN KẾT SẢN PHẨM (idempotent)
+-- ----------------------------------------------------------------------------
+create table if not exists public.production_machines (
+  id text primary key,
+  name_vi text not null,
+  name_en text not null default '',
+  image_url text not null default '',
+  machine_group text not null check (machine_group in ('food', 'jewelry', 'smelter', 'ingredients')),
+  unlock_level integer,
+  products jsonb not null default '[]'::jsonb,
+  active boolean not null default true,
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_production_machines_group on public.production_machines (machine_group, active);
+
+create table if not exists public.service_machine_links (
+  service_id text primary key references public.services (id) on delete cascade,
+  machine_id text not null,
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_service_machine_links_machine_id on public.service_machine_links (machine_id);
+
+alter table public.production_machines enable row level security;
+alter table public.service_machine_links enable row level security;
+
+drop policy if exists "production_machines_public_read" on public.production_machines;
+create policy "production_machines_public_read" on public.production_machines for select using (true);
+drop policy if exists "production_machines_admin_all" on public.production_machines;
+create policy "production_machines_admin_all" on public.production_machines for all using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists "service_machine_links_public_read" on public.service_machine_links;
+create policy "service_machine_links_public_read" on public.service_machine_links for select using (true);
+drop policy if exists "service_machine_links_admin_all" on public.service_machine_links;
+create policy "service_machine_links_admin_all" on public.service_machine_links for all using (public.is_admin()) with check (public.is_admin());
+
+grant select on table public.production_machines, public.service_machine_links to anon, authenticated;
+grant insert, update, delete on table public.production_machines, public.service_machine_links to authenticated;
+grant select, insert, update, delete on table public.production_machines, public.service_machine_links to service_role;
+

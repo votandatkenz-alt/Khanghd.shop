@@ -5,6 +5,7 @@ import {
   Check,
   Copy,
   ExternalLink,
+  Lock,
   MessageCircle,
   Minus,
   Phone,
@@ -553,29 +554,58 @@ export function CartDrawer({
                   {handoff.summaryMessage}
                 </pre>
 
+                {shopSettings.isOpen === false && (
+                  <div className="rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] px-3 py-2 text-xs font-semibold text-[#991B1B] flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 shrink-0" />
+                    <span>Shop đang tạm nghỉ (OFF) — tạm ngừng nhận đơn qua Zalo/Facebook.</span>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                  <a
-                    href={zaloHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => void handleCopy(handoff.summaryMessage, 'zalo-msg')}
-                    className="py-3 px-3 rounded-xl bg-[#0068FF] text-white font-bold inline-flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity shadow-sm"
-                  >
-                    <MessageCircle className="w-4 h-4 shrink-0" />
-                    <span>1. Nhắn Zalo gửi đơn</span>
-                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                  </a>
-                  <a
-                    href={facebookHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => void handleCopy(handoff.summaryMessage, 'fb-msg')}
-                    className="py-3 px-3 rounded-xl bg-[#1877F2] text-white font-bold inline-flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity shadow-sm"
-                  >
-                    <MessageCircle className="w-4 h-4 shrink-0" />
-                    <span>2. Nhắn Facebook gửi đơn</span>
-                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                  </a>
+                  {shopSettings.isOpen !== false ? (
+                    <a
+                      href={zaloHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => void handleCopy(handoff.summaryMessage, 'zalo-msg')}
+                      className="py-3 px-3 rounded-xl bg-[#0068FF] text-white font-bold inline-flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity shadow-sm"
+                    >
+                      <MessageCircle className="w-4 h-4 shrink-0" />
+                      <span>1. Nhắn Zalo gửi đơn</span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled
+                      className="py-3 px-3 rounded-xl bg-slate-300 text-slate-600 font-bold inline-flex items-center justify-center gap-1.5 cursor-not-allowed"
+                    >
+                      <Lock className="w-4 h-4 shrink-0" />
+                      <span>1. Zalo (Đã khoá)</span>
+                    </button>
+                  )}
+                  {shopSettings.isOpen !== false ? (
+                    <a
+                      href={facebookHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => void handleCopy(handoff.summaryMessage, 'fb-msg')}
+                      className="py-3 px-3 rounded-xl bg-[#1877F2] text-white font-bold inline-flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity shadow-sm"
+                    >
+                      <MessageCircle className="w-4 h-4 shrink-0" />
+                      <span>2. Nhắn Facebook gửi đơn</span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled
+                      className="py-3 px-3 rounded-xl bg-slate-300 text-slate-600 font-bold inline-flex items-center justify-center gap-1.5 cursor-not-allowed"
+                    >
+                      <Lock className="w-4 h-4 shrink-0" />
+                      <span>2. Facebook (Đã khoá)</span>
+                    </button>
+                  )}
                 </div>
                 {copiedField && (
                   <p className="text-[11px] font-semibold text-[#1E6B43] text-center">

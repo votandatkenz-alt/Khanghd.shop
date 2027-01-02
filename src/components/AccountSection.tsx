@@ -22,7 +22,6 @@ import {
 } from 'lucide-react';
 import type { HayDayAccount, ShopSettings, SiteImageMap } from '../types/store';
 import {
-  DEFAULT_FARM_INFO_LINES,
   formatDiamondsDisplay,
   formatDiscountPercent,
   formatNumber,
@@ -33,6 +32,7 @@ import {
   getDiscountedPrice,
   getEmptyBarnDepositAmount,
   normalizeDiscountPercent,
+  parseFarmInfoLines,
   resolveAccountWarranty,
   sortByDiscountFirst,
 } from '../lib/format';
@@ -82,35 +82,44 @@ function getWarehouseLabel(acc: HayDayAccount): string {
   return isEmptyWarehouse(acc) ? 'Acc kho trống' : 'Acc kho có đồ';
 }
 
+function isAccountOutOfStock(acc: HayDayAccount): boolean {
+  return acc.status === 'sold' || (acc.stockCount ?? 1) <= 0;
+}
+
 function applySort(list: HayDayAccount[], sortKey: SortKey): HayDayAccount[] {
-  if (sortKey === 'default') {
-    return sortByDiscountFirst([...list].sort((a, b) => a.level - b.level));
-  }
-  const copy = [...list];
-  switch (sortKey) {
-    case 'price_asc':
-      return copy.sort(
-        (a, b) =>
-          getDiscountedPrice(a.price, a.discountPercent, a.discountAmount) -
-          getDiscountedPrice(b.price, b.discountPercent, b.discountAmount)
-      );
-    case 'price_desc':
-      return copy.sort(
-        (a, b) =>
-          getDiscountedPrice(b.price, b.discountPercent, b.discountAmount) -
-          getDiscountedPrice(a.price, a.discountPercent, a.discountAmount)
-      );
-    case 'level_asc':
-      return copy.sort((a, b) => a.level - b.level);
-    case 'level_desc':
-      return copy.sort((a, b) => b.level - a.level);
-    case 'barn_asc':
-      return copy.sort((a, b) => a.barn - b.barn);
-    case 'barn_desc':
-      return copy.sort((a, b) => b.barn - a.barn);
-    default:
-      return copy;
-  }
+  const sortGroup = (items: HayDayAccount[]): HayDayAccount[] => {
+    if (sortKey === 'default') {
+      return sortByDiscountFirst([...items].sort((a, b) => a.level - b.level));
+    }
+    const copy = [...items];
+    switch (sortKey) {
+      case 'price_asc':
+        return copy.sort(
+          (a, b) =>
+            getDiscountedPrice(a.price, a.discountPercent, a.discountAmount) -
+            getDiscountedPrice(b.price, b.discountPercent, b.discountAmount)
+        );
+      case 'price_desc':
+        return copy.sort(
+          (a, b) =>
+            getDiscountedPrice(b.price, b.discountPercent, b.discountAmount) -
+            getDiscountedPrice(a.price, a.discountPercent, a.discountAmount)
+        );
+      case 'level_asc':
+        return copy.sort((a, b) => a.level - b.level);
+      case 'level_desc':
+        return copy.sort((a, b) => b.level - a.level);
+      case 'barn_asc':
+        return copy.sort((a, b) => a.barn - b.barn);
+      case 'barn_desc':
+        return copy.sort((a, b) => b.barn - a.barn);
+      default:
+        return copy;
+    }
+  };
+  const inStockList = list.filter((a) => !isAccountOutOfStock(a));
+  const outOfStockList = list.filter((a) => isAccountOutOfStock(a));
+  return [...sortGroup(inStockList), ...sortGroup(outOfStockList)];
 }
 
 export function AccountSection({
@@ -210,13 +219,22 @@ export function AccountSection({
   const sortedAccounts = useMemo(
     () =>
       viewMode === 'recent' && sortKey === 'default'
-        ? levelFiltered.exact
+        ? [
+            ...levelFiltered.exact.filter((a) => !isAccountOutOfStock(a)),
+            ...levelFiltered.exact.filter((a) => isAccountOutOfStock(a)),
+          ]
         : applySort(levelFiltered.exact, sortKey),
     [levelFiltered.exact, sortKey, viewMode]
   );
 
   const sortedSuggestions = useMemo(
-    () => (sortKey === 'default' ? levelFiltered.suggestions : applySort(levelFiltered.suggestions, sortKey)),
+    () =>
+      sortKey === 'default'
+        ? [
+            ...levelFiltered.suggestions.filter((a) => !isAccountOutOfStock(a)),
+            ...levelFiltered.suggestions.filter((a) => isAccountOutOfStock(a)),
+          ]
+        : applySort(levelFiltered.suggestions, sortKey),
     [levelFiltered.suggestions, sortKey]
   );
 
@@ -250,9 +268,7 @@ export function AccountSection({
     const statusLabel = isOutOfStock ? 'Hết hàng' : getAccountStatusLabel(acc.status);
     const isSaved = savedSet.has(acc.id);
     const empty = isEmptyWarehouse(acc);
-    const farmInfoLines = acc.farmInfo
-      ? acc.farmInfo.split('·').map((s) => s.trim()).filter(Boolean)
-      : [...DEFAULT_FARM_INFO_LINES];
+    const farmInfoLines = parseFarmInfoLines(acc.farmInfo);
     const landDisplay =
       acc.landNote?.trim() ||
       (acc.landExpanded >= 100
@@ -296,9 +312,19 @@ export function AccountSection({
               fallbackSrc={getAccountImages(acc.imageKey, undefined, undefined, siteImages)[0]}
               alt={`${acc.title} - ảnh ${activeImgIdx + 1}`}
               fallbackLabel={`LV ${acc.level}`}
-              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+              className={`w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03] ${
+                isOutOfStock ? 'grayscale brightness-75' : ''
+              }`}
             />
           </button>
+
+          {isOutOfStock && (
+            <div className="pointer-events-none absolute inset-0 bg-[#1F2937]/50 backdrop-blur-[1px] flex items-center justify-center p-2">
+              <span className="px-3 py-1 rounded-lg bg-[#111827]/85 border border-white/40 text-white text-xs sm:text-sm font-extrabold tracking-wide uppercase shadow-lg text-center">
+                ĐÃ BÁN HẾT
+              </span>
+            </div>
+          )}
 
           {levelDiff !== null && levelDiff !== 0 && (
             <span className="pointer-events-none absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-[#1B5E37]/90 text-white text-[10px] font-bold shadow-xs">
@@ -510,8 +536,8 @@ export function AccountSection({
                 </button>
                 {isFarmOpen && (
                   <div className="px-2.5 pb-2 pt-1 border-t border-[#D8E5DA] dark:border-[#2A4346] text-[11px] text-[#4F6357] dark:text-[#C5D6D1] space-y-0.5">
-                    {farmInfoLines.map((line) => (
-                      <p key={line} className="leading-snug">
+                    {farmInfoLines.map((line, idx) => (
+                      <p key={`${idx}-${line}`} className="leading-snug whitespace-pre-wrap">
                         • {line}
                       </p>
                     ))}

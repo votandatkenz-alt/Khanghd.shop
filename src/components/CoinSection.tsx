@@ -7,6 +7,7 @@ import {
   formatVND,
   getDiscountedPrice,
   getSiteImage,
+  isCoinSelfWithdrawService,
   normalizeDiscountPercent,
   sortByDiscountFirst,
 } from '../lib/format';
@@ -17,9 +18,12 @@ interface CoinSectionProps {
   services: ServicePackage[];
   siteImages: SiteImageMap;
   coinEnabled: boolean;
+  coinSelfWithdrawEnabled: boolean;
   isAdmin: boolean;
   togglingCoin: boolean;
+  togglingCoinSelfWithdraw: boolean;
   onToggleCoinEnabled: () => void;
+  onToggleCoinSelfWithdraw: () => void;
   onAddService: (pkg: ServicePackage, quantity: number, sourceEl?: HTMLElement | null) => void;
   onBuyNowService: (pkg: ServicePackage, quantity: number, sourceEl?: HTMLElement | null) => void;
 }
@@ -28,9 +32,12 @@ export function CoinSection({
   services,
   siteImages,
   coinEnabled,
+  coinSelfWithdrawEnabled,
   isAdmin,
   togglingCoin,
+  togglingCoinSelfWithdraw,
   onToggleCoinEnabled,
+  onToggleCoinSelfWithdraw,
   onAddService,
   onBuyNowService,
 }: CoinSectionProps) {
@@ -51,20 +58,31 @@ export function CoinSection({
     return sortByDiscountFirst(deduped);
   }, [services]);
 
+  const selfWithdrawPkgs = useMemo(() => {
+    const liveSelf = coinPackages.filter((p) => isCoinSelfWithdrawService(p));
+    if (liveSelf.length > 0) return liveSelf;
+    return TEMPLATE_SERVICES.filter((s) => s.category === 'coin' && isCoinSelfWithdrawService(s));
+  }, [coinPackages]);
+
+  const regularCoinPkgs = useMemo(
+    () => coinPackages.filter((p) => !isCoinSelfWithdrawService(p)),
+    [coinPackages]
+  );
+
   const lowLevelPkgs = useMemo(
     () =>
-      coinPackages.filter(
+      regularCoinPkgs.filter(
         (p) => p.code.includes('40') || p.unitLabel.includes('40') || p.title.includes('40')
       ),
-    [coinPackages]
+    [regularCoinPkgs]
   );
 
   const highLevelPkgs = useMemo(
     () =>
-      coinPackages.filter(
+      regularCoinPkgs.filter(
         (p) => !lowLevelPkgs.some((low) => low.id === p.id)
       ),
-    [coinPackages, lowLevelPkgs]
+    [regularCoinPkgs, lowLevelPkgs]
   );
 
   const getQty = (id: string) => qtyMap[id] ?? 1;
@@ -329,6 +347,173 @@ export function CoinSection({
           'bg-[#1B5E37] hover:bg-[#14482a]',
           highLevelPkgs
         )}
+      </div>
+
+      {/* Dedicated Self-Withdraw Coin Section with independent ON/OFF */}
+      <div className="mt-8 rounded-2xl border-[1.5px] border-[#F59E0B]/70 dark:border-[#92621A] bg-white dark:bg-[#162628] overflow-hidden shadow-[0_12px_28px_-16px_rgba(180,83,9,0.28)]">
+        <div className="px-4 py-3.5 sm:px-6 sm:py-4 bg-gradient-to-r from-[#FEF3C7] via-[#FBF3DC] to-[#EDF6F0] dark:from-[#2B291C] dark:via-[#222B24] dark:to-[#1A352F] border-b border-[#EAD28F] dark:border-[#5C4E26] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h3 className="font-display text-lg sm:text-xl font-extrabold text-[#1A2820] dark:text-[#EBF2EE]">
+                Coin – Khách tự rút
+              </h3>
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-[11px] font-bold border ${
+                  coinSelfWithdrawEnabled
+                    ? 'bg-[#EDF6F0] text-[#1B5E37] border-[#BFD8C6]'
+                    : 'bg-[#FEF2F2] text-[#991B1B] border-[#FECACA]'
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    coinSelfWithdrawEnabled ? 'bg-[#2D8A52]' : 'bg-[#B42318]'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>{coinSelfWithdrawEnabled ? 'Đang mở (ON)' : 'Tạm nghỉ (OFF)'}</span>
+              </span>
+            </div>
+            <p className="text-xs sm:text-sm text-[#4F6357] dark:text-[#C5D6D1] mt-1 leading-relaxed">
+              Hình thức: Shop giao acc Lv59+ có sẵn xu. Khách tự rút xu về acc của mình trong thời hạn quy định. Sau khi rút đủ số xu đã mua, shop thu hồi acc.
+            </p>
+          </div>
+
+          {isAdmin && (
+            <button
+              type="button"
+              disabled={togglingCoinSelfWithdraw}
+              onClick={onToggleCoinSelfWithdraw}
+              className={`inline-flex items-center gap-1.5 px-3.5 h-9 text-xs font-bold rounded-xl border transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 ${
+                coinSelfWithdrawEnabled
+                  ? 'bg-white text-[#991B1B] border-[#FECACA] hover:bg-[#FEE2E2]'
+                  : 'bg-[#1B5E37] text-white border-[#1B5E37] hover:bg-[#14482a]'
+              }`}
+            >
+              <Power className="w-3.5 h-3.5" />
+              <span>
+                {togglingCoinSelfWithdraw
+                  ? 'Đang lưu...'
+                  : coinSelfWithdrawEnabled
+                  ? 'Tắt tự rút (OFF)'
+                  : 'Bật tự rút (ON)'}
+              </span>
+            </button>
+          )}
+        </div>
+
+        <div className="p-4 sm:p-5">
+          {!coinSelfWithdrawEnabled && (
+            <div className="mb-4 p-3 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-xs sm:text-sm text-[#991B1B] font-medium">
+              Danh mục <strong>Coin – Khách tự rút</strong> hiện đang tạm tắt (OFF). Khách hàng không thể đặt mua gói này cho đến khi shop mở lại.
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-5">
+            {selfWithdrawPkgs.map((pkg) => {
+              const qty = getQty(pkg.id);
+              const pkgInStock = pkg.inStock !== false;
+              const canBuy = coinSelfWithdrawEnabled && pkgInStock;
+              const discountPct = normalizeDiscountPercent(pkg.discountPercent);
+              const finalPrice = getDiscountedPrice(pkg.price, discountPct, pkg.discountAmount);
+              return (
+                <div
+                  key={pkg.id}
+                  className="p-4 rounded-xl bg-[#FAF7EF] dark:bg-[#1C2F32] border border-[#EAD28F] dark:border-[#5C4E26] flex flex-col gap-3"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                        <span className="px-2 py-0.5 rounded-md bg-[#FBF3DC] border border-[#EAD28F] text-[#7C5206] font-bold text-[10px] sm:text-[11px]">
+                          Acc Lv59+ có sẵn xu
+                        </span>
+                        {discountPct > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-[#B91C1C] text-white font-price font-bold text-[10px] sm:text-[11px]">
+                            -{formatDiscountPercent(discountPct)}%
+                          </span>
+                        )}
+                        {!pkgInStock && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-slate-200 text-slate-700 font-bold text-[10px] sm:text-[11px]">
+                            Hết hàng
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-sm sm:text-base font-extrabold text-[#1A2820] dark:text-[#EBF2EE] leading-snug">
+                        {pkg.title}
+                      </p>
+                      <p className="text-xs text-[#4F6357] dark:text-[#ADC2BC] mt-0.5">
+                        Thời hạn rút: <strong className="text-[#1B5E37] dark:text-[#63CF92]">{pkg.unitLabel}</strong>
+                      </p>
+                    </div>
+                    <div className="sm:text-right">
+                      <p className="font-price text-lg sm:text-2xl font-extrabold text-[#DC2626] dark:text-[#F87171] tabular-nums">
+                        {formatVND(finalPrice)}
+                      </p>
+                      {discountPct > 0 && (
+                        <p className="font-price text-xs text-[#78857C] line-through tabular-nums">
+                          {formatVND(pkg.price)}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 mt-auto">
+                    <div className="inline-flex items-center justify-between sm:justify-start border border-[#D8E5DA] rounded-xl bg-white">
+                      <button
+                        type="button"
+                        disabled={!canBuy}
+                        aria-label="Giảm số lượng"
+                        onClick={() => setQty(pkg.id, qty - 1)}
+                        className="w-9 h-9 flex items-center justify-center text-[#4F6357] hover:text-[#1A2820] disabled:opacity-40 cursor-pointer"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="w-7 text-center font-mono text-xs sm:text-sm font-semibold tabular-nums text-[#1A2820]">
+                        {qty}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={!canBuy}
+                        aria-label="Tăng số lượng"
+                        onClick={() => setQty(pkg.id, qty + 1)}
+                        className="w-9 h-9 flex items-center justify-center text-[#4F6357] hover:text-[#1A2820] disabled:opacity-40 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5 flex-1">
+                      <button
+                        type="button"
+                        disabled={!canBuy}
+                        onClick={(e) => onAddService(pkg, qty, e.currentTarget)}
+                        className={`inline-flex items-center justify-center gap-1 px-2 h-9 text-xs font-bold rounded-xl border transition-colors whitespace-nowrap ${
+                          canBuy
+                            ? 'bg-[#FBF3DC] text-[#7C5206] border-[#EAD28F] hover:bg-[#FEF3C7] cursor-pointer'
+                            : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                        }`}
+                      >
+                        <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                        <span>{!coinSelfWithdrawEnabled ? 'OFF' : !pkgInStock ? 'Hết' : 'Thêm giỏ'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canBuy}
+                        onClick={(e) => onBuyNowService(pkg, qty, e.currentTarget)}
+                        className={`inline-flex items-center justify-center gap-1 px-2 h-9 text-xs font-bold text-white rounded-xl transition-colors whitespace-nowrap ${
+                          canBuy
+                            ? 'bg-[#1B5E37] hover:bg-[#14482a] shadow-xs cursor-pointer'
+                            : 'bg-[#9CA3AF] cursor-not-allowed'
+                        }`}
+                      >
+                        <Zap className="w-3.5 h-3.5 shrink-0 text-[#F3CE73]" />
+                        <span>{!coinSelfWithdrawEnabled ? 'OFF' : !pkgInStock ? 'Hết' : 'Mua ngay'}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       </div>
     </section>
   );

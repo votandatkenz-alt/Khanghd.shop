@@ -3,17 +3,14 @@ import {
   CheckCircle2,
   Clock,
   ImagePlus,
+  Lock,
   MailCheck,
   MessageCircle,
   Pencil,
   Power,
   Sparkles,
-  Trash2,
   X,
 } from 'lucide-react';
-import { getSupabaseAccessToken } from '../lib/supabaseSdk';
-import { uploadImageToSupabaseStorage } from '../lib/supabaseClient';
-import { compressImageToDataUrl } from '../lib/image';
 import { buildZaloHref, formatVND, SHOP_CONTACT } from '../lib/format';
 import type { DecorServiceConfig, ShopSettings } from '../types/store';
 import { SafeImage } from './SafeImage';
@@ -23,6 +20,7 @@ interface DecorServiceSectionProps {
   shopSettings: ShopSettings;
   isAdmin: boolean;
   onSaveConfig: (next: DecorServiceConfig) => Promise<void>;
+  onOpenAdminImages?: () => void;
 }
 
 export function DecorServiceSection({
@@ -30,20 +28,18 @@ export function DecorServiceSection({
   shopSettings,
   isAdmin,
   onSaveConfig,
+  onOpenAdminImages,
 }: DecorServiceSectionProps) {
   const [editOpen, setEditOpen] = useState(false);
   const [draft, setDraft] = useState<DecorServiceConfig>(config);
   const [priceDraft, setPriceDraft] = useState<string>(String(config.price));
-  const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [toggling, setToggling] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [linkDraft, setLinkDraft] = useState('');
 
   const openEditModal = () => {
     setDraft(config);
     setPriceDraft(config.price > 0 ? String(config.price) : '');
-    setLinkDraft(config.imageUrl.startsWith('http') ? config.imageUrl : '');
     setError(null);
     setEditOpen(true);
   };
@@ -57,48 +53,16 @@ export function DecorServiceSection({
     }
   };
 
-  const handleUploadImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploading(true);
-    setError(null);
-    try {
-      const dataUrl = await compressImageToDataUrl(file, {
-        maxWidth: 1280,
-        maxBytes: 450_000,
-        preferWebP: true,
-      });
-      const idToken = await getSupabaseAccessToken();
-      const { url, usedStorage, storageError } = await uploadImageToSupabaseStorage({
-        firebaseIdToken: idToken,
-        dataUrl,
-        folder: 'site',
-        fileNamePrefix: 'decor-2x1',
-      });
-      setDraft((prev) => ({ ...prev, imageUrl: url }));
-      setLinkDraft(url.startsWith('http') ? url : '');
-      if (!usedStorage && storageError) {
-        setError(`Lưu ý: ảnh đang lưu tạm nội tuyến (${storageError.slice(0, 80)}).`);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể xử lý ảnh này.');
-    } finally {
-      setUploading(false);
-      e.target.value = '';
-    }
-  };
-
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setError(null);
     const digits = priceDraft.replace(/\D/g, '');
     const parsedPrice = digits ? Number(digits) : 0;
-    const cleanImg = draft.imageUrl.trim();
     try {
       await onSaveConfig({
         ...draft,
-        imageUrl: cleanImg,
+        imageUrl: config.imageUrl,
         price: parsedPrice,
         caption: draft.caption.trim() || 'Đồ decor sau khi lấy',
         timeText: draft.timeText.trim() || '5 - 10 phút',
@@ -114,6 +78,7 @@ export function DecorServiceSection({
 
   const zaloHref = buildZaloHref(shopSettings.zalo || SHOP_CONTACT.zalo);
   const facebookHref = SHOP_CONTACT.facebook;
+  const isShopOpen = shopSettings.isOpen !== false;
 
   // Hidden completely for customers when OFF
   if (!config.enabled && !isAdmin) {
@@ -141,7 +106,7 @@ export function DecorServiceSection({
               className="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg text-xs font-bold border border-[#D8E5DA] dark:border-[#325054] bg-white dark:bg-[#1C2F32] text-[#1A2820] dark:text-[#EBF2EE] hover:bg-[#EDF6F0] cursor-pointer"
             >
               <Pencil className="w-3.5 h-3.5" />
-              <span>Tải ảnh / Sửa</span>
+              <span>Sửa thông tin</span>
             </button>
             <button
               type="button"
@@ -183,7 +148,7 @@ export function DecorServiceSection({
                     className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg text-[11px] font-bold border border-[#D8E5DA] dark:border-[#325054] bg-[#FAF7EF] dark:bg-[#1C2F32] text-[#1A2820] dark:text-[#EBF2EE] hover:bg-[#EDF6F0] cursor-pointer"
                   >
                     <Pencil className="w-3.5 h-3.5" />
-                    <span>Tải ảnh / Sửa</span>
+                    <span>Sửa</span>
                   </button>
                   <button
                     type="button"
@@ -206,6 +171,8 @@ export function DecorServiceSection({
                     <SafeImage
                       src={config.imageUrl}
                       alt={config.caption || 'Đồ decor sau khi lấy'}
+                      loading="eager"
+                      fetchPriority="high"
                       className="w-full h-full object-cover"
                     />
                   ) : (
@@ -214,14 +181,14 @@ export function DecorServiceSection({
                       <p className="text-xs sm:text-sm font-bold text-[#1B5E37] dark:text-[#6EE7B7]">
                         Ảnh minh họa tỉ lệ 2:1
                       </p>
-                      {isAdmin && (
+                      {isAdmin && onOpenAdminImages && (
                         <button
                           type="button"
-                          onClick={openEditModal}
+                          onClick={onOpenAdminImages}
                           className="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#16A34A] text-white text-xs font-bold hover:bg-[#15803D] cursor-pointer"
                         >
                           <ImagePlus className="w-3.5 h-3.5" />
-                          <span>Tải ảnh lên ngay</span>
+                          <span>Tải ảnh trong Admin → Hình ảnh</span>
                         </button>
                       )}
                     </div>
@@ -266,25 +233,54 @@ export function DecorServiceSection({
                   </ul>
                 </div>
 
+                {!isShopOpen && (
+                  <div className="rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-3 py-2 text-xs font-semibold text-[#991B1B] flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 shrink-0" />
+                    <span>Shop đang tạm nghỉ (OFF) — tạm ngừng nhận đơn Lấy decor bên đường.</span>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-2 gap-2">
-                  <a
-                    href={zaloHref}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center justify-center gap-1.5 h-10 rounded-xl bg-[#0068FF] hover:bg-[#0056D6] text-white text-xs sm:text-sm font-bold shadow-xs transition-colors"
-                  >
-                    <MessageCircle className="w-4 h-4 shrink-0" />
-                    <span>Đặt qua Zalo</span>
-                  </a>
-                  <a
-                    href={facebookHref}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center justify-center gap-1.5 h-10 rounded-xl bg-[#1B5E37] hover:bg-[#144B2B] text-white text-xs sm:text-sm font-bold shadow-xs transition-colors"
-                  >
-                    <MessageCircle className="w-4 h-4 shrink-0" />
-                    <span>Đặt qua FB</span>
-                  </a>
+                  {isShopOpen ? (
+                    <a
+                      href={zaloHref}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center justify-center gap-1.5 h-10 rounded-xl bg-[#0068FF] hover:bg-[#0056D6] text-white text-xs sm:text-sm font-bold shadow-xs transition-colors"
+                    >
+                      <MessageCircle className="w-4 h-4 shrink-0" />
+                      <span>Đặt qua Zalo</span>
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled
+                      className="inline-flex items-center justify-center gap-1.5 h-10 rounded-xl bg-slate-300 text-slate-600 text-xs sm:text-sm font-bold cursor-not-allowed"
+                    >
+                      <Lock className="w-3.5 h-3.5 shrink-0" />
+                      <span>Zalo (Đã khoá)</span>
+                    </button>
+                  )}
+                  {isShopOpen ? (
+                    <a
+                      href={facebookHref}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center justify-center gap-1.5 h-10 rounded-xl bg-[#1B5E37] hover:bg-[#144B2B] text-white text-xs sm:text-sm font-bold shadow-xs transition-colors"
+                    >
+                      <MessageCircle className="w-4 h-4 shrink-0" />
+                      <span>Đặt qua FB</span>
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled
+                      className="inline-flex items-center justify-center gap-1.5 h-10 rounded-xl bg-slate-300 text-slate-600 text-xs sm:text-sm font-bold cursor-not-allowed"
+                    >
+                      <Lock className="w-3.5 h-3.5 shrink-0" />
+                      <span>FB (Đã khoá)</span>
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -292,7 +288,7 @@ export function DecorServiceSection({
         </div>
       )}
 
-      {/* Admin edit modal for 2:1 image, ON/OFF, price & copy */}
+      {/* Admin edit modal for ON/OFF, price & copy (image managed inside Admin -> Hình ảnh) */}
       {editOpen && isAdmin && (
         <div
           className="fixed inset-0 z-50 bg-[#0F1B1D]/60 backdrop-blur-[2px] flex items-center justify-center p-3"
@@ -334,59 +330,26 @@ export function DecorServiceSection({
               />
             </label>
 
-            <div className="space-y-2">
-              <span className="block font-bold text-[#4F6357] dark:text-[#ADC2BC]">
-                Ảnh tỉ lệ 2:1
-              </span>
-              <div className="aspect-[2/1] w-full rounded-xl overflow-hidden border border-[#D8E5DA] dark:border-[#2F5256] bg-[#FAF7EF] dark:bg-[#1C2F32] flex items-center justify-center">
-                {draft.imageUrl ? (
-                  <SafeImage
-                    src={draft.imageUrl}
-                    alt="Xem trước ảnh decor"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <span className="text-[#526056]">Chưa có ảnh</span>
-                )}
+            <div className="rounded-xl border border-[#BFD8C6] dark:border-[#2E554B] bg-[#EDF6F0] dark:bg-[#1A352F] p-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="text-[#1A2820] dark:text-[#EBF2EE]">
+                <p className="font-bold">Ảnh Decor 2:1 đã chuyển sang Admin → Hình ảnh</p>
+                <p className="text-[11px] text-[#4F6357] dark:text-[#ADC2BC]">
+                  Dùng chung cơ chế nén WebP &amp; lưu Supabase Storage giống ảnh Acc kho để tải nhanh hơn.
+                </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#1B5E37] text-white font-bold cursor-pointer">
+              {onOpenAdminImages && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditOpen(false);
+                    onOpenAdminImages();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#1B5E37] hover:bg-[#144B2B] text-white font-bold cursor-pointer shrink-0"
+                >
                   <ImagePlus className="w-3.5 h-3.5" />
-                  <span>{uploading ? 'Đang tải ảnh...' : 'Tải ảnh 2:1 lên'}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => void handleUploadImage(e)}
-                    className="hidden"
-                  />
-                </label>
-                {draft.imageUrl && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDraft((prev) => ({ ...prev, imageUrl: '' }));
-                      setLinkDraft('');
-                    }}
-                    className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C] font-bold cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Xoá ảnh</span>
-                  </button>
-                )}
-              </div>
-              <input
-                type="url"
-                value={linkDraft}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setLinkDraft(val);
-                  if (!val.trim() || /^https?:\/\//i.test(val.trim())) {
-                    setDraft((prev) => ({ ...prev, imageUrl: val.trim() }));
-                  }
-                }}
-                placeholder="Hoặc dán link ảnh (https://...)"
-                className="w-full px-3 py-2 rounded-lg border border-[#D8E5DA] dark:border-[#325054] bg-white dark:bg-[#1C2F32] text-[#1A2820] dark:text-[#EBF2EE]"
-              />
+                  <span>Quản lý ảnh trong Admin → Hình ảnh</span>
+                </button>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
@@ -452,7 +415,7 @@ export function DecorServiceSection({
               </button>
               <button
                 type="submit"
-                disabled={saving || uploading}
+                disabled={saving}
                 className="px-4 py-2 rounded-lg bg-[#1B5E37] text-white font-bold hover:bg-[#144B2B] cursor-pointer disabled:opacity-60"
               >
                 {saving ? 'Đang lưu...' : 'Lưu thay đổi'}

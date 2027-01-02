@@ -169,11 +169,112 @@ export const DEFAULT_FARM_INFO_LINES = [
   'Thị trấn Lv1 - Ao cá mặc định 2 ao',
 ] as const;
 
-export const DEFAULT_FARM_INFO = DEFAULT_FARM_INFO_LINES.join(' · ');
+export const DEFAULT_FARM_INFO = DEFAULT_FARM_INFO_LINES.map((l) => `• ${l}`).join('\n');
+
+export const GMAIL_STATUS_OPTIONS = [
+  'Chưa có',
+  'Giao Gmail',
+  'Đổi Gmail',
+  'Đăng nhập 15 ngày đổi Gmail',
+] as const;
+
+export const DEFAULT_GMAIL_STATUS: (typeof GMAIL_STATUS_OPTIONS)[number] = 'Chưa có';
+
+export function normalizeGmailStatus(value: unknown): (typeof GMAIL_STATUS_OPTIONS)[number] {
+  const s = typeof value === 'string' ? value.trim() : '';
+  if ((GMAIL_STATUS_OPTIONS as readonly string[]).includes(s)) {
+    return s as (typeof GMAIL_STATUS_OPTIONS)[number];
+  }
+  return DEFAULT_GMAIL_STATUS;
+}
+
+export function getGmailStatusBadgeClass(status: (typeof GMAIL_STATUS_OPTIONS)[number]): string {
+  switch (status) {
+    case 'Giao Gmail':
+      return 'bg-[#DCFCE7] text-[#14532D] border-[#86EFAC] dark:bg-[#173A2B] dark:text-[#86EFAC] dark:border-[#245940]';
+    case 'Đổi Gmail':
+      return 'bg-[#DBEAFE] text-[#1E3A8A] border-[#93C5FD] dark:bg-[#172B47] dark:text-[#93C5FD] dark:border-[#264673]';
+    case 'Đăng nhập 15 ngày đổi Gmail':
+      return 'bg-[#FEF3C7] text-[#92400E] border-[#FCD34D] dark:bg-[#3A2E14] dark:text-[#FCD34D] dark:border-[#634E1E]';
+    case 'Chưa có':
+    default:
+      return 'bg-[#F3F4F6] text-[#4B5563] border-[#D1D5DB] dark:bg-[#233235] dark:text-[#B6C7C2] dark:border-[#364D52]';
+  }
+}
+
+export function stripLeadingBullet(line: string): string {
+  return line.replace(/^(?:[•]\s*)+/, '').trim();
+}
+
+export function parseFarmInfoLines(raw?: string | null): string[] {
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  if (!text) return [...DEFAULT_FARM_INFO_LINES];
+  const parts = text.includes('\n') ? text.split(/\r?\n/) : text.split('·');
+  const cleaned = parts.map((p) => stripLeadingBullet(p)).filter(Boolean);
+  return cleaned.length > 0 ? cleaned : [...DEFAULT_FARM_INFO_LINES];
+}
+
+export function formatFarmInfoForEdit(raw?: string | null): string {
+  const lines = parseFarmInfoLines(raw);
+  return lines.map((line) => `• ${line}`).join('\n');
+}
+
+export function normalizeBulletText(raw?: string | null): string {
+  const text = typeof raw === 'string' ? raw : '';
+  if (!text.trim()) return '';
+  return text
+    .split(/\r?\n/)
+    .map((line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return '';
+      if (/^•/.test(trimmed)) {
+        return `• ${stripLeadingBullet(trimmed)}`;
+      }
+      return trimmed;
+    })
+    .join('\n')
+    .trim();
+}
+
+export function handleBulletTextareaEnter(
+  e: {
+    key: string;
+    shiftKey?: boolean;
+    nativeEvent?: { isComposing?: boolean };
+    preventDefault: () => void;
+    currentTarget: HTMLTextAreaElement;
+  },
+  currentValue: string,
+  onChange: (nextValue: string) => void
+): void {
+  if (e.key !== 'Enter' || e.nativeEvent?.isComposing) return;
+  e.preventDefault();
+  const el = e.currentTarget;
+  const start = el.selectionStart ?? currentValue.length;
+  const end = el.selectionEnd ?? currentValue.length;
+  const before = currentValue.slice(0, start);
+  const after = currentValue.slice(end);
+  const nextLineAlreadyBulleted = /^\s*•\s*/.test(after);
+  const insertion = nextLineAlreadyBulleted ? '\n' : '\n• ';
+  const nextValue = `${before}${insertion}${after}`;
+  const nextCursor = start + insertion.length;
+  onChange(nextValue);
+  window.requestAnimationFrame(() => {
+    el.selectionStart = nextCursor;
+    el.selectionEnd = nextCursor;
+  });
+}
 
 export const DEFAULT_BRAND_AVATAR_URL = '/assets/aistudio/Tom_50282cf1.webp';
 export const DEFAULT_HERO_SUBTITLE =
   'Shop giao hàng thủ công không có Bot/Auto. Đơn hàng xử lý chậm nếu có sai sót, thắc mắc vui lòng liên hệ qua Zalo/ Facebook để được hỗ trợ sớm nhất nhennn...';
+
+export function isCoinSelfWithdrawService(pkg: { code?: string; title?: string }): boolean {
+  const code = (pkg.code ?? '').trim().toUpperCase();
+  if (code.startsWith('COIN-SELF-')) return true;
+  const title = (pkg.title ?? '').toLowerCase();
+  return title.includes('tự rút');
+}
 
 export const DEFAULT_ANNOUNCEMENT_TEXT =
   'Chào mừng bạn đến với Tom Shop! Hỗ trợ nhanh qua Zalo & Facebook · Nâng kho Barn, Silo & Mở đất từ 7h sáng đến 22h tối mỗi ngày!';

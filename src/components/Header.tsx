@@ -49,19 +49,19 @@ export function Header({
       <div className="h-[3px] w-full bg-gradient-to-r from-[#1B5E37] via-[#E5A922] via-55% to-[#2D8A52]" />
       <div className="max-w-6xl mx-auto px-3.5 sm:px-6 h-[60px] sm:h-16 flex items-center justify-between gap-2 sm:gap-6 min-w-0">
         {/* Zone 1: Brand wordmark */}
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-1 min-w-0">
           <button
             type="button"
             onClick={() => handleNav(() => onNavigateSection('top'))}
-            className="inline-flex items-center gap-1.5 min-w-0 cursor-pointer hover:opacity-90 transition-opacity text-left py-1"
+            className="inline-flex items-center gap-0.5 min-w-0 cursor-pointer hover:opacity-95 transition-opacity text-left py-0.5"
           >
-            <span className="font-display text-[17px] sm:text-xl font-extrabold leading-normal py-0.5 brand-shimmer truncate min-w-0">
+            <span className="font-display text-[20px] sm:text-[24px] font-extrabold tracking-tight leading-normal py-0.5 brand-shimmer truncate min-w-0">
               {brand}
             </span>
             <img
               src={avatarUrl || DEFAULT_BRAND_AVATAR_URL}
               alt={brand}
-              className="w-8 h-8 sm:w-9 sm:h-9 object-contain animate-tom-sway shrink-0 select-none pointer-events-none"
+              className="w-10 h-10 sm:w-12 sm:h-12 -ml-0.5 object-contain animate-tom-sway shrink-0 select-none pointer-events-none"
             />
           </button>
         </div>

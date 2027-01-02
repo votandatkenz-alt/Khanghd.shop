@@ -19,6 +19,7 @@ import {
 import { compressImageToDataUrl } from '../lib/image';
 import { uploadImageToSupabaseStorage } from '../lib/supabaseClient';
 import type {
+  DecorServiceConfig,
   HayDayAccount,
   ServicePackage,
   SiteImageKey,
@@ -26,15 +27,17 @@ import type {
 } from '../types/store';
 import { SafeImage } from './SafeImage';
 
-type ImageSection = 'site' | 'accounts' | 'services';
+type ImageSection = 'site' | 'accounts' | 'services' | 'decor';
 
 interface AdminImagesTabProps {
   siteImages: SiteImageMap;
   siteAvatarUrl?: string;
+  decorConfig?: DecorServiceConfig;
   accounts: HayDayAccount[];
   services: ServicePackage[];
   onImagesChanged: (next: SiteImageMap) => void;
   onSiteAvatarChanged?: (url: string) => void;
+  onSaveDecorConfig?: (next: DecorServiceConfig) => Promise<void>;
   onRefreshCatalog: () => Promise<void>;
   onNotice: (msg: string) => void;
   onError: (msg: string) => void;
@@ -43,10 +46,12 @@ interface AdminImagesTabProps {
 export function AdminImagesTab({
   siteImages,
   siteAvatarUrl,
+  decorConfig,
   accounts,
   services,
   onImagesChanged,
   onSiteAvatarChanged,
+  onSaveDecorConfig,
   onRefreshCatalog,
   onNotice,
   onError,
@@ -373,11 +378,11 @@ export function AdminImagesTab({
       setUrlDrafts((prev) => ({ ...prev, [`svc:${svc.id}`]: '' }));
       onNotice(
         usedStorage
-          ? `Đã tải ảnh WebP cho gói ${svc.code} lên Supabase Storage.`
-          : `Đã cập nhật ảnh cho gói ${svc.code}.`
+          ? `Đã tải ảnh WebP cho gói ${svc.category === 'food' ? svc.title : svc.code} lên Supabase Storage.`
+          : `Đã cập nhật ảnh cho gói ${svc.category === 'food' ? svc.title : svc.code}.`
       );
     } catch (err) {
-      onError(err instanceof Error ? err.message : `Không thể tải ảnh cho gói ${svc.code}.`);
+      onError(err instanceof Error ? err.message : `Không thể tải ảnh cho gói ${svc.category === 'food' ? svc.title : svc.code}.`);
     } finally {
       setBusyId(null);
       e.target.value = '';
@@ -396,7 +401,7 @@ export function AdminImagesTab({
       await updateServiceQuickFields(svc.id, { imageUrl: raw });
       setUrlDrafts((prev) => ({ ...prev, [draftKey]: '' }));
       await onRefreshCatalog();
-      onNotice(`Đã lưu link ảnh cho gói ${svc.code}.`);
+      onNotice(`Đã lưu link ảnh cho gói ${svc.category === 'food' ? svc.title : svc.code}.`);
     } catch {
       onError('Không thể lưu link ảnh gói lúc này.');
     } finally {
@@ -409,9 +414,76 @@ export function AdminImagesTab({
     try {
       await updateServiceQuickFields(svc.id, { imageUrl: null });
       await onRefreshCatalog();
-      onNotice(`Đã xóa ảnh riêng của gói ${svc.code}.`);
+      onNotice(`Đã xóa ảnh riêng của gói ${svc.category === 'food' ? svc.title : svc.code}.`);
     } catch {
       onError('Không thể xóa ảnh gói lúc này.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDecorUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !decorConfig || !onSaveDecorConfig) return;
+    setBusyId('decor:main');
+    try {
+      const dataUrl = await compressImageToDataUrl(file, {
+        maxWidth: 1280,
+        maxBytes: 450_000,
+        preferWebP: true,
+      });
+      const idToken = await getSupabaseAccessToken();
+      const { url: finalUrl, usedStorage, storageError } = await uploadImageToSupabaseStorage({
+        firebaseIdToken: idToken,
+        dataUrl,
+        folder: 'site',
+        fileNamePrefix: 'decor-2x1',
+      });
+      await onSaveDecorConfig({ ...decorConfig, imageUrl: finalUrl });
+      setUrlDrafts((prev) => ({ ...prev, 'decor:main': '' }));
+      onNotice(
+        usedStorage
+          ? 'Đã tải ảnh Decor (2:1) lên Supabase Storage (nén WebP nhẹ, tải nhanh).'
+          : storageError
+          ? `Đã lưu ảnh Decor tạm nội tuyến (${storageError.slice(0, 60)}).`
+          : 'Đã cập nhật ảnh Decor bên đường.'
+      );
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Không thể xử lý ảnh Decor.');
+    } finally {
+      setBusyId(null);
+      e.target.value = '';
+    }
+  };
+
+  const handleDecorSaveUrl = async () => {
+    if (!decorConfig || !onSaveDecorConfig) return;
+    const raw = (urlDrafts['decor:main'] ?? '').trim();
+    if (!raw || !/^https?:\/\//i.test(raw)) {
+      onError('Vui lòng dán link ảnh bắt đầu bằng https:// hoặc http://');
+      return;
+    }
+    setBusyId('decor:main');
+    try {
+      await onSaveDecorConfig({ ...decorConfig, imageUrl: raw });
+      setUrlDrafts((prev) => ({ ...prev, 'decor:main': '' }));
+      onNotice('Đã lưu link ảnh Decor bên đường.');
+    } catch {
+      onError('Không thể lưu link ảnh Decor lúc này.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDecorRemove = async () => {
+    if (!decorConfig || !onSaveDecorConfig) return;
+    setBusyId('decor:main');
+    try {
+      await onSaveDecorConfig({ ...decorConfig, imageUrl: '' });
+      setUrlDrafts((prev) => ({ ...prev, 'decor:main': '' }));
+      onNotice('Đã xoá ảnh Decor bên đường.');
+    } catch {
+      onError('Không thể xoá ảnh Decor lúc này.');
     } finally {
       setBusyId(null);
     }
@@ -425,7 +497,7 @@ export function AdminImagesTab({
             Quản lý tập trung toàn bộ ảnh (tự nén WebP 300–450KB lên Supabase Storage)
           </p>
           <p className="text-[11px] font-semibold text-[#526056]">
-            {stats.accDone}/{stats.accTotal} acc có ảnh · {stats.svcDone}/{stats.svcTotal} gói có ảnh · {stats.siteDone}/{stats.siteTotal} biểu tượng gói
+            {stats.accDone}/{stats.accTotal} acc có ảnh · {stats.svcDone}/{stats.svcTotal} gói có ảnh · {stats.siteDone}/{stats.siteTotal} biểu tượng gói · {decorConfig?.imageUrl?.trim() ? '1/1' : '0/1'} Decor
           </p>
         </div>
 
@@ -434,6 +506,7 @@ export function AdminImagesTab({
             {(
               [
                 { id: 'accounts', label: `Ảnh Acc kho (${stats.accDone}/${stats.accTotal})` },
+                { id: 'decor', label: `Ảnh Decor (${decorConfig?.imageUrl?.trim() ? '1/1' : '0/1'})` },
                 { id: 'services', label: `Ảnh Gói dịch vụ (${stats.svcDone}/${stats.svcTotal})` },
                 { id: 'site', label: `Giao diện & Avatar (${stats.siteDone}/${stats.siteTotal})` },
               ] as const
@@ -453,7 +526,7 @@ export function AdminImagesTab({
             ))}
           </div>
 
-          {section !== 'site' && (
+          {section !== 'site' && section !== 'decor' && (
             <div className="flex flex-wrap items-center gap-2">
               <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-[#DCE7DF] cursor-pointer select-none font-semibold text-[#18241C]">
                 <input
@@ -630,11 +703,13 @@ export function AdminImagesTab({
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="text-sm font-bold text-[#18241C] truncate">
-                        <span className="font-mono text-[#1E6B43] mr-1.5">{svc.code}</span>
+                        {svc.category !== 'food' && (
+                          <span className="font-mono text-[#1E6B43] mr-1.5">{svc.code}</span>
+                        )}
                         {svc.title}
                       </p>
                       <p className="text-[11px] text-[#526056]">
-                        {getServiceCategoryLabel(svc.category)} · {svc.unitLabel}
+                        {getServiceCategoryLabel(svc.category, svc.code)} · {svc.unitLabel}
                       </p>
                     </div>
                     <span
@@ -651,7 +726,7 @@ export function AdminImagesTab({
                       <SafeImage
                         src={svc.imageUrl}
                         alt={svc.title}
-                        fallbackLabel={svc.code}
+                        fallbackLabel={svc.category === 'food' ? svc.title : svc.code}
                         className="w-full h-full object-contain p-2"
                       />
                     ) : (
@@ -901,6 +976,94 @@ export function AdminImagesTab({
               </div>
             );
           })}
+          </div>
+        </div>
+      )}
+      {/* SECTION 4: DECOR 2:1 IMAGE */}
+      {section === 'decor' && (
+        <div className="max-w-2xl rounded-xl border border-[#DCE7DF] bg-[#F7F8F5] p-4 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-sm font-extrabold text-[#18241C]">
+                Ảnh Decor bên đường (Tỉ lệ 2:1)
+              </p>
+              <p className="text-[11px] text-[#526056] mt-0.5">
+                Tự nén WebP nhẹ và lưu trên Supabase Storage giống ảnh Acc kho để khách mở web thấy nhanh, ổn định.
+              </p>
+            </div>
+            <span
+              className={`px-2 py-0.5 rounded-md text-[11px] font-bold border ${
+                decorConfig?.imageUrl?.trim()
+                  ? 'bg-[#E8F3EC] text-[#1E6B43] border-[#BFD8C6]'
+                  : 'bg-[#FEF3C7] text-[#92400E] border-[#FDE68A]'
+              }`}
+            >
+              {decorConfig?.imageUrl?.trim() ? 'Đã có ảnh' : 'Chưa có ảnh'}
+            </span>
+          </div>
+
+          <div className="aspect-[2/1] w-full rounded-xl overflow-hidden border border-[#E2E6DF] bg-white flex items-center justify-center">
+            {decorConfig?.imageUrl?.trim() ? (
+              <SafeImage
+                src={decorConfig.imageUrl}
+                alt={decorConfig.caption || 'Ảnh Decor bên đường'}
+                loading="eager"
+                fetchPriority="high"
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <span className="text-xs text-[#526056] px-4 text-center">
+                Chưa có ảnh Decor (hãy tải ảnh tỉ lệ 2:1 lên hoặc dán link bên dưới).
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#1E6B43] rounded-lg hover:bg-[#175535] cursor-pointer">
+              <ImagePlus className="w-3.5 h-3.5" />
+              <span>{busyId === 'decor:main' ? 'Đang tải & nén WebP...' : 'Tải ảnh Decor 2:1 từ máy'}</span>
+              <input
+                type="file"
+                accept="image/*"
+                disabled={busyId === 'decor:main' || !onSaveDecorConfig}
+                onChange={(e) => void handleDecorUpload(e)}
+                className="hidden"
+              />
+            </label>
+
+            {decorConfig?.imageUrl?.trim() && (
+              <button
+                type="button"
+                disabled={busyId === 'decor:main' || !onSaveDecorConfig}
+                onClick={() => void handleDecorRemove()}
+                className="inline-flex items-center gap-1 px-3 py-2 text-xs font-bold text-[#991B1B] bg-white border border-[#FECACA] rounded-lg hover:bg-[#FEE2E2] cursor-pointer disabled:opacity-60"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Xoá ảnh</span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <input
+              type="url"
+              value={urlDrafts['decor:main'] ?? ''}
+              disabled={busyId === 'decor:main' || !onSaveDecorConfig}
+              onChange={(e) =>
+                setUrlDrafts((prev) => ({ ...prev, 'decor:main': e.target.value }))
+              }
+              placeholder="Hoặc dán link ảnh (https://...)"
+              className="flex-1 min-w-0 px-3 py-2 text-xs bg-white border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#1E6B43]"
+            />
+            <button
+              type="button"
+              disabled={busyId === 'decor:main' || !(urlDrafts['decor:main'] ?? '').trim() || !onSaveDecorConfig}
+              onClick={() => void handleDecorSaveUrl()}
+              className="inline-flex items-center gap-1 px-3.5 py-2 text-xs font-bold text-white bg-[#18241C] rounded-lg hover:bg-[#1E6B43] disabled:opacity-40 cursor-pointer shrink-0"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>Lưu link</span>
+            </button>
           </div>
         </div>
       )}

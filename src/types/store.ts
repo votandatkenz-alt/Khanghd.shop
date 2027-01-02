@@ -30,6 +30,11 @@ export type ChatSenderRole = 'customer' | 'admin';
 export type ChatMessageType = 'text' | 'payment_bill' | 'delivery_choice' | 'stock_ready' | 'system';
 export type ChatOrderKind = '' | 'kho_co_do' | 'kho_trong' | 'service';
 export type DeliveryChoice = '' | 'token' | 'gmail';
+export type GmailStatus =
+  | 'Chưa có'
+  | 'Giao Gmail'
+  | 'Đổi Gmail'
+  | 'Đăng nhập 15 ngày đổi Gmail';
 
 export interface HayDayAccount {
   id: string;
@@ -51,6 +56,7 @@ export interface HayDayAccount {
   imageUrls?: string[];
   highlights: string;
   supercellStatus: string;
+  gmailStatus?: GmailStatus;
   discountPercent?: number;
   discountAmount?: number;
   stockCount?: number;
@@ -65,6 +71,25 @@ export interface HayDayAccount {
   createdAt?: unknown;
   updatedAt?: unknown;
   source?: 'firestore' | 'template';
+}
+
+export type MachineGroup = 'food' | 'jewelry' | 'smelter' | 'ingredients';
+
+export interface MachineProductItem {
+  id: string;
+  name: string;
+  imageUrl?: string;
+}
+
+export interface ProductionMachine {
+  id: string;
+  nameVi: string;
+  nameEn: string;
+  imageUrl: string;
+  group: MachineGroup;
+  unlockLevel?: number;
+  products: MachineProductItem[];
+  active: boolean;
 }
 
 export interface ServicePackage {
@@ -83,6 +108,7 @@ export interface ServicePackage {
   discountPercent?: number;
   discountAmount?: number;
   imageUrl?: string;
+  machineId?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
   source?: 'firestore' | 'template';

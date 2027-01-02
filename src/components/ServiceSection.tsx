@@ -362,9 +362,11 @@ export function ServiceSection({
                     <h3 className="text-base font-bold text-[#1A2820] dark:text-[#EBF2EE] leading-snug">
                       {track.title}
                     </h3>
-                    <p className="text-xs text-[#4F6357] dark:text-[#ADC2BC] mt-0.5 truncate">
-                      {track.materialsList}
-                    </p>
+                    {(selectedPkg.materialsSummary ?? '').trim() && (
+                      <p className="text-xs text-[#4F6357] dark:text-[#ADC2BC] mt-0.5 truncate">
+                        {(selectedPkg.materialsSummary ?? '').trim()}
+                      </p>
+                    )}
                   </div>
                 </div>
 

@@ -1,15 +1,18 @@
 import { TEMPLATE_ACCOUNTS, TEMPLATE_SERVICES } from '../data/catalog';
+import { DEFAULT_PRODUCTION_MACHINES, mergeMachinesWithDefaults } from '../data/machines';
 import {
   addDays,
   calcExactDiscountPercent,
   DEFAULT_ANNOUNCEMENT_TEXT,
   DEFAULT_BRAND_AVATAR_URL,
+  DEFAULT_GMAIL_STATUS,
   DEFAULT_HERO_SUBTITLE,
   formatDateShort,
   getInclusiveEndDate,
   getServiceDurationDays,
   getVietnamToday,
   normalizeFarmTag,
+  normalizeGmailStatus,
   parseDateShort,
   SHOP_CONTACT,
   toFarmTagKey,
@@ -25,12 +28,14 @@ import type {
   ChatThread,
   DecorServiceConfig,
   EmptyBarnOrderStage,
+  GmailStatus,
   HayDayAccount,
   OrderLookupRecord,
   OrderRecord,
   OrderStatus,
   OrderType,
   PaymentMethod,
+  ProductionMachine,
   SeasonTheme,
   ServiceCategory,
   ServicePackage,
@@ -328,10 +333,15 @@ const SERVICE_COLS =
   'id,code,category,title,description,unit_label,price,eta_text,materials_summary,active,sort_order,in_stock,discount_percent,image_url';
 
 const EXACT_DISCOUNT_KEY = '__exact_discounts__';
+const GMAIL_STATUS_KEY = '__account_gmail_statuses__';
 const DECOR_CONFIG_KEY = '__decor_service_config__';
 const HERO_SUBTITLE_KEY = '__hero_subtitle__';
 const SITE_AVATAR_KEY = '__site_avatar__';
+const COIN_SELF_WITHDRAW_KEY = '__coin_self_withdraw_enabled__';
+const PRODUCTION_MACHINES_KEY = '__production_machines__';
+const SERVICE_MACHINE_MAP_KEY = '__service_machine_map__';
 let exactDiscountCache: { data: Record<string, number>; ts: number } | null = null;
+let gmailStatusCache: { data: Record<string, GmailStatus>; ts: number } | null = null;
 
 export const DEFAULT_DECOR_CONFIG: DecorServiceConfig = {
   enabled: true,
@@ -418,27 +428,106 @@ async function saveExactDiscountEntry(
   }
 }
 
+async function fetchGmailStatusMap(
+  sb: ReturnType<typeof requireSupabase>,
+  forceRefresh = false
+): Promise<Record<string, GmailStatus>> {
+  if (!forceRefresh && gmailStatusCache && Date.now() - gmailStatusCache.ts < 60_000) {
+    return gmailStatusCache.data;
+  }
+  try {
+    const { data, error } = await sb
+      .from('site_images')
+      .select('image_url')
+      .eq('image_key', GMAIL_STATUS_KEY)
+      .maybeSingle();
+    if (error || !data?.image_url) {
+      gmailStatusCache = { data: {}, ts: Date.now() };
+      return {};
+    }
+    const parsed = JSON.parse(String(data.image_url)) as Record<string, unknown>;
+    const clean: Record<string, GmailStatus> = {};
+    if (parsed && typeof parsed === 'object') {
+      for (const [k, v] of Object.entries(parsed)) {
+        if (k) clean[k] = normalizeGmailStatus(v);
+      }
+    }
+    gmailStatusCache = { data: clean, ts: Date.now() };
+    return clean;
+  } catch {
+    return gmailStatusCache?.data ?? {};
+  }
+}
+
+async function saveAccountGmailStatusEntry(
+  sb: ReturnType<typeof requireSupabase>,
+  id: string,
+  gmailStatus: GmailStatus | null
+): Promise<void> {
+  const current = { ...(await fetchGmailStatusMap(sb, true)) };
+  if (gmailStatus === null) {
+    delete current[id];
+  } else {
+    current[id] = normalizeGmailStatus(gmailStatus);
+  }
+  const { error } = await sb.from('site_images').upsert(
+    {
+      image_key: GMAIL_STATUS_KEY,
+      image_url: JSON.stringify(current),
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'image_key' }
+  );
+  if (error) throw new Error(error.message);
+  gmailStatusCache = { data: current, ts: Date.now() };
+}
+
+export async function updateAccountGmailStatus(
+  id: string,
+  gmailStatus: GmailStatus
+): Promise<GmailStatus> {
+  const clean = normalizeGmailStatus(gmailStatus);
+  if (!isSupabaseClientConfigured()) {
+    invalidateSupabaseCache('accounts');
+    return clean;
+  }
+  const sb = requireSupabase();
+  await saveAccountGmailStatusEntry(sb, id, clean);
+  invalidateSupabaseCache('accounts');
+  return clean;
+}
+
 export async function fetchAccounts(forceRefresh = false): Promise<HayDayAccount[]> {
-  if (!isSupabaseClientConfigured()) return TEMPLATE_ACCOUNTS;
+  if (!isSupabaseClientConfigured()) {
+    return TEMPLATE_ACCOUNTS.map((a) => ({
+      ...a,
+      gmailStatus: normalizeGmailStatus(a.gmailStatus),
+    }));
+  }
   if (!forceRefresh) {
     const cached = readCache<HayDayAccount[]>('accounts');
     if (cached && cached.length > 0) return cached;
   }
   return dedupe('accounts', async () => {
     const sb = requireSupabase();
-    const [{ data, error }, exactMap] = await Promise.all([
+    const [{ data, error }, exactMap, gmailMap] = await Promise.all([
       sb
         .from('accounts')
         .select(ACCOUNT_COLS)
         .order('created_at', { ascending: false })
         .limit(200),
       fetchExactDiscountMap(sb, forceRefresh),
+      fetchGmailStatusMap(sb, forceRefresh),
     ]);
     if (error) throw new Error(error.message);
     const list = (data ?? []).map((r) => {
       const acc = mapAccount(r as Record<string, unknown>);
       const merged = applyExactDiscount(acc.id, acc.price, acc.discountPercent ?? 0, exactMap);
-      return { ...acc, ...merged };
+      return {
+        ...acc,
+        ...merged,
+        gmailStatus: normalizeGmailStatus(gmailMap[acc.id] ?? DEFAULT_GMAIL_STATUS),
+      };
     });
     if (list.length > 0) writeCache('accounts', list);
     return list;
@@ -599,6 +688,7 @@ export interface UpsertAccountInput {
   stockCount?: number;
   highlights: string;
   supercellStatus: string;
+  gmailStatus?: GmailStatus;
 }
 
 export async function saveAccount(input: UpsertAccountInput): Promise<void> {
@@ -662,6 +752,7 @@ export async function saveAccount(input: UpsertAccountInput): Promise<void> {
       ? Math.round((input.price * cleanPct) / 100)
       : 0
   );
+  await saveAccountGmailStatusEntry(sb, id, normalizeGmailStatus(input.gmailStatus));
   invalidateSupabaseCache('accounts');
 }
 
@@ -680,6 +771,7 @@ export async function updateAccountQuickFields(
     hasLockWarranty58?: boolean;
     imageUrl?: string | null;
     imageUrls?: string[];
+    gmailStatus?: GmailStatus;
   }
 ): Promise<void> {
   const sb = requireSupabase();
@@ -723,6 +815,9 @@ export async function updateAccountQuickFields(
   } else if (patch.discountPercent !== undefined && patch.discountPercent <= 0) {
     await saveExactDiscountEntry(sb, id, 0);
   }
+  if (patch.gmailStatus !== undefined) {
+    await saveAccountGmailStatusEntry(sb, id, normalizeGmailStatus(patch.gmailStatus));
+  }
   invalidateSupabaseCache('accounts');
 }
 
@@ -730,6 +825,7 @@ export async function removeAccount(id: string): Promise<void> {
   const sb = requireSupabase();
   const { error } = await sb.from('accounts').delete().eq('id', id);
   if (error) throw new Error(error.message);
+  await saveAccountGmailStatusEntry(sb, id, null).catch(() => {});
   invalidateSupabaseCache('accounts');
 }
 
@@ -751,7 +847,7 @@ export interface UpsertServiceInput {
   sortOrder: number;
 }
 
-export async function saveServicePackage(input: UpsertServiceInput): Promise<void> {
+export async function saveServicePackage(input: UpsertServiceInput): Promise<string> {
   const sb = requireSupabase();
   const id = input.id || `svc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const cleanPct = Math.max(0, Math.min(95, Math.round((input.discountPercent ?? 0) * 10000) / 10000));
@@ -789,6 +885,7 @@ export async function saveServicePackage(input: UpsertServiceInput): Promise<voi
       : 0
   );
   invalidateSupabaseCache('services');
+  return id;
 }
 
 export async function updateServiceQuickFields(
@@ -925,9 +1022,13 @@ export async function fetchSiteImages(forceRefresh = false): Promise<SiteImageMa
         row.image_key &&
         row.image_url &&
         row.image_key !== EXACT_DISCOUNT_KEY &&
+        row.image_key !== GMAIL_STATUS_KEY &&
         row.image_key !== DECOR_CONFIG_KEY &&
         row.image_key !== HERO_SUBTITLE_KEY &&
-        row.image_key !== SITE_AVATAR_KEY
+        row.image_key !== SITE_AVATAR_KEY &&
+        row.image_key !== COIN_SELF_WITHDRAW_KEY &&
+        row.image_key !== PRODUCTION_MACHINES_KEY &&
+        row.image_key !== SERVICE_MACHINE_MAP_KEY
       ) {
         map[row.image_key as SiteImageKey] = String(row.image_url);
       }
@@ -987,6 +1088,11 @@ export async function fetchDecorServiceConfig(forceRefresh = false): Promise<Dec
           : DEFAULT_DECOR_CONFIG.requirementText,
     };
     writeCache(cacheKey, merged);
+    try {
+      window.localStorage.setItem('khanghd_decor_config_v1', JSON.stringify(merged));
+    } catch {
+      // ignore storage quota errors
+    }
     return merged;
   } catch {
     return DEFAULT_DECOR_CONFIG;
@@ -1132,6 +1238,221 @@ export async function saveSiteAvatar(url: string): Promise<string> {
     // ignore
   }
   return clean;
+}
+
+export async function fetchCoinSelfWithdrawEnabled(forceRefresh = false): Promise<boolean> {
+  if (!isSupabaseClientConfigured()) {
+    try {
+      const local = window.localStorage.getItem('khanghd_coin_self_withdraw_v1');
+      if (local === '0') return false;
+    } catch {
+      // ignore
+    }
+    return true;
+  }
+  const cacheKey = 'coin_self_withdraw_enabled';
+  if (!forceRefresh) {
+    const cached = readCache<boolean>(cacheKey);
+    if (typeof cached === 'boolean') return cached;
+  }
+  const sb = requireSupabase();
+  try {
+    const { data, error } = await sb
+      .from('site_images')
+      .select('image_url')
+      .eq('image_key', COIN_SELF_WITHDRAW_KEY)
+      .maybeSingle();
+    if (error || !data?.image_url) return true;
+    const enabled = String(data.image_url).trim() !== '0';
+    writeCache(cacheKey, enabled);
+    return enabled;
+  } catch {
+    return true;
+  }
+}
+
+export async function saveCoinSelfWithdrawEnabled(enabled: boolean): Promise<boolean> {
+  try {
+    window.localStorage.setItem('khanghd_coin_self_withdraw_v1', enabled ? '1' : '0');
+  } catch {
+    // ignore
+  }
+  if (!isSupabaseClientConfigured()) return enabled;
+  const sb = requireSupabase();
+  const { error } = await sb.from('site_images').upsert(
+    {
+      image_key: COIN_SELF_WITHDRAW_KEY,
+      image_url: enabled ? '1' : '0',
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'image_key' }
+  );
+  if (error) throw new Error(error.message);
+  writeCache('coin_self_withdraw_enabled', enabled);
+  return enabled;
+}
+
+export async function fetchProductionMachines(
+  forceRefresh = false
+): Promise<ProductionMachine[]> {
+  const readLocal = (): ProductionMachine[] => {
+    try {
+      const raw = window.localStorage.getItem('khanghd_machines_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as ProductionMachine[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return mergeMachinesWithDefaults(parsed);
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return mergeMachinesWithDefaults(DEFAULT_PRODUCTION_MACHINES);
+  };
+
+  if (!isSupabaseClientConfigured()) {
+    return readLocal();
+  }
+  const cacheKey = 'production_machines';
+  if (!forceRefresh) {
+    const cached = readCache<ProductionMachine[]>(cacheKey);
+    if (cached && cached.length > 0) return mergeMachinesWithDefaults(cached);
+  }
+  const sb = requireSupabase();
+  try {
+    const { data, error } = await sb
+      .from('site_images')
+      .select('image_url')
+      .eq('image_key', PRODUCTION_MACHINES_KEY)
+      .maybeSingle();
+    if (error || !data?.image_url) {
+      return readLocal();
+    }
+    const parsed = JSON.parse(String(data.image_url)) as ProductionMachine[];
+    const merged = mergeMachinesWithDefaults(Array.isArray(parsed) ? parsed : []);
+    writeCache(cacheKey, merged);
+    try {
+      window.localStorage.setItem('khanghd_machines_v1', JSON.stringify(merged));
+    } catch {
+      // ignore quota overflow
+    }
+    return merged;
+  } catch {
+    return readLocal();
+  }
+}
+
+export async function saveProductionMachines(
+  machines: ProductionMachine[]
+): Promise<ProductionMachine[]> {
+  const normalized = mergeMachinesWithDefaults(machines);
+  try {
+    window.localStorage.setItem('khanghd_machines_v1', JSON.stringify(normalized));
+  } catch {
+    // ignore quota overflow
+  }
+  if (!isSupabaseClientConfigured()) return normalized;
+  const sb = requireSupabase();
+  const { error } = await sb.from('site_images').upsert(
+    {
+      image_key: PRODUCTION_MACHINES_KEY,
+      image_url: JSON.stringify(normalized),
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'image_key' }
+  );
+  if (error) throw new Error(error.message);
+  writeCache('production_machines', normalized);
+  return normalized;
+}
+
+export async function fetchServiceMachineMap(
+  forceRefresh = false
+): Promise<Record<string, string>> {
+  const readLocal = (): Record<string, string> => {
+    try {
+      const raw = window.localStorage.getItem('khanghd_service_machine_map_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<string, unknown>;
+        if (parsed && typeof parsed === 'object') {
+          const clean: Record<string, string> = {};
+          for (const [k, v] of Object.entries(parsed)) {
+            if (k && typeof v === 'string') clean[k] = v.trim();
+          }
+          return clean;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return {};
+  };
+
+  if (!isSupabaseClientConfigured()) {
+    return readLocal();
+  }
+  const cacheKey = 'service_machine_map';
+  if (!forceRefresh) {
+    const cached = readCache<Record<string, string>>(cacheKey);
+    if (cached && typeof cached === 'object') return cached;
+  }
+  const sb = requireSupabase();
+  try {
+    const { data, error } = await sb
+      .from('site_images')
+      .select('image_url')
+      .eq('image_key', SERVICE_MACHINE_MAP_KEY)
+      .maybeSingle();
+    if (error || !data?.image_url) {
+      return readLocal();
+    }
+    const parsed = JSON.parse(String(data.image_url)) as Record<string, unknown>;
+    const clean: Record<string, string> = {};
+    if (parsed && typeof parsed === 'object') {
+      for (const [k, v] of Object.entries(parsed)) {
+        if (k && typeof v === 'string') clean[k] = v.trim();
+      }
+    }
+    writeCache(cacheKey, clean);
+    try {
+      window.localStorage.setItem('khanghd_service_machine_map_v1', JSON.stringify(clean));
+    } catch {
+      // ignore quota overflow
+    }
+    return clean;
+  } catch {
+    return readLocal();
+  }
+}
+
+export async function saveServiceMachineLink(
+  serviceId: string,
+  machineId: string
+): Promise<Record<string, string>> {
+  const cleanSvcId = serviceId.trim();
+  const cleanMachineId = machineId.trim();
+  if (!cleanSvcId) return fetchServiceMachineMap(false);
+
+  const current = { ...(await fetchServiceMachineMap(true)) };
+  current[cleanSvcId] = cleanMachineId;
+  try {
+    window.localStorage.setItem('khanghd_service_machine_map_v1', JSON.stringify(current));
+  } catch {
+    // ignore quota overflow
+  }
+  if (!isSupabaseClientConfigured()) return current;
+  const sb = requireSupabase();
+  const { error } = await sb.from('site_images').upsert(
+    {
+      image_key: SERVICE_MACHINE_MAP_KEY,
+      image_url: JSON.stringify(current),
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'image_key' }
+  );
+  if (error) throw new Error(error.message);
+  writeCache('service_machine_map', current);
+  return current;
 }
 
 export async function saveSiteImage(key: SiteImageKey, url: string): Promise<void> {

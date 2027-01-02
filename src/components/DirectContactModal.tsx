@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Copy, ExternalLink, MessageCircle, ShieldCheck, X } from 'lucide-react';
+import { Check, Copy, ExternalLink, Lock, MessageCircle, ShieldCheck, X } from 'lucide-react';
 import { buildZaloHref, formatVND, SHOP_CONTACT } from '../lib/format';
 import type { ShopSettings } from '../types/store';
 
@@ -16,6 +16,7 @@ interface DirectContactModalProps {
   open: boolean;
   item: DirectContactItem | null;
   settings: ShopSettings;
+  shopOpen?: boolean;
   onClose: () => void;
 }
 
@@ -23,8 +24,10 @@ export const DirectContactModal: React.FC<DirectContactModalProps> = ({
   open,
   item,
   settings,
+  shopOpen,
   onClose,
 }) => {
+  const isShopOpen = shopOpen ?? settings.isOpen ?? true;
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -122,37 +125,65 @@ export const DirectContactModal: React.FC<DirectContactModalProps> = ({
             </p>
           </div>
 
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            <a
-              href={zaloHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={copyMessage}
-              className="flex items-center justify-center gap-2 rounded-xl bg-[#0068FF] px-4 py-3 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#0057D6]"
-            >
-              <MessageCircle className="h-4 w-4 shrink-0" />
-              <span>1. Zalo</span>
-              <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-80" />
-            </a>
+          {!isShopOpen && (
+            <div className="rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-3 py-2 text-xs font-semibold text-[#991B1B]">
+              Shop đang tạm nghỉ (OFF) — tạm khoá đặt hàng qua Zalo/Facebook.
+            </div>
+          )}
 
-            <a
-              href={facebookHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={copyMessage}
-              className="flex items-center justify-center gap-2 rounded-xl bg-[#1877F2] px-4 py-3 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#1464CC]"
-            >
-              <svg
-                className="h-4 w-4 shrink-0"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                aria-hidden="true"
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {isShopOpen ? (
+              <a
+                href={zaloHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={copyMessage}
+                className="flex items-center justify-center gap-2 rounded-xl bg-[#0068FF] px-4 py-3 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#0057D6]"
               >
-                <path d="M22 12.06C22 6.5 17.52 2 12 2S2 6.5 2 12.06c0 5.02 3.66 9.18 8.44 9.94v-7.03H7.9v-2.9h2.54V9.85c0-2.52 1.5-3.91 3.79-3.91 1.1 0 2.25.2 2.25.2v2.47h-1.27c-1.25 0-1.64.78-1.64 1.58v1.89h2.79l-.45 2.9h-2.34V22c4.78-.76 8.44-4.92 8.44-9.94Z" />
-              </svg>
-              <span>2. Facebook</span>
-              <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-80" />
-            </a>
+                <MessageCircle className="h-4 w-4 shrink-0" />
+                <span>1. Zalo</span>
+                <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-80" />
+              </a>
+            ) : (
+              <button
+                type="button"
+                disabled
+                className="flex items-center justify-center gap-2 rounded-xl bg-slate-300 px-4 py-3 text-sm font-extrabold text-slate-600 cursor-not-allowed"
+              >
+                <Lock className="h-4 w-4 shrink-0" />
+                <span>1. Zalo (Đã khoá)</span>
+              </button>
+            )}
+
+            {isShopOpen ? (
+              <a
+                href={facebookHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={copyMessage}
+                className="flex items-center justify-center gap-2 rounded-xl bg-[#1877F2] px-4 py-3 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#1464CC]"
+              >
+                <svg
+                  className="h-4 w-4 shrink-0"
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path d="M22 12.06C22 6.5 17.52 2 12 2S2 6.5 2 12.06c0 5.02 3.66 9.18 8.44 9.94v-7.03H7.9v-2.9h2.54V9.85c0-2.52 1.5-3.91 3.79-3.91 1.1 0 2.25.2 2.25.2v2.47h-1.27c-1.25 0-1.64.78-1.64 1.58v1.89h2.79l-.45 2.9h-2.34V22c4.78-.76 8.44-4.92 8.44-9.94Z" />
+                </svg>
+                <span>2. Facebook</span>
+                <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-80" />
+              </a>
+            ) : (
+              <button
+                type="button"
+                disabled
+                className="flex items-center justify-center gap-2 rounded-xl bg-slate-300 px-4 py-3 text-sm font-extrabold text-slate-600 cursor-not-allowed"
+              >
+                <Lock className="h-4 w-4 shrink-0" />
+                <span>2. Facebook (Đã khoá)</span>
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-2 rounded-xl bg-[#EFF6F0] px-3 py-2 text-[11px] text-[#2E6B3E]">

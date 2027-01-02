@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, Heart, Image as ImageIcon, ShieldCheck, ShieldOff, ShoppingBag, X, Zap, ZoomIn } from 'lucide-react';
-import type { HayDayAccount, ShopSettings, SiteImageMap } from '../types/store';
+import { ChevronDown, ChevronLeft, ChevronRight, Heart, Image as ImageIcon, Mail, ShieldCheck, ShieldOff, ShoppingBag, X, Zap, ZoomIn } from 'lucide-react';
+import type { GmailStatus, HayDayAccount, ShopSettings, SiteImageMap } from '../types/store';
 import {
-  DEFAULT_FARM_INFO_LINES,
   formatDiamondsDisplay,
   formatDiscountPercent,
   formatNumber,
@@ -12,8 +11,13 @@ import {
   getAccountStatusLabel,
   getDiscountedPrice,
   getEmptyBarnDepositAmount,
+  getGmailStatusBadgeClass,
   getTierLabel,
+  GMAIL_STATUS_OPTIONS,
+  normalizeBulletText,
   normalizeDiscountPercent,
+  normalizeGmailStatus,
+  parseFarmInfoLines,
   resolveAccountWarranty,
 } from '../lib/format';
 import { SafeImage } from './SafeImage';
@@ -23,8 +27,10 @@ interface AccountDetailModalProps {
   siteImages: SiteImageMap;
   shopSettings?: ShopSettings;
   showIllustrationLabel?: boolean;
+  isAdmin?: boolean;
   isSaved?: boolean;
   onToggleSave?: (accountId: string) => void;
+  onUpdateGmailStatus?: (accountId: string, nextStatus: GmailStatus) => Promise<void>;
   onClose: () => void;
   onAddToCart: (account: HayDayAccount, sourceEl?: HTMLElement | null) => void;
   onBuyNow: (account: HayDayAccount, sourceEl?: HTMLElement | null) => void;
@@ -35,8 +41,10 @@ export function AccountDetailModal({
   siteImages,
   shopSettings: _shopSettings,
   showIllustrationLabel = true,
+  isAdmin = false,
   isSaved = false,
   onToggleSave,
+  onUpdateGmailStatus,
   onClose,
   onAddToCart,
   onBuyNow,
@@ -44,11 +52,15 @@ export function AccountDetailModal({
   const [activeIdx, setActiveIdx] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [farmInfoOpen, setFarmInfoOpen] = useState(false);
+  const [savingGmail, setSavingGmail] = useState(false);
+  const [gmailError, setGmailError] = useState<string | null>(null);
 
   useEffect(() => {
     setActiveIdx(0);
     setFarmInfoOpen(false);
     setLightboxOpen(false);
+    setSavingGmail(false);
+    setGmailError(null);
   }, [account?.id]);
 
   if (!account) return null;
@@ -63,9 +75,9 @@ export function AccountDetailModal({
   const discountPct = normalizeDiscountPercent(account.discountPercent);
   const finalPrice = getDiscountedPrice(account.price, discountPct, account.discountAmount);
   const warranty = resolveAccountWarranty(account);
-  const farmInfoLines = account.farmInfo
-    ? account.farmInfo.split('·').map((s) => s.trim()).filter(Boolean)
-    : [...DEFAULT_FARM_INFO_LINES];
+  const farmInfoLines = parseFarmInfoLines(account.farmInfo);
+  const gmailStatus = normalizeGmailStatus(account.gmailStatus);
+  const formattedHighlights = normalizeBulletText(account.highlights);
   const landDisplay =
     account.landNote?.trim() ||
     (account.landExpanded >= 100
@@ -102,9 +114,18 @@ export function AccountDetailModal({
                   fallbackSrc={getAccountImages(account.imageKey, undefined, undefined, siteImages)[0]}
                   alt={`${account.title} - ảnh ${safeIdx + 1}`}
                   fallbackLabel={`${account.code} · Level ${account.level}`}
-                  className="w-full h-full object-cover"
+                  className={`w-full h-full object-cover ${
+                    isOutOfStock ? 'grayscale brightness-75' : ''
+                  }`}
                 />
               </button>
+              {isOutOfStock && (
+                <div className="pointer-events-none absolute inset-0 bg-[#1F2937]/50 backdrop-blur-[1px] flex items-center justify-center p-3">
+                  <span className="px-4 py-1.5 rounded-lg bg-[#111827]/85 border border-white/40 text-white text-sm sm:text-base font-extrabold tracking-wide uppercase shadow-lg">
+                    ĐÃ BÁN HẾT
+                  </span>
+                </div>
+              )}
               <button
                 type="button"
                 aria-label="Mở ảnh toàn màn hình"
@@ -286,6 +307,52 @@ export function AccountDetailModal({
                 <span className="text-[#526056] dark:text-[#ADC2BC]">Tình trạng đất</span>
                 <span className="font-medium text-[#18241C] dark:text-[#EBF2EE] text-right">{landDisplay}</span>
               </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[#E2E6DF] dark:border-[#2A4346]">
+                <span className="inline-flex items-center gap-1.5 text-[#526056] dark:text-[#ADC2BC]">
+                  <Mail className="w-3.5 h-3.5 text-[#1E6B43] shrink-0" />
+                  <span>Tình trạng Gmail</span>
+                </span>
+                {isAdmin && onUpdateGmailStatus ? (
+                  <div className="flex flex-col items-end gap-1">
+                    <select
+                      aria-label="Chọn tình trạng Gmail"
+                      disabled={savingGmail}
+                      value={gmailStatus}
+                      onChange={async (e) => {
+                        const nextVal = normalizeGmailStatus(e.target.value);
+                        setSavingGmail(true);
+                        setGmailError(null);
+                        try {
+                          await onUpdateGmailStatus(account.id, nextVal);
+                        } catch {
+                          setGmailError('Không lưu được trạng thái Gmail.');
+                        } finally {
+                          setSavingGmail(false);
+                        }
+                      }}
+                      className={`px-2.5 py-1 rounded-lg border text-xs font-bold cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#1E6B43]/30 disabled:opacity-60 ${getGmailStatusBadgeClass(gmailStatus)}`}
+                    >
+                      {GMAIL_STATUS_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt} className="bg-white text-[#18241C]">
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                    {savingGmail && (
+                      <span className="text-[10px] font-medium text-[#526056]">Đang lưu...</span>
+                    )}
+                    {gmailError && (
+                      <span className="text-[10px] font-semibold text-[#B42318]">{gmailError}</span>
+                    )}
+                  </div>
+                ) : (
+                  <span
+                    className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-xs font-bold ${getGmailStatusBadgeClass(gmailStatus)}`}
+                  >
+                    {gmailStatus}
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#1C2F32] border border-[#E2E6DF] dark:border-[#2A4346] mb-4 overflow-hidden">
@@ -307,14 +374,20 @@ export function AccountDetailModal({
               </button>
               {farmInfoOpen && (
                 <ul className="px-3.5 pb-3 pt-2 border-t border-[#E2E6DF] dark:border-[#2A4346] space-y-1 text-xs text-[#526056] dark:text-[#C5D6D1]">
-                  {farmInfoLines.map((line) => (
-                    <li key={line}>• {line}</li>
+                  {farmInfoLines.map((line, idx) => (
+                    <li key={`${idx}-${line}`} className="leading-relaxed whitespace-pre-wrap">
+                      • {line}
+                    </li>
                   ))}
                 </ul>
               )}
             </div>
 
-            <p className="text-sm leading-relaxed text-[#526056] mb-3">{account.highlights}</p>
+            {formattedHighlights && (
+              <p className="text-sm leading-relaxed text-[#526056] dark:text-[#C5D6D1] whitespace-pre-line mb-3">
+                {formattedHighlights}
+              </p>
+            )}
 
             <div className="flex items-start gap-2 text-xs text-[#1E6B43] mb-4">
               <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
